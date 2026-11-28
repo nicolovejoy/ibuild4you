@@ -19,6 +19,18 @@ export async function enrichProjects(
 ) {
   return Promise.all(
     projectDocs.map(async (project) => {
+      // Latest brief — single doc. Started first and awaited below: it does not
+      // depend on the sessions, so it runs alongside them instead of two round
+      // trips behind. Only the fields the card uses: a whole brief can be
+      // 20,000+ characters.
+      const briefPromise = db
+        .collection('briefs')
+        .where('project_id', '==', project.id)
+        .orderBy('version', 'desc')
+        .limit(1)
+        .select('version', 'updated_at', 'content.decisions', 'content.features', 'content.open_risks')
+        .get()
+
       // Sessions: only status + created_at — payload stays small, reads still N.
       const sessionsSnap = await db
         .collection('sessions')
@@ -85,13 +97,7 @@ export async function enrichProjects(
         }
       }
 
-      // Latest brief — single doc.
-      const briefSnap = await db
-        .collection('briefs')
-        .where('project_id', '==', project.id)
-        .orderBy('version', 'desc')
-        .limit(1)
-        .get()
+      const briefSnap = await briefPromise
 
       let briefVersion: number | null = null
       let briefUpdatedAt: string | null = null
