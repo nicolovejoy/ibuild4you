@@ -53,12 +53,21 @@ describe('summarizePrototypeFeedback', () => {
     expect(out[0].body.endsWith('…')).toBe(true)
   })
 
-  it('marks done/wontfix as resolved', () => {
+  it('marks closed items resolved, old closed values included', () => {
     const out = summarizePrototypeFeedback(
-      [row({ status: 'done' }), row({ status: 'wontfix' }), row({ status: 'new' })],
+      [
+        row({ status: 'closed' }),
+        row({ status: 'done' }),
+        row({ status: 'wontfix' }),
+        row({ status: 'open' }),
+        row({ status: 'new' }),
+        row({ status: 'acknowledged' }),
+        row({ status: 'in_progress' }),
+        row({ status: undefined }),
+      ],
       NOW,
     )
-    expect(out.map((i) => i.resolved)).toEqual([true, true, false])
+    expect(out.map((i) => i.resolved)).toEqual([true, true, true, false, false, false, false, false])
   })
 
   it('labels age relative to now', () => {

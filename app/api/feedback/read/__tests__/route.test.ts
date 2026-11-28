@@ -204,7 +204,7 @@ describe('GET /api/feedback/read — happy path', () => {
       summary: 'Row 0 first line',
       platform: 'ios',
       created_at: iso(0),
-      status: 'new',
+      status: 'open',
       loop_url: 'https://ibuild4you.com/admin/apps/byside?id=fb-0',
       sender: 'anonymous',
     })
@@ -269,6 +269,32 @@ describe('GET /api/feedback/read — happy path', () => {
 })
 
 describe('GET /api/feedback/read — spam and paging', () => {
+  it('maps every stored status to open or closed', async () => {
+    feedbackRows = [
+      row(0, { status: 'acknowledged' }),
+      row(1, { status: 'in_progress' }),
+      row(2, { status: 'done' }),
+      row(3, { status: 'wontfix' }),
+      row(4, { status: 'closed' }),
+      row(5, { status: 'open' }),
+      row(6, { status: undefined }),
+    ]
+    const body = await (await GET(req({ app: 'byside' }, `Bearer ${BYSIDE_KEY}`))).json()
+    expect(body.items.map((i: { status: string }) => i.status)).toEqual([
+      'open',
+      'open',
+      'closed',
+      'closed',
+      'closed',
+      'open',
+      'open',
+    ])
+    const text = JSON.stringify(body)
+    for (const old of ['"new"', 'acknowledged', 'in_progress', '"done"', 'wontfix', 'spam']) {
+      expect(text).not.toContain(old)
+    }
+  })
+
   it('excludes spam rows', async () => {
     feedbackRows = [row(0, { status: 'spam' }), row(1), row(2, { status: 'spam' })]
     const body = await (await GET(req({ app: 'byside' }, `Bearer ${BYSIDE_KEY}`))).json()
