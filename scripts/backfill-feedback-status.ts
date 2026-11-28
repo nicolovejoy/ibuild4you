@@ -64,10 +64,12 @@ async function main() {
     }
     try {
       await batch.commit()
-    } catch {
-      // A refused precondition fails the whole batch. No ids in the output.
+    } catch (err) {
+      // A refused precondition (a row changed during the run) fails the whole
+      // batch. Only the error code is printed: the message can hold a row id.
+      const code = (err as { code?: unknown }).code ?? 'unknown'
       console.error(
-        `A row changed during the run, so a batch of writes was refused. Batches before it (${i} change(s)) were applied. Running the script again is safe.`
+        `A batch of writes failed (error code ${code}). Code 9 means a row changed during the run. Batches before it (${i} change(s)) were applied. Running the script again is safe.`
       )
       process.exit(1)
     }
