@@ -37,6 +37,9 @@ export default function DashboardPage() {
   const { user, loading: authLoading, isAuthenticated } = useAuth()
   const { approved, loading: approvalLoading } = useApproval()
   const { data: currentUser } = useCurrentUser()
+  // Start the brief list alongside the approval check; ProjectList reads the
+  // same query once the page renders.
+  useProjects({ enabled: isAuthenticated })
   const router = useRouter()
   const m = useMakerCopy()
   // Only ask once signed in and approved; admins already have the Admin link.

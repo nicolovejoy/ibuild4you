@@ -56,7 +56,9 @@ export function useUpdateCurrentUser() {
 
 // --- Projects ---
 
-export function useProjects() {
+// `enabled` lets the dashboard start this request while the approval check is
+// still out, instead of after it (the server checks access on every request).
+export function useProjects(options: { enabled?: boolean } = {}) {
   return useQuery<Project[]>({
     queryKey: queryKeys.projects(),
     queryFn: async () => {
@@ -64,7 +66,11 @@ export function useProjects() {
       if (!res.ok) throw new Error('Failed to load projects')
       return res.json()
     },
+    enabled: options.enabled ?? true,
     staleTime: 60 * 1000, // 60s — list-level data
+    // Coming back to the tab refreshes the list once it is over 60s old, so a
+    // dashboard left open does not keep showing old times and turns.
+    refetchOnWindowFocus: true,
   })
 }
 

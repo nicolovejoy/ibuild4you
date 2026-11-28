@@ -1,44 +1,32 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { useAuth } from './useAuth'
 
+// Whether the signed-in user is approved. Cached in React Query (keyed by
+// uid), so moving between pages does not ask the server again and hold the
+// page behind it. A failed check reads as not approved, with no retry, as
+// before.
 export function useApproval() {
   const { user, loading: authLoading } = useAuth()
-  const [approved, setApproved] = useState<boolean | null>(null)
-  const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
-    if (authLoading || !user) {
-      setLoading(false)
-      return
-    }
-
-    let cancelled = false
-
-    async function check() {
+  const query = useQuery({
+    queryKey: ['approval', user?.uid ?? null],
+    queryFn: async () => {
       try {
         const res = await apiFetch('/api/approved-emails')
-        if (!res.ok) throw new Error('Failed to check approval')
+        if (!res.ok) return false
         const data = await res.json()
-        if (!cancelled) {
-          setApproved(data.approved)
-        }
+        return data.approved === true
       } catch {
-        if (!cancelled) {
-          setApproved(false)
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false)
-        }
+        return false
       }
-    }
+    },
+    enabled: !authLoading && !!user,
+    staleTime: 5 * 60 * 1000,
+    retry: false,
+  })
 
-    check()
-    return () => {
-      cancelled = true
-    }
-  }, [user, authLoading])
-
-  return { approved, loading: authLoading || loading }
+  // Signed out: nothing to check, and the pages redirect on !user.
+  if (!authLoading && !user) return { approved: null, loading: false }
+  return { approved: query.data ?? null, loading: authLoading || query.isPending }
 }
