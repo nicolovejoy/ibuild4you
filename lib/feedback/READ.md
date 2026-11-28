@@ -56,7 +56,7 @@ curl -s -H "Authorization: Bearer $LOOP_READ_KEY" "https://ibuild4you.com/api/fe
       "summary": "The play button does nothing after I switch tracks",
       "platform": "ios",
       "created_at": "2026-10-30T18:04:11.000Z",
-      "status": "new",
+      "status": "open",
       "loop_url": "https://ibuild4you.com/admin/apps/musicforge?id=Zk3m9XqW2pLd",
       "sender": "Sender 3fa9"
     }
@@ -77,8 +77,11 @@ Fields of each item:
 - `platform`: coarse, derived from the user agent: `ios`, `android`, `mac`,
   `windows`, `linux` or `other`.
 - `created_at`: ISO 8601 timestamp, UTC.
-- `status`: `new`, `acknowledged`, `in_progress`, `done` or `wontfix`. Spam is
-  never listed, and neither are archived items.
+- `status`: `open` or `closed`. `open`: the item still needs attention. `closed`:
+  it was dealt with (fixed, passed on, or not worth doing). Archived items (tests
+  and spam) are never listed. Until 2026-11-28 this was one of `new`,
+  `acknowledged`, `in_progress`, `done` or `wontfix`; those values are no longer
+  returned (#281).
 - `loop_url`: opens this item in Loop for an admin. It needs a Loop sign-in
   with access to the app; the key does not grant it.
 - `sender`: `"Sender "` plus four hex characters. The same person gets the same
@@ -88,7 +91,7 @@ Fields of each item:
   `"anonymous"` when the submission had no email.
 
 A page can come back with fewer than `limit` items and still carry a
-`next_cursor` (for example when many recent rows were spam). Keep following the
+`next_cursor` (for example when many recent rows were archived). Keep following the
 cursor until it is `null`.
 
 ## Errors

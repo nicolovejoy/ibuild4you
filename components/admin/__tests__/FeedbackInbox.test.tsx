@@ -16,7 +16,7 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({
   project_id: 'app',
   type: 'bug',
   body: `body ${id}`,
-  status: 'new',
+  status: 'open',
   submitter_email: null,
   created_at: '2026-11-01T00:00:00.000Z',
   ...extra,
@@ -154,5 +154,41 @@ describe('FeedbackInbox bulk actions', () => {
     expect(listCalls().some((c) => String(c[0]).includes('include_archived=1'))).toBe(true)
     expect(screen.getByText('Archived')).toBeTruthy()
     expect((screen.getByRole('checkbox', { name: 'Show archived' }) as HTMLInputElement).checked).toBe(true)
+  })
+})
+
+describe('FeedbackInbox states', () => {
+  it('the status filter offers all, Open and Closed only', async () => {
+    render(<FeedbackInbox />)
+    const filter = await screen.findByRole('combobox', { name: copy.adminFeedback.statusFilter })
+    const options = Array.from((filter as HTMLSelectElement).options)
+    expect(options.map((o) => o.value)).toEqual(['', 'open', 'closed'])
+    expect(options.map((o) => o.textContent)).toEqual(['all', 'Open', 'Closed'])
+  })
+
+  it('choosing Closed refetches with status=closed', async () => {
+    render(<FeedbackInbox />)
+    const filter = await screen.findByRole('combobox', { name: copy.adminFeedback.statusFilter })
+    fireEvent.change(filter, { target: { value: 'closed' } })
+    await waitFor(() => expect(listCalls().some((c) => String(c[0]).includes('status=closed'))).toBe(true))
+  })
+
+  it('the badge shows the saved state', async () => {
+    lists = [[row('a'), row('b', { status: 'closed' })]]
+    render(<FeedbackInbox />)
+    await screen.findByText('body a')
+    expect(screen.getAllByTitle('Current saved status').map((e) => e.textContent)).toEqual(['Open', 'Closed'])
+  })
+
+  it('closing an item PATCHes status closed', async () => {
+    lists = [[row('a')]]
+    render(<FeedbackInbox />)
+    const select = await screen.findByRole('combobox', { name: copy.adminFeedback.statusSelect })
+    expect(Array.from((select as HTMLSelectElement).options).map((o) => o.value)).toEqual(['open', 'closed'])
+    fireEvent.change(select, { target: { value: 'closed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(mutations('PATCH')).toHaveLength(1))
+    expect(mutations('PATCH')[0][0]).toBe('/api/admin/feedback/a')
+    expect(mutations('PATCH')[0][1].body).toBe(JSON.stringify({ status: 'closed', internal_notes: null }))
   })
 })

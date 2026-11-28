@@ -326,7 +326,7 @@ async function handleProjectEmail(
   return outcome
 }
 
-// Append the Loop reply and bump the feedback row. When the email could not
+// Append the Loop reply and reopen the feedback row. When the email could not
 // be fetched, or has no text, the reply still gets written with a placeholder
 // body so the admin sees that a reply arrived and can dig in via the Resend
 // dashboard.
@@ -347,11 +347,11 @@ async function writeLoopReply(
 
   await feedbackRef.collection('replies').add(reply)
 
-  // Bump the parent feedback's status back to 'new' so the row resurfaces in
-  // the admin's default filter, plus refresh updated_at for sort order. A reply
-  // also unarchives the row (#232), since archived rows are hidden from the inbox.
+  // A reply reopens the parent feedback (#281: a closed item is open again),
+  // so it resurfaces in the admin's default view, and refreshes updated_at.
+  // It also unarchives the row (#232), since archived rows are hidden from the inbox.
   await feedbackRef.update({
-    status: 'new',
+    status: 'open',
     archived_at: null,
     updated_at: new Date().toISOString(),
   })

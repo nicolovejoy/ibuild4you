@@ -2,17 +2,16 @@ import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/firebase-server-helpers'
 import { findAppBySlug } from '@/lib/api/apps'
 import { requireFeedbackAccess } from '@/lib/api/feedback-access'
-import type { FeedbackStatus, FeedbackType } from '@/lib/types'
+import { isFeedbackStatus, isHiddenFeedback, normalizeFeedbackStatus } from '@/lib/feedback/status'
+import type { FeedbackType } from '@/lib/types'
 
-const ALLOWED_STATUSES: FeedbackStatus[] = ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']
 const ALLOWED_TYPES: FeedbackType[] = ['bug', 'idea', 'other']
 
 // GET /api/admin/feedback — list feedback submissions, newest first.
-// Filters (all optional, all AND-ed): ?projectId=...&status=...&type=...
-//
-// Firestore can compose project_id + status with the existing index. Adding
-// type into the filter would need another composite index; we filter by type
-// in memory since the result set is small (admin UI, not user-facing).
+// Filters (all optional, all AND-ed): ?projectId=...&status=open|closed&type=...
+// Only project_id goes to Firestore (the existing project_id + created_at
+// index); status, type, archived and legacy spam are filtered in memory, since
+// the result set is small (admin UI, not user-facing).
 export async function GET(request: Request) {
   const auth = await getAuthenticatedUser(request)
   if (auth.error) return auth.error
@@ -31,7 +30,7 @@ export async function GET(request: Request) {
     if (denied) return denied
   }
 
-  if (status && !ALLOWED_STATUSES.includes(status as FeedbackStatus)) {
+  if (status && !isFeedbackStatus(status)) {
     return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
   }
   if (type && !ALLOWED_TYPES.includes(type as FeedbackType)) {
@@ -52,7 +51,6 @@ export async function GET(request: Request) {
   const runQuery = (id: string | null) => {
     let query: FirebaseFirestore.Query = db.collection('feedback')
     if (id) query = query.where('project_id', '==', id)
-    if (status) query = query.where('status', '==', status)
     return query.orderBy('created_at', 'desc').get()
   }
 
@@ -68,15 +66,19 @@ export async function GET(request: Request) {
   if (type) {
     rows = rows.filter((r) => r.type === type)
   }
-  // Spam is hidden from the default view but reachable via ?status=spam.
-  // In-memory like the type filter — no != composite index needed.
-  if (!status) {
-    rows = rows.filter((r) => r.status !== 'spam')
+  // Archived rows (#232), and rows still stored as spam before the #281
+  // backfill archives them, are hidden unless the caller opts in. In memory,
+  // like the type filter: no extra index.
+  if (!includeArchived) {
+    rows = rows.filter((r) => !isHiddenFeedback(r))
   }
 
-  // Archived rows: in memory too (no extra index), independent of ?status.
-  if (!includeArchived) {
-    rows = rows.filter((r) => !r.archived_at)
+  // Rows stored before #281 carry an older value: map every row, then filter
+  // on the mapped value, so ?status= gives the same answer before and after the
+  // backfill. In memory: the default view already reads every row.
+  rows = rows.map((r) => ({ ...r, status: normalizeFeedbackStatus(r.status) }))
+  if (status) {
+    rows = rows.filter((r) => r.status === status)
   }
 
   return NextResponse.json(rows)

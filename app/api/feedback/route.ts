@@ -260,7 +260,7 @@ export async function POST(request: Request) {
     page_url: pageUrl,
     user_agent: userAgent,
     viewport,
-    status: 'new',
+    status: 'open',
     internal_notes: null,
     github_issue_url: null,
     created_at: now,

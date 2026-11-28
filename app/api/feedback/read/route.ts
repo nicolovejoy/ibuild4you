@@ -11,7 +11,8 @@ import {
 import { decodeCursor, encodeCursor, senderTag } from '@/lib/feedback/read-crypto'
 import { verifyReadKey, touchReadKey } from '@/lib/feedback/read-keys'
 import { platformFromUserAgent, summarize } from '@/lib/feedback/read-format'
-import type { FeedbackStatus, FeedbackType, ReadItem } from '@/lib/types'
+import { isHiddenFeedback, normalizeFeedbackStatus } from '@/lib/feedback/status'
+import type { FeedbackType, ReadItem } from '@/lib/types'
 
 // =============================================================================
 // GET /api/feedback/read?app=<slug>&limit=<n>&before=<cursor> (#237)
@@ -38,10 +39,13 @@ import type { FeedbackStatus, FeedbackType, ReadItem } from '@/lib/types'
 // (canonical slug plus `apps.legacy_slugs`) and merges the results newest
 // first, as the admin inbox does.
 //
-// Spam is filtered in code rather than with a `status !=` filter, so the
-// existing `project_id asc + created_at desc` index serves each query and no
-// new composite index is needed. That means one page can take several
+// Archived rows, and rows still stored as spam (before the #281 backfill
+// archives them), are filtered in code rather than with a `status !=` filter,
+// so the existing `project_id asc + created_at desc` index serves each query
+// and no new composite index is needed. That means one page can take several
 // batches; the batch cap bounds the work and hands back a cursor past it.
+// Status is mapped to open or closed (`normalizeFeedbackStatus`), so a host
+// never sees an older value.
 // =============================================================================
 
 const ONE_MINUTE_MS = 60 * 1000
@@ -75,7 +79,8 @@ interface IdScan {
 }
 
 // Read one project_id newest first from `cursor`, in batches, keeping up to
-// limit + 1 live rows, not spam or archived (the extra one tells us there is more).
+// limit + 1 live rows (not archived, and not stored as spam); the extra one
+// tells us there is more.
 async function scanOneId(
   db: FirebaseFirestore.Firestore,
   id: string,
@@ -96,7 +101,7 @@ async function scanOneId(
       const data = doc.data() as Record<string, unknown>
       if (kept.length > limit) break
       lastScanned = data.created_at as string
-      if (data.status !== 'spam' && !data.archived_at) kept.push({ id: doc.id, data })
+      if (!isHiddenFeedback(data)) kept.push({ id: doc.id, data })
     }
     // Found the extra row: covered down to it (rows past it were not read).
     if (kept.length > limit) return { kept, coveredTo: kept[limit].data.created_at as string }
@@ -172,7 +177,7 @@ export async function GET(request: Request) {
     summary: summarize(data.body),
     platform: platformFromUserAgent(data.user_agent as string | null),
     created_at: data.created_at as string,
-    status: data.status as FeedbackStatus,
+    status: normalizeFeedbackStatus(data.status),
     loop_url: `${baseUrl}/admin/apps/${slug}?id=${encodeURIComponent(id)}`,
     sender: senderTag(secret, slug, data.submitter_email as string | null),
   }))

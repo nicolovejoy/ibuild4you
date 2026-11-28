@@ -12,6 +12,7 @@ import {
   type PrototypeFeedbackItem,
 } from '@/lib/agent/prototype-feedback'
 import { feedbackIdsForBrief } from '@/lib/api/apps'
+import { isHiddenFeedback } from '@/lib/feedback/status'
 
 export async function fetchPrototypeFeedback(
   db: FirebaseFirestore.Firestore,
@@ -33,16 +34,16 @@ export async function fetchPrototypeFeedback(
     ),
   )
   // Merge, dedupe by doc id, newest first, then apply the limit.
-  // Archived rows are dropped after the query, so Sam may see fewer than `limit`
-  // items when many recent rows are archived (accepted, #232).
   const byId = new Map<string, Record<string, unknown>>()
   for (const snap of snaps) {
     for (const d of snap.docs) byId.set(d.id, d.data() as Record<string, unknown>)
   }
-  // Archived rows (#232) are dropped in memory after the fetch: they are rare,
-  // so over-fetching by a few rows is cheaper than a new composite index.
+  // Archived rows (#232), and rows still stored as spam before the #281
+  // backfill archives them, are dropped in memory after the fetch: they are
+  // rare, so over-fetching by a few rows is cheaper than a new composite index.
+  // Sam may see fewer than `limit` items when many recent rows are hidden.
   const rows = [...byId.values()]
-    .filter((r) => !r.archived_at)
+    .filter((r) => !isHiddenFeedback(r))
     .sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')))
     .slice(0, limit)
   if (rows.length === 0) return []

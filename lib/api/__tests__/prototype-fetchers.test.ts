@@ -98,6 +98,32 @@ describe('fetchPrototypeFeedback', () => {
     expect(items).toContain('live note')
     expect(items).not.toContain('archived note')
   })
+  it('skips rows still stored as spam', async () => {
+    const db = makeDb(
+      { byside: app },
+      {
+        feedback: {
+          a: fb('live note', '2026-10-28T10:00:00Z', 'byside'),
+          b: { ...fb('spam note', '2026-10-29T10:00:00Z', 'byside'), status: 'spam' },
+        },
+      }
+    )
+    const items = JSON.stringify(await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW))
+    expect(items).toContain('live note')
+    expect(items).not.toContain('spam note')
+  })
+  it('keeps a closed row and marks it resolved', async () => {
+    const db = makeDb(
+      { byside: app },
+      {
+        feedback: {
+          a: { ...fb('closed note', '2026-10-28T10:00:00Z', 'byside'), status: 'closed' },
+        },
+      }
+    )
+    const items = await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW)
+    expect(items[0].resolved).toBe(true)
+  })
   it('with no app, reads only the brief slug', async () => {
     const db = makeDb(
       {},

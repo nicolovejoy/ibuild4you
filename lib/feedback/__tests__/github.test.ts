@@ -13,7 +13,7 @@ function makeFeedback(overrides: Partial<Feedback> = {}): Feedback {
     page_url: 'https://samplecafe.com/menu',
     user_agent: 'Mozilla/5.0',
     viewport: '375x812',
-    status: 'new',
+    status: 'open',
     internal_notes: null,
     github_issue_url: null,
     created_at: '2026-05-13T18:00:00.000Z',

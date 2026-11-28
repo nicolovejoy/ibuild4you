@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest'
 import {
   parseFeedbackIdFromAddress,
   findFeedbackIdInRecipients,
-  feedbackReplyAddress,
   buildInboundReply,
   FEEDBACK_INBOX_HOST,
 } from '../inbound'
@@ -17,35 +16,25 @@ import {
 // A real Firestore auto id: 20 characters, mixed case. Issue #277.
 const REAL_ID = '4VsKbUoQO2zvHi8dKF17'
 
-describe('feedbackReplyAddress', () => {
-  it('forms an address at the configured host with a feedback+ local part', () => {
-    const address = feedbackReplyAddress(REAL_ID)
-    expect(address.startsWith('feedback+')).toBe(true)
-    expect(address.endsWith(`@${FEEDBACK_INBOX_HOST}`)).toBe(true)
-  })
-
-  it('carries no capital letter, so a mail server that lowercases it changes nothing', () => {
-    const address = feedbackReplyAddress(REAL_ID)
-    expect(address).toBe(address.toLowerCase())
-  })
-
-  it('keeps the local part within the 64 characters an address allows', () => {
-    const localpart = feedbackReplyAddress(REAL_ID).split('@')[0]
-    expect(localpart.length).toBeLessThanOrEqual(64)
-  })
-})
+// The address the removed "Update on your feedback" email (#281) set as
+// Reply-To. Replies to those emails still arrive, so the parser must keep
+// reading this form: feedback+h-<id as lowercase hex>@<inbox host>.
+function sentAddress(feedbackId: string): string {
+  const hex = Buffer.from(feedbackId, 'utf8').toString('hex')
+  return `feedback+h-${hex}@${FEEDBACK_INBOX_HOST}`
+}
 
 describe('reply address round trip', () => {
   it('gives back the id with its case', () => {
-    expect(parseFeedbackIdFromAddress(feedbackReplyAddress(REAL_ID))).toBe(REAL_ID)
+    expect(parseFeedbackIdFromAddress(sentAddress(REAL_ID))).toBe(REAL_ID)
   })
 
   it('gives back the id after the whole address was lowercased on the way', () => {
-    expect(parseFeedbackIdFromAddress(feedbackReplyAddress(REAL_ID).toLowerCase())).toBe(REAL_ID)
+    expect(parseFeedbackIdFromAddress(sentAddress(REAL_ID).toLowerCase())).toBe(REAL_ID)
   })
 
   it('gives back the id after the whole address was uppercased on the way', () => {
-    expect(parseFeedbackIdFromAddress(feedbackReplyAddress(REAL_ID).toUpperCase())).toBe(REAL_ID)
+    expect(parseFeedbackIdFromAddress(sentAddress(REAL_ID).toUpperCase())).toBe(REAL_ID)
   })
 })
 

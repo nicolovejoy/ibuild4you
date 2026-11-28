@@ -7,7 +7,8 @@ import { normalizeEmail } from '@/lib/email/normalize'
 // flip to the apex domain later without a code change.
 //
 // Pattern: feedback+h-<feedback id as lowercase hex>@inbox.ibuild4you.com
-//   - outbound notification sets Reply-To to this
+//   - the "Update on your feedback" email set Reply-To to this until #281
+//     removed that email; replies to the ones already sent still arrive
 //   - Resend forwards inbound mail here to our webhook
 //   - webhook parses the "+h-<hex>" tag to look up the row
 //
@@ -23,11 +24,6 @@ export const FEEDBACK_INBOX_LOCALPART = 'feedback'
 // Marks a tag as hex-encoded. A Firestore auto id never contains a hyphen,
 // so a raw id from an older address cannot be mistaken for an encoded one.
 const ENCODED_TAG_PREFIX = 'h-'
-
-export function feedbackReplyAddress(feedbackId: string): string {
-  const hex = Buffer.from(feedbackId, 'utf8').toString('hex')
-  return `${FEEDBACK_INBOX_LOCALPART}+${ENCODED_TAG_PREFIX}${hex}@${FEEDBACK_INBOX_HOST}`
-}
 
 // Turn the tag back into the feedback id. Returns null for an encoded tag
 // that is not valid hex.

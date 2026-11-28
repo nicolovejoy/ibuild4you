@@ -85,7 +85,7 @@ repo only ships the verification side and the signing primitives.
 
 ## Triage + Convert to GitHub
 
-Submissions appear at `/admin/feedback` (admin-gated) with status, internal
+Submissions appear at `/admin/feedback` (admin-gated) with a state, internal
 notes, and a **Convert to GitHub issue** button. For that button to work on a
 given project:
 
@@ -95,6 +95,19 @@ given project:
 2. The server's `GITHUB_TOKEN` (fine-grained PAT) must have `Issues: Read &
    write` on that repo. The PAT's repo scope is managed on GitHub — add new host
    repos there or the conversion 500s.
+
+### States
+
+An item is **open** (still needs attention) or **closed** (dealt with: fixed,
+passed on, or not worth doing). New items arrive open. The GitHub issue is a
+link on the item, not a state: closing the issue does not close the item.
+**Archive** hides tests and spam; "Show archived" in the inbox lists them again,
+and a deep link to an item shows archived items too. Nothing is emailed to the
+sender when an item changes state. A sender who replies to an older "Update on
+your feedback" email (sent before #281) still lands the reply on the item, which
+reopens it and takes it out of the archive. Items stored before #281 with one of
+the six older states are read as open or closed by `lib/feedback/status.ts`
+until `scripts/backfill-feedback-status.ts` rewrites them.
 
 ## Who can see an app's feedback
 

@@ -48,7 +48,7 @@ const mockFeedbackUpdate = vi.fn<(patch: Record<string, unknown>) => Promise<voi
 )
 const mockFeedbackGet = vi.fn<
   () => Promise<{ exists: boolean; data?: () => Record<string, unknown> }>
->(async () => ({ exists: true, data: () => ({ status: 'acknowledged' }) }))
+>(async () => ({ exists: true, data: () => ({ status: 'closed' }) }))
 const mockFeedbackDoc = vi.fn(() => ({
   get: mockFeedbackGet,
   update: mockFeedbackUpdate,
@@ -296,7 +296,7 @@ beforeEach(() => {
   // Default: feedback doc exists.
   mockFeedbackGet.mockResolvedValue({
     exists: true,
-    data: () => ({ status: 'acknowledged' }),
+    data: () => ({ status: 'closed' }),
   })
   seedTables()
   // Capture logs: keeps the output clean and lets tests check what is logged.
@@ -379,7 +379,7 @@ describe('POST /api/webhooks/resend/inbound — routing', () => {
 })
 
 describe('POST /api/webhooks/resend/inbound — happy path', () => {
-  it('writes a reply with the fetched body and bumps the parent to new', async () => {
+  it('writes a reply with the fetched body and reopens the parent', async () => {
     const res = await POST(makeRequest(receivedEvent()))
     expect(res.status).toBe(200)
     const j = await res.json()
@@ -397,7 +397,7 @@ describe('POST /api/webhooks/resend/inbound — happy path', () => {
 
     expect(mockFeedbackUpdate).toHaveBeenCalledOnce()
     const patch = mockFeedbackUpdate.mock.calls[0][0]
-    expect(patch.status).toBe('new')
+    expect(patch.status).toBe('open')
     expect(patch.archived_at).toBeNull()
     expect(typeof patch.updated_at).toBe('string')
   })

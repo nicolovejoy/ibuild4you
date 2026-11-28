@@ -739,6 +739,11 @@ export const copy = {
     confirmDelete: (n: number) =>
       `Delete ${n} feedback item${n === 1 ? '' : 's'} for good? This cannot be undone. Linked GitHub issues are left alone.`,
     bulkFailed: (failed: number, total: number) => `${failed} of ${total} could not be changed.`,
+    statusHeading: 'Status',
+    statusFilter: 'Filter by status',
+    statusSelect: 'Status',
+    statusAll: 'all',
+    statusLabels: { open: 'Open', closed: 'Closed' },
   },
 
   // --- Admin: Loop apps (/admin/apps). Admin screens are English only; the

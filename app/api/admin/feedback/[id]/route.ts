@@ -1,18 +1,10 @@
 import { NextResponse } from 'next/server'
-import { Resend } from 'resend'
 import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/firebase-server-helpers'
 import { requireFeedbackAccess } from '@/lib/api/feedback-access'
-import { feedbackReplyAddress } from '@/lib/feedback/inbound'
-import type { FeedbackStatus } from '@/lib/types'
-
-const ALLOWED_STATUSES: FeedbackStatus[] = ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']
-
-// Statuses that trigger an outbound email to the submitter (if they left one).
-// "acknowledged" tells them we heard them; "done" closes the loop.
-const NOTIFY_ON: FeedbackStatus[] = ['acknowledged', 'done']
+import { isFeedbackStatus, normalizeFeedbackStatus } from '@/lib/feedback/status'
 
 // PATCH /api/admin/feedback/[id] — admins and collaborators+ on the row's app: update status / internal_notes /
-// github_issue_url. Sends a submitter notification on acknowledged/done.
+// github_issue_url / archived. Never emails the submitter (#281): Loop promises the sender nothing.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -45,7 +37,7 @@ export async function PATCH(
 
   if ('status' in body) {
     const s = body.status
-    if (typeof s !== 'string' || !ALLOWED_STATUSES.includes(s as FeedbackStatus)) {
+    if (!isFeedbackStatus(s)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
     }
     patch.status = s
@@ -79,38 +71,26 @@ export async function PATCH(
     patch.archived_at = body.archived ? new Date().toISOString() : null
   }
 
-  await ref.update(patch)
-
-  // Notify submitter on first transition into acknowledged/done.
-  const newStatus = patch.status as FeedbackStatus | undefined
-  const oldStatus = existing.status as FeedbackStatus | undefined
-  const submitterEmail = existing.submitter_email as string | null
-  if (newStatus && newStatus !== oldStatus && NOTIFY_ON.includes(newStatus) && submitterEmail) {
-    try {
-      const resend = new Resend(process.env.RESEND_API_KEY)
-      await resend.emails.send({
-        from: 'iBuild4you <noreply@ibuild4you.com>',
-        // Plus-addressing on Reply-To routes submitter replies back to the
-        // inbound webhook, which appends them to feedback/{id}/replies.
-        replyTo: feedbackReplyAddress(id),
-        to: [submitterEmail],
-        subject: `Update on your feedback`,
-        text: [
-          newStatus === 'acknowledged'
-            ? `Thanks for the feedback. We've seen it and added it to the list — we'll follow up when there's progress.`
-            : `Quick update: your feedback has been marked as done.`,
-          '',
-          `> ${(existing.body as string).slice(0, 400)}`,
-          '',
-          `— iBuild4you`,
-        ].join('\n'),
-      })
-    } catch (err) {
-      console.error('[feedback] submitter notification failed:', err)
+  // A row still stored as spam (the #281 backfill has not reached it) is hidden
+  // by its stored value. Any save must write the two-state value, or the row
+  // would reappear half-changed, and a save that does not mention archived
+  // archives it, as the backfill would, unless the save reopens it. An explicit
+  // archived value wins.
+  if (existing.status === 'spam') {
+    if (!('status' in patch)) patch.status = 'closed'
+    if (!('archived' in body) && !existing.archived_at && patch.status !== 'open') {
+      patch.archived_at = new Date().toISOString()
     }
   }
 
-  return NextResponse.json({ id, ...existing, ...patch })
+  await ref.update(patch)
+
+  return NextResponse.json({
+    id,
+    ...existing,
+    ...patch,
+    status: normalizeFeedbackStatus(patch.status ?? existing.status),
+  })
 }
 
 // DELETE /api/admin/feedback/[id] — system admins only (not app owners or

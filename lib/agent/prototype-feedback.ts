@@ -10,6 +10,8 @@
 // chat routes query the rows and call summarizePrototypeFeedback before building
 // the prompt.
 
+import { normalizeFeedbackStatus } from '@/lib/feedback/status'
+
 export interface RawFeedbackRow {
   type?: string
   body?: string
@@ -23,7 +25,7 @@ export interface PrototypeFeedbackItem {
   body: string
   path: string | null // route the report came from, e.g. "/checkout" — host/query stripped
   ageLabel: string // "today", "3 days ago", ...
-  resolved: boolean // status is done/wontfix — keep but mark so Sam doesn't re-raise
+  resolved: boolean // status is closed (old done/wontfix included) — keep but mark so Sam doesn't re-raise
 }
 
 const BODY_MAX = 280
@@ -76,7 +78,7 @@ export function summarizePrototypeFeedback(
       body: truncate(r.body as string),
       path: pathFromUrl(r.page_url),
       ageLabel: ageLabel(r.created_at, nowMs),
-      resolved: r.status === 'done' || r.status === 'wontfix',
+      resolved: normalizeFeedbackStatus(r.status) === 'closed',
     }))
 }
 
