@@ -161,6 +161,36 @@ describe('PATCH /api/admin/feedback/[id]', () => {
     expect((await b.json()).status).toBe('closed')
   })
 
+  describe('legacy spam rows the backfill has not reached', () => {
+    const stored = (extra: Record<string, unknown> = {}) => ({
+      exists: true,
+      data: () => ({ project_id: 'sample-cafe', type: 'bug', body: 'x', status: 'spam', ...extra }),
+    })
+
+    it('archives a stored spam row on a save that does not mention archived', async () => {
+      mockDocGet.mockResolvedValueOnce(stored())
+      const res = await PATCH(makeReq({ internal_notes: 'x', status: 'closed' }), { params })
+      expect(res.status).toBe(200)
+      expect(typeof mockUpdate.mock.calls[0][0].archived_at).toBe('string')
+    })
+
+    it('lets an explicit archived: false win and writes closed so the row shows', async () => {
+      mockDocGet.mockResolvedValueOnce(stored())
+      const res = await PATCH(makeReq({ archived: false }), { params })
+      expect(res.status).toBe(200)
+      const patch = mockUpdate.mock.calls[0][0]
+      expect(patch.archived_at).toBeNull()
+      expect(patch.status).toBe('closed')
+    })
+
+    it('does not add archived_at for a row that is not spam', async () => {
+      mockDocGet.mockResolvedValueOnce(stored({ status: 'done' }))
+      const res = await PATCH(makeReq({ status: 'closed' }), { params })
+      expect(res.status).toBe(200)
+      expect('archived_at' in mockUpdate.mock.calls[0][0]).toBe(false)
+    })
+  })
+
   it('updates internal_notes and github_issue_url without sending email', async () => {
     const res = await PATCH(
       makeReq({ internal_notes: 'Talked to Sam', github_issue_url: 'https://github.com/x/y/issues/1' }),
