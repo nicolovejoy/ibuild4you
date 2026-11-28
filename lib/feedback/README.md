@@ -156,7 +156,7 @@ that predate it ignore it.
 
 ## Side effects on success
 
-- Row written to `feedback/{id}` with `status: "new"` and the request fields
+- Row written to `feedback/{id}` with `status: "open"` and the request fields
 - Notification email sent via Resend (non-blocking — submission
   succeeds even if email fails) to `NOTIFICATION_EMAILS` plus the app's Garm
   owners and collaborators
