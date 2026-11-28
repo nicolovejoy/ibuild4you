@@ -1,18 +1,12 @@
 import { NextResponse } from 'next/server'
-import { Resend } from 'resend'
 import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/firebase-server-helpers'
 import { requireFeedbackAccess } from '@/lib/api/feedback-access'
-import { feedbackReplyAddress } from '@/lib/feedback/inbound'
 import type { FeedbackStatus } from '@/lib/types'
 
 const ALLOWED_STATUSES: FeedbackStatus[] = ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']
 
-// Statuses that trigger an outbound email to the submitter (if they left one).
-// "acknowledged" tells them we heard them; "done" closes the loop.
-const NOTIFY_ON: FeedbackStatus[] = ['acknowledged', 'done']
-
 // PATCH /api/admin/feedback/[id] — admins and collaborators+ on the row's app: update status / internal_notes /
-// github_issue_url. Sends a submitter notification on acknowledged/done.
+// github_issue_url / archived. Never emails the submitter (#281): Loop promises the sender nothing.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -80,35 +74,6 @@ export async function PATCH(
   }
 
   await ref.update(patch)
-
-  // Notify submitter on first transition into acknowledged/done.
-  const newStatus = patch.status as FeedbackStatus | undefined
-  const oldStatus = existing.status as FeedbackStatus | undefined
-  const submitterEmail = existing.submitter_email as string | null
-  if (newStatus && newStatus !== oldStatus && NOTIFY_ON.includes(newStatus) && submitterEmail) {
-    try {
-      const resend = new Resend(process.env.RESEND_API_KEY)
-      await resend.emails.send({
-        from: 'iBuild4you <noreply@ibuild4you.com>',
-        // Plus-addressing on Reply-To routes submitter replies back to the
-        // inbound webhook, which appends them to feedback/{id}/replies.
-        replyTo: feedbackReplyAddress(id),
-        to: [submitterEmail],
-        subject: `Update on your feedback`,
-        text: [
-          newStatus === 'acknowledged'
-            ? `Thanks for the feedback. We've seen it and added it to the list — we'll follow up when there's progress.`
-            : `Quick update: your feedback has been marked as done.`,
-          '',
-          `> ${(existing.body as string).slice(0, 400)}`,
-          '',
-          `— iBuild4you`,
-        ].join('\n'),
-      })
-    } catch (err) {
-      console.error('[feedback] submitter notification failed:', err)
-    }
-  }
 
   return NextResponse.json({ id, ...existing, ...patch })
 }

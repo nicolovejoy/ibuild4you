@@ -4,8 +4,7 @@ import { PATCH, DELETE } from '../route'
 
 // =============================================================================
 // Tests for PATCH /api/admin/feedback/[id].
-// Updates status / internal_notes / github_issue_url. Sends a submitter
-// notification email on first transition into acknowledged or done.
+// Updates status / internal_notes / github_issue_url / archived. Never emails the submitter (#281).
 // =============================================================================
 
 const mockGetAuthenticatedUser = vi.fn()
@@ -113,40 +112,14 @@ describe('PATCH /api/admin/feedback/[id]', () => {
     expect(res.status).toBe(404)
   })
 
-  it('updates status and notifies submitter on acknowledged', async () => {
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
-    expect(res.status).toBe(200)
-    expect(mockUpdate).toHaveBeenCalledOnce()
-    const patch = mockUpdate.mock.calls[0][0]
-    expect(patch.status).toBe('acknowledged')
-    expect(mockResendSend).toHaveBeenCalledOnce()
-    const email = mockResendSend.mock.calls[0][0]
-    expect((email.to as string[])[0]).toBe('sam@example.com')
-  })
-
-  it('does not re-notify when status does not change', async () => {
-    mockDocGet.mockResolvedValueOnce({
-      exists: true,
-      data: () => ({ status: 'acknowledged', body: 'x', submitter_email: 'sam@example.com' }),
-    })
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
-    expect(res.status).toBe(200)
-    expect(mockResendSend).not.toHaveBeenCalled()
-  })
-
-  it('does not notify on intermediate statuses like in_progress', async () => {
-    const res = await PATCH(makeReq({ status: 'in_progress' }), { params })
-    expect(res.status).toBe(200)
-    expect(mockResendSend).not.toHaveBeenCalled()
-  })
-
-  it('does not send email when submitter_email is null', async () => {
-    mockDocGet.mockResolvedValueOnce({
-      exists: true,
-      data: () => ({ status: 'new', body: 'anon', submitter_email: null }),
-    })
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
-    expect(res.status).toBe(200)
+  it('never emails the submitter, whatever the status change', async () => {
+    for (const status of ['acknowledged', 'done']) {
+      mockUpdate.mockClear()
+      const res = await PATCH(makeReq({ status }), { params })
+      expect(res.status).toBe(200)
+      expect(mockUpdate).toHaveBeenCalledOnce()
+      expect(mockUpdate.mock.calls[0][0].status).toBe(status)
+    }
     expect(mockResendSend).not.toHaveBeenCalled()
   })
 
