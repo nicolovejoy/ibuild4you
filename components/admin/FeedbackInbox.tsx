@@ -6,18 +6,14 @@ import { ExternalLink, Save, Check, Github, MessageCircle, X } from 'lucide-reac
 import { useApps } from '@/lib/query/hooks'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { copy } from '@/lib/copy'
+import { FEEDBACK_STATUSES } from '@/lib/feedback/status'
 import type { Feedback, FeedbackReply, FeedbackStatus, FeedbackType } from '@/lib/types'
 
-const STATUSES: FeedbackStatus[] = ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']
 const TYPES: FeedbackType[] = ['bug', 'idea', 'other']
 
 const STATUS_STYLES: Record<FeedbackStatus, string> = {
-  new: 'bg-blue-100 text-blue-700',
-  acknowledged: 'bg-amber-100 text-amber-700',
-  in_progress: 'bg-purple-100 text-purple-700',
-  done: 'bg-green-100 text-green-700',
-  wontfix: 'bg-gray-200 text-gray-600',
-  spam: 'bg-red-100 text-red-700',
+  open: 'bg-blue-100 text-blue-700',
+  closed: 'bg-gray-200 text-gray-600',
 }
 
 // The feedback list. Used by /admin/feedback (all apps, with an app select) and
@@ -150,16 +146,17 @@ export function FeedbackInbox({
           </label>
         )}
         <label className="flex flex-col text-xs text-brand-slate">
-          <span className="mb-1 uppercase tracking-wide">Status</span>
+          <span className="mb-1 uppercase tracking-wide">{copy.adminFeedback.statusHeading}</span>
           <select
+            aria-label={copy.adminFeedback.statusFilter}
             value={status}
             onChange={(e) => setStatus(e.target.value as FeedbackStatus | '')}
             className="px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-brand-navy"
           >
-            <option value="">all</option>
-            {STATUSES.map((s) => (
+            <option value="">{copy.adminFeedback.statusAll}</option>
+            {FEEDBACK_STATUSES.map((s) => (
               <option key={s} value={s}>
-                {s}
+                {copy.adminFeedback.statusLabels[s]}
               </option>
             ))}
           </select>
@@ -390,7 +387,7 @@ function FeedbackRow({
             className={`px-2 py-0.5 rounded-full font-medium ${STATUS_STYLES[item.status]}`}
             title="Current saved status"
           >
-            {item.status}
+            {copy.adminFeedback.statusLabels[item.status]}
           </span>
           <span className="text-gray-500 uppercase tracking-wide">{item.type}</span>
           <span className="text-gray-400">·</span>
@@ -426,13 +423,14 @@ function FeedbackRow({
 
       <div className="grid sm:grid-cols-[auto,1fr,auto] gap-2 items-start pt-2 border-t border-gray-100">
         <select
+          aria-label={copy.adminFeedback.statusSelect}
           value={status}
           onChange={(e) => setStatus(e.target.value as FeedbackStatus)}
           className="px-2 py-1 text-sm border border-gray-200 rounded focus:outline-none focus:ring-1 focus:ring-brand-navy"
         >
-          {STATUSES.map((s) => (
+          {FEEDBACK_STATUSES.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {copy.adminFeedback.statusLabels[s]}
             </option>
           ))}
         </select>

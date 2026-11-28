@@ -150,7 +150,7 @@ describe('POST /api/feedback — validation', () => {
     expect(written.type).toBe('bug')
     expect(written.body).toBe('Header is broken on mobile')
     expect(written.submitter_email).toBe('sam@example.com')
-    expect(written.status).toBe('new')
+    expect(written.status).toBe('open')
     expect(written.submitter_uid).toBeNull() // no Bearer token
 
     expect(mockResendSend).toHaveBeenCalledOnce()

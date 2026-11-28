@@ -1,9 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/firebase-server-helpers'
 import { requireFeedbackAccess } from '@/lib/api/feedback-access'
-import type { FeedbackStatus } from '@/lib/types'
-
-const ALLOWED_STATUSES: FeedbackStatus[] = ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']
+import { isFeedbackStatus, normalizeFeedbackStatus } from '@/lib/feedback/status'
 
 // PATCH /api/admin/feedback/[id] — admins and collaborators+ on the row's app: update status / internal_notes /
 // github_issue_url / archived. Never emails the submitter (#281): Loop promises the sender nothing.
@@ -39,7 +37,7 @@ export async function PATCH(
 
   if ('status' in body) {
     const s = body.status
-    if (typeof s !== 'string' || !ALLOWED_STATUSES.includes(s as FeedbackStatus)) {
+    if (!isFeedbackStatus(s)) {
       return NextResponse.json({ error: 'Invalid status' }, { status: 400 })
     }
     patch.status = s
@@ -75,7 +73,12 @@ export async function PATCH(
 
   await ref.update(patch)
 
-  return NextResponse.json({ id, ...existing, ...patch })
+  return NextResponse.json({
+    id,
+    ...existing,
+    ...patch,
+    status: normalizeFeedbackStatus(patch.status ?? existing.status),
+  })
 }
 
 // DELETE /api/admin/feedback/[id] — system admins only (not app owners or

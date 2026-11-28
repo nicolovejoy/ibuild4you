@@ -3,6 +3,7 @@ import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/fireb
 import { buildGithubIssue, createGithubIssue, parseGithubRepo } from '@/lib/feedback/github'
 import { findAppBySlug } from '@/lib/api/apps'
 import { requireFeedbackAccess } from '@/lib/api/feedback-access'
+import { normalizeFeedbackStatus } from '@/lib/feedback/status'
 import type { Feedback } from '@/lib/types'
 
 // POST /api/admin/feedback/[id]/to-github — admins and collaborators+ on the row's app.
@@ -36,7 +37,9 @@ export async function POST(
   if (!snap.exists) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
-  const feedback = { id, ...(snap.data() as Omit<Feedback, 'id'>) } as Feedback
+  const data = snap.data() as Omit<Feedback, 'id'>
+  // Stored rows from before #281 may carry an older status; answer the mapped one.
+  const feedback = { id, ...data, status: normalizeFeedbackStatus(data.status) } as Feedback
   const denied = await requireFeedbackAccess(auth, feedback.project_id)
   if (denied) return denied
 

@@ -14,9 +14,9 @@ const SLUG = 'test-cast-cafe'
 const MARKER = 'seed-72'
 
 const ROWS = [
-  { type: 'bug', body: 'The online menu page is blank on my phone — no items show up.', page_url: 'https://test-cafe.example.com/menu', status: 'new', ageDays: 0 },
-  { type: 'idea', body: 'Could we add a photo gallery of the pastries on the homepage?', page_url: 'https://test-cafe.example.com/', status: 'new', ageDays: 2 },
-  { type: 'bug', body: 'The contact form submit button does nothing when I click it.', page_url: 'https://test-cafe.example.com/contact', status: 'done', ageDays: 5 },
+  { type: 'bug', body: 'The online menu page is blank on my phone — no items show up.', page_url: 'https://test-cafe.example.com/menu', status: 'open', ageDays: 0 },
+  { type: 'idea', body: 'Could we add a photo gallery of the pastries on the homepage?', page_url: 'https://test-cafe.example.com/', status: 'open', ageDays: 2 },
+  { type: 'bug', body: 'The contact form submit button does nothing when I click it.', page_url: 'https://test-cafe.example.com/contact', status: 'closed', ageDays: 5 },
 ]
 
 const { db, firebaseProjectId } = initFixtureDb({ requireWrite: APPLY || CLEAN })

@@ -79,14 +79,14 @@ describe('PATCH /api/admin/feedback/[id]', () => {
     mockGetAuthenticatedUser.mockResolvedValueOnce({
       error: new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401 }),
     })
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
+    const res = await PATCH(makeReq({ status: 'closed' }), { params })
     expect(res.status).toBe(401)
   })
 
   it('returns 403 for a non-admin without access to the row\'s app', async () => {
     mockHasSystemRole.mockReturnValue(false)
     mockRequireFeedbackAccess.mockResolvedValue(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
+    const res = await PATCH(makeReq({ status: 'closed' }), { params })
     expect(res.status).toBe(403)
     expect(mockRequireFeedbackAccess).toHaveBeenCalledWith(expect.anything(), 'sample-cafe')
     expect(mockUpdate).not.toHaveBeenCalled()
@@ -94,7 +94,7 @@ describe('PATCH /api/admin/feedback/[id]', () => {
 
   it('lets a non-admin collaborator on the row\'s app update it', async () => {
     mockHasSystemRole.mockReturnValue(false)
-    const res = await PATCH(makeReq({ status: 'in_progress' }), { params })
+    const res = await PATCH(makeReq({ status: 'closed' }), { params })
     expect(res.status).toBe(200)
     expect(mockUpdate).toHaveBeenCalledOnce()
   })
@@ -102,18 +102,18 @@ describe('PATCH /api/admin/feedback/[id]', () => {
   it('returns 404 (not 403) for a missing row, even for a non-admin', async () => {
     mockHasSystemRole.mockReturnValue(false)
     mockDocGet.mockResolvedValueOnce({ exists: false, data: () => undefined })
-    const res = await PATCH(makeReq({ status: 'in_progress' }), { params })
+    const res = await PATCH(makeReq({ status: 'closed' }), { params })
     expect(res.status).toBe(404)
   })
 
   it('returns 404 when the doc does not exist', async () => {
     mockDocGet.mockResolvedValueOnce({ exists: false, data: () => undefined })
-    const res = await PATCH(makeReq({ status: 'acknowledged' }), { params })
+    const res = await PATCH(makeReq({ status: 'closed' }), { params })
     expect(res.status).toBe(404)
   })
 
   it('never emails the submitter, whatever the status change', async () => {
-    for (const status of ['acknowledged', 'done']) {
+    for (const status of ['closed', 'open']) {
       mockUpdate.mockClear()
       const res = await PATCH(makeReq({ status }), { params })
       expect(res.status).toBe(200)
@@ -123,17 +123,42 @@ describe('PATCH /api/admin/feedback/[id]', () => {
     expect(mockResendSend).not.toHaveBeenCalled()
   })
 
+  it('accepts open and closed', async () => {
+    const closed = await PATCH(makeReq({ status: 'closed' }), { params })
+    expect(closed.status).toBe(200)
+    expect(mockUpdate.mock.calls[0][0].status).toBe('closed')
+    const open = await PATCH(makeReq({ status: 'open' }), { params })
+    expect(open.status).toBe(200)
+    expect(mockUpdate.mock.calls[1][0].status).toBe('open')
+  })
+
   it('rejects invalid status', async () => {
     const res = await PATCH(makeReq({ status: 'banana' }), { params })
     expect(res.status).toBe(400)
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
-  it('accepts spam and never emails the submitter about it', async () => {
-    const res = await PATCH(makeReq({ status: 'spam' }), { params })
-    expect(res.status).toBe(200)
-    expect(mockUpdate.mock.calls[0][0].status).toBe('spam')
-    expect(mockResendSend).not.toHaveBeenCalled()
+  it('rejects every old status value', async () => {
+    for (const status of ['new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']) {
+      const res = await PATCH(makeReq({ status }), { params })
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'Invalid status' })
+    }
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('answers the mapped status when the stored value is old', async () => {
+    const stored = (status: string) => ({
+      exists: true,
+      data: () => ({ project_id: 'sample-cafe', type: 'bug', body: 'x', status }),
+    })
+    mockDocGet.mockResolvedValueOnce(stored('acknowledged'))
+    const a = await PATCH(makeReq({ internal_notes: 'x' }), { params })
+    expect((await a.json()).status).toBe('open')
+
+    mockDocGet.mockResolvedValueOnce(stored('done'))
+    const b = await PATCH(makeReq({ archived: true }), { params })
+    expect((await b.json()).status).toBe('closed')
   })
 
   it('updates internal_notes and github_issue_url without sending email', async () => {

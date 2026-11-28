@@ -4,8 +4,8 @@ import { GET } from '../route'
 
 // =============================================================================
 // Tests for GET /api/admin/feedback (list with optional filters).
-// Filters: ?projectId=...&status=...&type=...
-// project_id + status compose via Firestore; type is applied in memory.
+// Filters: ?projectId=...&status=open|closed&type=... project_id is a Firestore
+// filter; status, type, spam and archived are applied in memory.
 // =============================================================================
 
 const mockGetAuthenticatedUser = vi.fn()
@@ -119,15 +119,49 @@ describe('GET /api/admin/feedback', () => {
     expect(whereCalls).toContainEqual({ field: 'project_id', op: '==', value: 'sample-cafe' })
   })
 
-  it('filters by status', async () => {
-    mockGet.mockResolvedValueOnce({ docs: [] })
-    await GET(makeReq('?status=in_progress'))
-    expect(whereCalls).toContainEqual({ field: 'status', op: '==', value: 'in_progress' })
+  it('filters by status in memory, with no Firestore status filter', async () => {
+    const docs = () => ({
+      docs: [
+        { id: 's-new', data: () => ({ status: 'new' }) },
+        { id: 's-ack', data: () => ({ status: 'acknowledged' }) },
+        { id: 's-prog', data: () => ({ status: 'in_progress' }) },
+        { id: 's-done', data: () => ({ status: 'done' }) },
+        { id: 's-wont', data: () => ({ status: 'wontfix' }) },
+        { id: 's-open', data: () => ({ status: 'open' }) },
+        { id: 's-closed', data: () => ({ status: 'closed' }) },
+        { id: 's-none', data: () => ({}) },
+      ],
+    })
+    mockGet.mockResolvedValueOnce(docs())
+    const open = await (await GET(makeReq('?status=open'))).json()
+    expect(open.map((r: { id: string }) => r.id)).toEqual(['s-new', 's-ack', 's-prog', 's-open', 's-none'])
+    expect(open.every((r: { status: string }) => r.status === 'open')).toBe(true)
+    expect(whereCalls.find((w) => w.field === 'status')).toBeUndefined()
+
+    mockGet.mockResolvedValueOnce(docs())
+    const closed = await (await GET(makeReq('?status=closed'))).json()
+    expect(closed.map((r: { id: string }) => r.id)).toEqual(['s-done', 's-wont', 's-closed'])
+    expect(closed.every((r: { status: string }) => r.status === 'closed')).toBe(true)
   })
 
-  it('rejects invalid status', async () => {
-    const res = await GET(makeReq('?status=banana'))
-    expect(res.status).toBe(400)
+  it('maps old stored values in the default view', async () => {
+    mockGet.mockResolvedValueOnce({
+      docs: [
+        { id: 'a', data: () => ({ status: 'new' }) },
+        { id: 'b', data: () => ({ status: 'done' }) },
+        { id: 'c', data: () => ({ status: 'wontfix' }) },
+      ],
+    })
+    const rows = await (await GET(makeReq())).json()
+    expect(rows.map((r: { status: string }) => r.status)).toEqual(['open', 'closed', 'closed'])
+  })
+
+  it('rejects invalid status, old values included', async () => {
+    for (const status of ['banana', 'new', 'acknowledged', 'in_progress', 'done', 'wontfix', 'spam']) {
+      const res = await GET(makeReq(`?status=${status}`))
+      expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'Invalid status' })
+    }
   })
 
   it('filters by type in memory (no Firestore where clause)', async () => {
@@ -144,15 +178,15 @@ describe('GET /api/admin/feedback', () => {
     expect(whereCalls.find((w) => w.field === 'type')).toBeUndefined()
   })
 
-  it('composes projectId + status', async () => {
+  it('composes projectId + status: only project_id goes to Firestore', async () => {
     mockGet.mockResolvedValueOnce({ docs: [] })
-    await GET(makeReq('?projectId=sample-cafe&status=new'))
+    await GET(makeReq('?projectId=sample-cafe&status=open'))
     expect(whereCalls).toContainEqual({ field: 'project_id', op: '==', value: 'sample-cafe' })
-    expect(whereCalls).toContainEqual({ field: 'status', op: '==', value: 'new' })
+    expect(whereCalls.find((w) => w.field === 'status')).toBeUndefined()
   })
 
-  // Spam triage — no hard deletes (house rule), so spam is a status. The
-  // default (no status filter) view hides it; it's still reachable explicitly.
+  // A row still stored as spam (before the #281 backfill archives it) is hidden
+  // from the default view.
   it('hides spam rows from the default view (in memory)', async () => {
     mockGet.mockResolvedValueOnce({
       docs: [
@@ -164,13 +198,28 @@ describe('GET /api/admin/feedback', () => {
     const res = await GET(makeReq())
     const rows = await res.json()
     expect(rows.map((r: { id: string }) => r.id)).toEqual(['f1', 'f3'])
+    expect(rows.map((r: { status: string }) => r.status)).toEqual(['open', 'closed'])
   })
 
-  it('returns spam rows when explicitly filtered', async () => {
-    mockGet.mockResolvedValueOnce({ docs: [] })
-    const res = await GET(makeReq('?status=spam'))
-    expect(res.status).toBe(200)
-    expect(whereCalls).toContainEqual({ field: 'status', op: '==', value: 'spam' })
+  it('shows a legacy spam row as closed under include_archived', async () => {
+    const docs = () => ({
+      docs: [
+        { id: 'f1', data: () => ({ status: 'new' }) },
+        { id: 'f2', data: () => ({ status: 'spam' }) },
+      ],
+    })
+    mockGet.mockResolvedValueOnce(docs())
+    const all = await (await GET(makeReq('?include_archived=1'))).json()
+    expect(all.map((r: { id: string }) => r.id)).toEqual(['f1', 'f2'])
+    expect(all[1].status).toBe('closed')
+
+    mockGet.mockResolvedValueOnce(docs())
+    const closed = await (await GET(makeReq('?status=closed&include_archived=1'))).json()
+    expect(closed.map((r: { id: string }) => r.id)).toEqual(['f2'])
+
+    mockGet.mockResolvedValueOnce(docs())
+    const hidden = await (await GET(makeReq('?status=closed'))).json()
+    expect(hidden).toEqual([])
   })
 
   it('projectId filter also returns rows stored under that app’s legacy slug', async () => {
@@ -215,7 +264,7 @@ describe('GET /api/admin/feedback', () => {
 
     it('still hides archived rows under a status filter', async () => {
       mockGet.mockResolvedValueOnce(docs())
-      const rows = await (await GET(makeReq('?status=new'))).json()
+      const rows = await (await GET(makeReq('?status=open'))).json()
       expect(rows.map((r: { id: string }) => r.id)).toEqual(['f1'])
     })
   })

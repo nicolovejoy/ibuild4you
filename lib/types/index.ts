@@ -304,7 +304,10 @@ export interface ReadKeyStatus {
 // projectId on the wire is an app slug (or one of its legacy slugs); widget
 // submissions are rejected when it doesn't match an app.
 export type FeedbackType = 'bug' | 'idea' | 'other'
-export type FeedbackStatus = 'new' | 'acknowledged' | 'in_progress' | 'done' | 'wontfix' | 'spam'
+// Loop states (#281): open (still needs attention) or closed (dealt with).
+// Rows stored before #281 may hold an older value until the backfill; every
+// read maps it through normalizeFeedbackStatus (lib/feedback/status.ts).
+export type FeedbackStatus = 'open' | 'closed'
 
 export interface Feedback extends BaseEntity {
   project_id: string // app slug (canonical)
@@ -336,7 +339,7 @@ export interface ReadItem {
   summary: string // first line of the body, trimmed and capped
   platform: 'ios' | 'android' | 'mac' | 'windows' | 'linux' | 'other'
   created_at: string
-  status: 'open' | 'closed' // normalized (lib/feedback/status.ts); never an older value
+  status: FeedbackStatus
   loop_url: string // the row in the Loop admin inbox
   sender: string // "Sender 3fa9" (per-app tag) or "anonymous"
 }

@@ -49,7 +49,7 @@ const baseFeedback = {
   page_url: 'https://samplecafe.com/menu',
   user_agent: 'UA',
   viewport: '375x812',
-  status: 'new' as const,
+  status: 'open' as const,
   internal_notes: null,
   github_issue_url: null,
   created_at: '2026-05-13T18:00:00.000Z',
@@ -131,6 +131,25 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     expect(data.github_issue_url).toBe('https://github.com/x/y/issues/1')
     expect(globalThis.fetch).not.toHaveBeenCalled()
     expect(mockDocUpdate).not.toHaveBeenCalled()
+  })
+
+  it('answers the mapped status when the stored value is old', async () => {
+    mockDocGet.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ ...baseFeedback, status: 'acknowledged' }),
+    })
+    const created = await POST(makeReq(), { params })
+    expect(created.status).toBe(200)
+    expect((await created.json()).status).toBe('open')
+
+    vi.mocked(globalThis.fetch).mockClear()
+    mockDocGet.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ ...baseFeedback, status: 'done', github_issue_url: 'https://github.com/x/y/issues/1' }),
+    })
+    const idempotent = await POST(makeReq(), { params })
+    expect((await idempotent.json()).status).toBe('closed')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('404 Unknown app when no app matches the feedback slug', async () => {
