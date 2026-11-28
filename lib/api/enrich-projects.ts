@@ -130,6 +130,16 @@ export async function enrichProjects(
         latestSessionCreatedAt = stored
       }
 
+      // The stored last_maker_message_at is written by chat for any maker-side
+      // sender (app/api/chat/route.ts). The lookup above matches the requester
+      // address only, so it misses a maker who signs in with another address
+      // and any second maker on the brief. Take the later of the two; the
+      // lookup still covers older briefs with no stored value.
+      const storedMakerAt = project.last_maker_message_at as string | null | undefined
+      if (storedMakerAt && (!lastMakerMessageAt || storedMakerAt > lastMakerMessageAt)) {
+        lastMakerMessageAt = storedMakerAt
+      }
+
       return {
         ...project,
         session_count: liveSessionDocs.length,
