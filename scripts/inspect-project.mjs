@@ -42,6 +42,8 @@ if (!picked.length) { console.error('No matching project'); process.exit(1) }
 for (const p of picked) {
   console.log(`\n=== ${p.title}  (slug ${p.slug}, id ${p.id}) ===`)
   console.log(`created_at ${p.created_at}  session_count ${p.session_count}  latest_session ${p.latest_session_created_at}`)
+  // The dashboard's turn inputs (lib/turn-indicator.ts).
+  console.log(`last_maker_message_at ${p.last_maker_message_at || '-'}  maker_waiting_since ${p.maker_waiting_since || '-'}  status ${p.status || '-'}`)
   console.log(`requester: ${p.requester_first_name || ''} ${p.requester_last_name || ''} <${p.requester_email || ''}>`)
   console.log(`session_mode ${p.session_mode}  shared_at ${p.shared_at || '-'}  archived_at ${p.archived_at || '-'}`)
   console.log(`welcome_message: ${short(p.welcome_message)}`)
