@@ -177,6 +177,8 @@ Not determined: whether a builder's own note in the conversation should count as
 
 Reopen #217 with this report as the evidence its closing note asked for: on F4FC the comms agent hand-picks from 10 to 15 questions and tests per relay, and pass or fail per step is not reliably captured. Nico's call; nothing is built until he reopens it.
 
+Ruling (Nico, 2026-11-28): on ice. The report above predates #267 and #275, which with the notes (#229) probably close the gap. Reopen when a test result the maker gave is found missing or wrong in a note.
+
 ## Left alone
 
 - Problem 6.1 (no queue for relayed questions): maker-owned open risks are the queue today. Revisit after project 4, when adding a risk no longer costs a whole rewrite.
