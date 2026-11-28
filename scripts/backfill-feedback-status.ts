@@ -3,6 +3,8 @@
 // archives rows stored as spam that are not archived yet. Leaves updated_at
 // alone: this is a migration, not an edit. Prints counts only, never ids,
 // bodies or emails. Safe to run twice: the second run finds nothing to change.
+// Each write is conditional on the row not having changed since it was read, so
+// a reply or edit that lands mid-run is never overwritten.
 //
 // Dry run (read-only key; vite-node resolves the @/ alias through vitest.config.ts):
 //   op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/backfill-feedback-status.ts
@@ -29,8 +31,11 @@ async function main() {
   const snap = await db.collection('feedback').select('status', 'archived_at').get()
   const now = new Date().toISOString()
   const moves = new Map<string, number>() // "acknowledged -> open" → count
-  const writes: Array<{ ref: FirebaseFirestore.DocumentReference; patch: Record<string, string> }> =
-    []
+  const writes: Array<{
+    ref: FirebaseFirestore.DocumentReference
+    patch: Record<string, string>
+    updateTime: FirebaseFirestore.Timestamp
+  }> = []
   let archived = 0
   for (const doc of snap.docs) {
     const data = doc.data()
@@ -40,7 +45,7 @@ async function main() {
     moves.set(label, (moves.get(label) ?? 0) + 1)
     if (!patch) continue
     if (patch.archived_at) archived++
-    writes.push({ ref: doc.ref, patch })
+    writes.push({ ref: doc.ref, patch, updateTime: doc.updateTime })
   }
 
   console.log(
@@ -54,8 +59,18 @@ async function main() {
   }
   for (let i = 0; i < writes.length; i += BATCH_SIZE) {
     const batch = db.batch()
-    for (const w of writes.slice(i, i + BATCH_SIZE)) batch.update(w.ref, w.patch)
-    await batch.commit()
+    for (const w of writes.slice(i, i + BATCH_SIZE)) {
+      batch.update(w.ref, w.patch, { lastUpdateTime: w.updateTime })
+    }
+    try {
+      await batch.commit()
+    } catch {
+      // A refused precondition fails the whole batch. No ids in the output.
+      console.error(
+        `A row changed during the run, so a batch of writes was refused. Batches before it (${i} change(s)) were applied. Running the script again is safe.`
+      )
+      process.exit(1)
+    }
   }
   console.log(`Applied ${writes.length} change(s).`)
 }

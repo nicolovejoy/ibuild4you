@@ -183,6 +183,15 @@ describe('PATCH /api/admin/feedback/[id]', () => {
       expect(patch.status).toBe('closed')
     })
 
+    it('does not archive a stored spam row that the save reopens', async () => {
+      mockDocGet.mockResolvedValueOnce(stored())
+      const res = await PATCH(makeReq({ status: 'open' }), { params })
+      expect(res.status).toBe(200)
+      const patch = mockUpdate.mock.calls[0][0]
+      expect(patch.status).toBe('open')
+      expect('archived_at' in patch).toBe(false)
+    })
+
     it('does not add archived_at for a row that is not spam', async () => {
       mockDocGet.mockResolvedValueOnce(stored({ status: 'done' }))
       const res = await PATCH(makeReq({ status: 'closed' }), { params })

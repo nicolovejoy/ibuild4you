@@ -74,10 +74,11 @@ export async function PATCH(
   // A row still stored as spam (the #281 backfill has not reached it) is hidden
   // by its stored value. Any save must write the two-state value, or the row
   // would reappear half-changed, and a save that does not mention archived
-  // archives it, as the backfill would. An explicit archived value wins.
+  // archives it, as the backfill would, unless the save reopens it. An explicit
+  // archived value wins.
   if (existing.status === 'spam') {
     if (!('status' in patch)) patch.status = 'closed'
-    if (!('archived' in body) && !existing.archived_at) {
+    if (!('archived' in body) && !existing.archived_at && patch.status !== 'open') {
       patch.archived_at = new Date().toISOString()
     }
   }

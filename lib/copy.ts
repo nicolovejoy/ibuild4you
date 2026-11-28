@@ -739,7 +739,6 @@ export const copy = {
     confirmDelete: (n: number) =>
       `Delete ${n} feedback item${n === 1 ? '' : 's'} for good? This cannot be undone. Linked GitHub issues are left alone.`,
     bulkFailed: (failed: number, total: number) => `${failed} of ${total} could not be changed.`,
-    // Loop states (#281). The filter's heading reuses statusHeading.
     statusHeading: 'Status',
     statusFilter: 'Filter by status',
     statusSelect: 'Status',
