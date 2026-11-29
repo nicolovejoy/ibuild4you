@@ -121,6 +121,48 @@ describe('getTurnIndicator', () => {
       expect(getTurnIndicator(makeProject(spokeEarlier), 'builder')?.state).toBe('your_turn')
     })
   })
+
+  describe('maker email counts as an answer', () => {
+    const base = {
+      session_count: 1,
+      requester_email: 'sam@example.com',
+      latest_session_created_at: '2026-11-20T00:00:00.000Z',
+    }
+
+    it('maker email after session start is the builder\'s turn', () => {
+      const result = getTurnIndicator(
+        makeProject({ ...base, last_maker_message_at: null, last_maker_email_at: '2026-11-21T00:00:00.000Z' }),
+        'builder'
+      )
+      expect(result?.state).toBe('your_turn')
+    })
+
+    it('maker email before session start does not count', () => {
+      const result = getTurnIndicator(
+        makeProject({ ...base, last_maker_message_at: null, last_maker_email_at: '2026-11-19T00:00:00.000Z' }),
+        'builder'
+      )
+      expect(result?.state).toBe('waiting')
+    })
+
+    it('email counts even when the opening is unanswered in chat', () => {
+      const result = getTurnIndicator(
+        makeProject({ ...base, last_maker_message_at: null, last_maker_email_at: '2026-11-21T00:00:00.000Z' }),
+        'builder',
+        'en',
+        { makerAnsweredOpening: false }
+      )
+      expect(result?.state).toBe('your_turn')
+    })
+
+    it('shows the maker viewer waiting when their email is after the start', () => {
+      const result = getTurnIndicator(
+        makeProject({ ...base, last_maker_message_at: null, last_maker_email_at: '2026-11-21T00:00:00.000Z' }),
+        'maker'
+      )
+      expect(result?.state).toBe('waiting')
+    })
+  })
 })
 
 describe('getTurnIndicator in French', () => {
