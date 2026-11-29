@@ -44,8 +44,12 @@ console.log(`seeded ${SLUG} (${projectId})`)
 const storedKeys = (page) =>
   page.evaluate((prefix) => Object.keys(window.localStorage).filter((k) => k.startsWith(prefix)), KEY_PREFIX)
 
-const { browser, page } = await launchLoggedIn({ viewport: { width: 1400, height: 1000 } })
+let browser
 try {
+  const launched = await launchLoggedIn({ viewport: { width: 1400, height: 1000 } })
+  browser = launched.browser
+  const page = launched.page
+
   // 1. First visit: the card arrives from the server, then give the throttled save time to land.
   await page.goto(`${BASE}/dashboard`, { waitUntil: 'domcontentloaded' })
   const card = page.getByText(TITLE).first()
@@ -54,8 +58,10 @@ try {
 
   // 2. Hold every later GET of the list for 8 seconds. Sub-paths such as
   // /api/projects/<id> and non-GET calls go straight through.
+  let held = 0
   const hold = async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
+    held += 1
     await new Promise((resolve) => setTimeout(resolve, 8000))
     await route.continue().catch(() => {})
   }
@@ -63,6 +69,7 @@ try {
 
   // 3. Reload: the card must show within 4 seconds, long before the held answer.
   await page.reload({ waitUntil: 'domcontentloaded' })
+  const reloadedAt = Date.now()
   const painted = await page
     .getByText(TITLE)
     .first()
@@ -70,11 +77,12 @@ try {
     .then(() => true)
     .catch(() => false)
   if (shot) await page.screenshot({ path: shot, fullPage: true })
+  if (held === 0) fail('the GET /api/projects hold was never hit, so the test proves nothing')
   if (painted) ok('card painted from the device before the server answered')
   else fail('card did not show within 4 s of the reload while the list request was held')
 
-  // 4. Release the hold, check the stored list exists, then sign out.
-  await page.unroute('**/api/projects', hold)
+  // 4. Check the stored list exists, then sign out. The hold stays on, so the
+  // held answer lands after sign-out, which is the moment a stored list could come back.
   const before = await storedKeys(page)
   if (before.length > 0) ok(`stored list present before sign-out (${before.length} key)`)
   else fail(`no localStorage key starting with ${KEY_PREFIX} before sign-out`)
@@ -82,12 +90,16 @@ try {
   // The menu button has no aria-label; its title is the signed-in email.
   await page.locator(`button[title="${EMAIL}"]`).click()
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await page.waitForURL((url) => url.pathname === '/', { timeout: 15000 })
+  // Two pushes race on sign-out: the menu's push to home and the dashboard's push to login.
+  await page.waitForURL((url) => url.pathname === '/' || url.pathname.startsWith('/auth/login'), { timeout: 15000 })
 
+  // Wait until the held answer (8 s after the reload) has landed, then read.
+  await page.waitForTimeout(Math.max(0, reloadedAt + 9000 - Date.now()))
+  await page.unroute('**/api/projects', hold)
   const after = await storedKeys(page)
   if (after.length === 0) ok('sign-out cleared the stored list')
   else fail(`localStorage still holds after sign-out: ${after.join(', ')}`)
 } finally {
-  await browser.close()
+  await browser?.close().catch(() => {})
   console.log('cleaned:', await cleanAll(db, { scenario: SCENARIO }))
 }
