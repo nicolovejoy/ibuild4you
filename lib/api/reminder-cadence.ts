@@ -52,10 +52,14 @@ export function nextReminderAt(
   const count = state.remindersSentCount ?? 0
   if (count >= MAX_REMINDERS) return { at: null, block: 'cap_reached' }
 
+  // With no session the comparison point is sharedAt: a maker's email resets
+  // last_reminder_sent_at, so without this fallback reminder 1 would go out
+  // right after the maker wrote.
+  const respondedSince = state.latestSessionCreatedAt ?? state.sharedAt
   if (
     state.lastMakerMessageAt &&
-    state.latestSessionCreatedAt &&
-    state.lastMakerMessageAt > state.latestSessionCreatedAt
+    respondedSince &&
+    state.lastMakerMessageAt > respondedSince
   ) {
     return { at: null, block: 'maker_already_responded' }
   }
@@ -81,11 +85,15 @@ export function decideReminder(state: ReminderState, now: Date): CadenceDecision
     return { send: false, reason: 'cap_reached' }
   }
 
-  // Has the maker already messaged in the current session? Then no reminder.
+  // Has the maker already answered since the latest session? Then no reminder.
+  // With no session the comparison point is sharedAt: a maker's email resets
+  // last_reminder_sent_at, so without this fallback reminder 1 would go out
+  // right after the maker wrote.
+  const respondedSince = state.latestSessionCreatedAt ?? state.sharedAt
   if (
     state.lastMakerMessageAt &&
-    state.latestSessionCreatedAt &&
-    state.lastMakerMessageAt > state.latestSessionCreatedAt
+    respondedSince &&
+    state.lastMakerMessageAt > respondedSince
   ) {
     return { send: false, reason: 'maker_already_responded' }
   }
