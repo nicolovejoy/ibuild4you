@@ -379,6 +379,9 @@ function ProjectList({ isAdmin }: { isAdmin: boolean }) {
                     )}
                   </span>
                 )}
+                {project.last_maker_email_at && (
+                  <span>{d.activityMakerEmail(makerShortName(project), ago(project.last_maker_email_at))}</span>
+                )}
                 {builderSide && project.prep_copied_at && (
                   <span>{d.prepCopiedAt(ago(project.prep_copied_at))}</span>
                 )}
@@ -391,7 +394,7 @@ function ProjectList({ isAdmin }: { isAdmin: boolean }) {
                 {project.last_builder_activity_at && (
                   <span>{d.builderActivity(ago(project.last_builder_activity_at))}</span>
                 )}
-                {!project.last_maker_message_at && project.shared_at && (
+                {!project.last_maker_message_at && !project.last_maker_email_at && project.shared_at && (
                   <span>{d.sharedAt(ago(project.shared_at))}</span>
                 )}
                 {builderSide ? (
