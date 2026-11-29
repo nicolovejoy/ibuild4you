@@ -10,8 +10,11 @@ import { auth } from '@/lib/firebase/client'
 import { startQueryPersistence } from '@/lib/query/persist'
 
 // Keeps the dashboard list on the device for whoever is signed in. When the
-// user changes, the previous user's writing stops before the next one starts;
-// on sign-out it only stops (the sign-out paths clear the stored copy).
+// user changes, the previous user's writing stops and the in-memory cache is
+// cleared before the next one starts: otherwise the next user's start would
+// keep the previous user's newer data and write it under the next user's key.
+// The stored copy itself is cleared by the sign-out paths. The first sign-in
+// of a page load (nobody before) does not clear: the cache holds nothing yet.
 function useQueryPersistence(client: QueryClient) {
   useEffect(() => {
     let currentUid: string | null = null
@@ -19,9 +22,11 @@ function useQueryPersistence(client: QueryClient) {
     const unsubscribe = auth.onAuthStateChanged((user) => {
       const uid = user?.uid ?? null
       if (uid === currentUid) return
+      const previousUid = currentUid
       currentUid = uid
       stop?.()
       stop = null
+      if (previousUid) client.clear()
       if (!uid) return
       startQueryPersistence(client, uid).then((stopThis) => {
         // The start is async: if the user changed (or the provider unmounted)

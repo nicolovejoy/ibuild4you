@@ -22,23 +22,6 @@ const fail = (msg) => { console.error(`FAIL: ${msg}`); process.exitCode = 1 }
 const ok = (msg) => console.log(`${msg} ✓`)
 
 const { db, adminAuth } = initFixtureDb({ requireWrite: true })
-await cleanAll(db, { scenario: SCENARIO })
-
-const ownerUid = (await adminAuth.getUserByEmail(EMAIL)).uid
-const projectId = await makeProject(
-  db,
-  {
-    title: TITLE,
-    slug: SLUG,
-    requester_email: 'device@example.com',
-    requester_first_name: 'Dana',
-    requester_last_name: 'Test',
-    shared_at: iso(48 * 3600 * 1000),
-  },
-  SCENARIO,
-)
-await addMember(db, projectId, { user_id: ownerUid, email: EMAIL, role: 'owner' }, SCENARIO)
-console.log(`seeded ${SLUG} (${projectId})`)
 
 // Count the stored-list keys in the page's localStorage.
 const storedKeys = (page) =>
@@ -46,6 +29,24 @@ const storedKeys = (page) =>
 
 let browser
 try {
+  await cleanAll(db, { scenario: SCENARIO })
+
+  const ownerUid = (await adminAuth.getUserByEmail(EMAIL)).uid
+  const projectId = await makeProject(
+    db,
+    {
+      title: TITLE,
+      slug: SLUG,
+      requester_email: 'device@example.com',
+      requester_first_name: 'Dana',
+      requester_last_name: 'Test',
+      shared_at: iso(48 * 3600 * 1000),
+    },
+    SCENARIO,
+  )
+  await addMember(db, projectId, { user_id: ownerUid, email: EMAIL, role: 'owner' }, SCENARIO)
+  console.log(`seeded ${SLUG} (${projectId})`)
+
   const launched = await launchLoggedIn({ viewport: { width: 1400, height: 1000 } })
   browser = launched.browser
   const page = launched.page

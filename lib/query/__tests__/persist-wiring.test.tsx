@@ -92,7 +92,11 @@ function wrapperFor(client: QueryClient) {
   return Wrapper
 }
 
-afterEach(cleanup)
+const realFetch = globalThis.fetch
+afterEach(() => {
+  cleanup()
+  globalThis.fetch = realFetch
+})
 beforeEach(() => {
   localStorage.clear()
   authCallbacks.length = 0
@@ -141,7 +145,7 @@ describe('sign-out clears the stored queries', () => {
 })
 
 describe('gcTime', () => {
-  it('useProjects, useCurrentUser and the approval check keep data for 7 days', async () => {
+  it('useProjects and useCurrentUser keep data for 7 days', async () => {
     const { useProjects, useCurrentUser } = await import('@/lib/query/hooks')
     globalThis.fetch = vi.fn(async () => json([])) as unknown as typeof fetch
     const client = new QueryClient()
@@ -231,5 +235,35 @@ describe('useQueryPersistence (in Providers)', () => {
     await act(async () => {})
     view.unmount()
     expect(stop).toHaveBeenCalledTimes(1)
+  })
+  it('clears the in-memory cache when the user changes, before the next start', async () => {
+    const { queryClient } = await import('@/lib/query/query-client')
+    queryClient.setQueryData(['projects'], [{ id: 'u1-project' }])
+    let cacheWhenU2Started: unknown = 'unset'
+    startQueryPersistence.mockImplementation(async (_client: unknown, uid: string) => {
+      if (uid === 'u2') cacheWhenU2Started = queryClient.getQueryData(['projects'])
+      return () => {}
+    })
+    await mountProviders()
+    await screen.findByText('child')
+    act(() => authCallbacks.forEach((cb) => cb({ uid: 'u1' })))
+    await act(async () => {})
+    act(() => authCallbacks.forEach((cb) => cb(null)))
+    expect(queryClient.getQueryData(['projects'])).toBeUndefined()
+    act(() => authCallbacks.forEach((cb) => cb({ uid: 'u2' })))
+    await waitFor(() => expect(startQueryPersistence).toHaveBeenCalledTimes(2))
+    expect(cacheWhenU2Started).toBeUndefined()
+    queryClient.clear()
+  })
+
+  it('does not clear the cache on the first sign-in of a page load', async () => {
+    const { queryClient } = await import('@/lib/query/query-client')
+    queryClient.setQueryData(['projects'], [{ id: 'kept' }])
+    await mountProviders()
+    await screen.findByText('child')
+    act(() => authCallbacks.forEach((cb) => cb({ uid: 'u1' })))
+    await waitFor(() => expect(startQueryPersistence).toHaveBeenCalledTimes(1))
+    expect(queryClient.getQueryData(['projects'])).toEqual([{ id: 'kept' }])
+    queryClient.clear()
   })
 })

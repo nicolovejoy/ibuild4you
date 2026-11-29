@@ -41,6 +41,9 @@ export async function startQueryPersistence(client: QueryClient, uid: string): P
     // list back on the device, so the storage ignores writes after stop.
     let stopped = false
     const storage = window.localStorage
+    // The sync persister is deprecated but kept on purpose: it restores in
+    // microtasks, so the stored list paints on the first render. The async
+    // persister would restore a tick later.
     const persister = createSyncStoragePersister({
       storage: {
         getItem: (key) => storage.getItem(key),

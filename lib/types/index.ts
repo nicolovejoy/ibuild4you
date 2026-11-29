@@ -36,6 +36,8 @@ export type SystemRole = 'admin' | 'support'
 // (dashboard, modals, share text). The data model + API + routes keep the
 // `project` / `projects` name to avoid a sweeping rename. When in doubt,
 // "Project" in code === "Brief" in UI.
+// Data of this shape is stored on the device (lib/query/persist.ts). Bump
+// PERSIST_BUSTER when a change would make an old stored list render wrong.
 export interface Project extends BaseEntity {
   requester_id: string
   title: string
