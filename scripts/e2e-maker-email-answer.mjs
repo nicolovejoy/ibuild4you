@@ -60,7 +60,8 @@ try {
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-dashboard.png'), fullPage: true })
 
   await page.goto(`${BASE}/projects/${SLUG}`, { waitUntil: 'networkidle' })
-  await page.getByRole('tab', { name: /Conversations/ }).or(page.getByRole('button', { name: /^Conversations/ })).first().click()
+  await page.getByText('Conversations', { exact: true }).first().click()
+  await page.waitForLoadState('networkidle')
   const strip = page.getByText('Reminders on · paused (maker replied)')
   if (await strip.first().isVisible({ timeout: 10000 }).catch(() => false)) ok('reminder strip says paused (maker replied)')
   else fail('reminder strip does not say paused (maker replied)')
