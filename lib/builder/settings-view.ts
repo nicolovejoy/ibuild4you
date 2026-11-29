@@ -1,6 +1,7 @@
 import type { Project } from '@/lib/types'
 import { copy } from '@/lib/copy'
 import { nextReminderAt } from '@/lib/api/reminder-cadence'
+import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import { isBriefModel } from '@/lib/agent/model-choices'
 import { LOCALE_NAMES, toLocale } from '@/lib/locale'
 
@@ -48,6 +49,7 @@ export function reminderDetail(
     | 'latest_session_created_at'
     | 'shared_at'
     | 'last_maker_message_at'
+    | 'last_maker_email_at'
     | 'requester_email'
   >,
   now: number
@@ -66,7 +68,7 @@ export function reminderDetail(
     lastReminderSentAt: project.last_reminder_sent_at,
     latestSessionCreatedAt: project.latest_session_created_at,
     sharedAt: project.shared_at,
-    lastMakerMessageAt: project.last_maker_message_at,
+    lastMakerMessageAt: makerAnsweredAt(project),
     requesterEmail: project.requester_email,
   })
 
