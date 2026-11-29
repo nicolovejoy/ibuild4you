@@ -60,9 +60,10 @@ try {
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-dashboard.png'), fullPage: true })
 
   // The tab is a URL parameter (resolveBuilderTab), so go straight to it.
-  await page.goto(`${BASE}/projects/${SLUG}?tab=conversations`, { waitUntil: 'networkidle' })
+  // Not networkidle: the Conversations tab keeps a live listener open.
+  await page.goto(`${BASE}/projects/${SLUG}?tab=conversations`, { waitUntil: 'domcontentloaded' })
   const strip = page.getByText('Reminders on · paused (maker replied)')
-  if (await strip.first().isVisible({ timeout: 10000 }).catch(() => false)) ok('reminder strip says paused (maker replied)')
+  if (await strip.first().waitFor({ timeout: 20000 }).then(() => true).catch(() => false)) ok('reminder strip says paused (maker replied)')
   else fail('reminder strip does not say paused (maker replied)')
   if (shot) await page.screenshot({ path: shot, fullPage: true })
 } finally {
