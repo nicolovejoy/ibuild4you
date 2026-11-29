@@ -262,3 +262,39 @@ describe('nextReminderAt', () => {
     expect(r.at).toBe(new Date(Date.parse(last) + 5 * DAY).toISOString())
   })
 })
+
+// A maker who wrote (chat or email) with no session on the project: the
+// comparison point falls back to sharedAt. Without this, an email's reset of
+// last_reminder_sent_at sent reminder 1 right after the maker had written.
+describe('maker responded with no session (sharedAt is the comparison point)', () => {
+  const base = {
+    autoRemindersEnabled: true,
+    requesterEmail: 'm@x.com',
+    remindersSentCount: 0,
+  }
+
+  it('decideReminder: maker wrote after sharedAt, no session -> already responded', () => {
+    expect(
+      decideReminder({ ...base, sharedAt: day(10), lastMakerMessageAt: day(1) }, now),
+    ).toEqual({ send: false, reason: 'maker_already_responded' })
+  })
+
+  it('nextReminderAt: maker wrote after sharedAt, no session -> already responded', () => {
+    expect(
+      nextReminderAt({ ...base, sharedAt: day(10), lastMakerMessageAt: day(1) }),
+    ).toEqual({ at: null, block: 'maker_already_responded' })
+  })
+
+  it('decideReminder: maker message before sharedAt, no session -> cadence as before', () => {
+    const decision = decideReminder(
+      { ...base, sharedAt: day(10), lastMakerMessageAt: day(20) },
+      now,
+    )
+    expect(decision.send).toBe(true)
+  })
+
+  it('nextReminderAt: maker message before sharedAt, no session -> schedules as before', () => {
+    const r = nextReminderAt({ ...base, sharedAt: day(10), lastMakerMessageAt: day(20) })
+    expect(r.at).toBe(new Date(Date.parse(day(10)) + 2 * 24 * 60 * 60 * 1000).toISOString())
+  })
+})

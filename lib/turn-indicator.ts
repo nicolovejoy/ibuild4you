@@ -46,10 +46,17 @@ export function getTurnIndicator(
     return { state: 'maker_waiting', label: t.makerWaiting, className: 'bg-rose-100 text-rose-700' }
   }
 
-  const makerMessagedInCurrentSession = opts.makerAnsweredOpening !== false
-    && project.last_maker_message_at
-    && project.latest_session_created_at
-    && project.last_maker_message_at > project.latest_session_created_at
+  // The `makerAnsweredOpening` override applies to the chat half only: an
+  // email the maker sent after the session started still counts as an answer.
+  const sessionStart = project.latest_session_created_at
+  const makerChattedInCurrentSession = opts.makerAnsweredOpening !== false
+    && !!project.last_maker_message_at
+    && !!sessionStart
+    && project.last_maker_message_at > sessionStart
+  const makerEmailedInCurrentSession = !!project.last_maker_email_at
+    && !!sessionStart
+    && project.last_maker_email_at > sessionStart
+  const makerMessagedInCurrentSession = makerChattedInCurrentSession || makerEmailedInCurrentSession
 
   if (makerMessagedInCurrentSession) {
     // Maker has responded — builder's turn

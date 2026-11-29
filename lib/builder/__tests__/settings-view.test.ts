@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { copy } from '@/lib/copy'
 import { samSummary, connectionsSummary, reminderDetail, pacificDay } from '../settings-view'
 
 describe('samSummary', () => {
@@ -61,6 +62,11 @@ describe('reminderDetail', () => {
     )
     expect(d?.sent).toBe('1 of 3 reminders sent this round · last Nov 10')
     expect(d?.next).toBe('Next reminder: due now (goes out on the next daily run)')
+  })
+
+  it('pauses once the maker has emailed after the session started', () => {
+    const d = reminderDetail({ ...base, last_maker_email_at: '2026-11-21T12:00:00.000Z' }, now)
+    expect(d?.next).toBe(copy.settings.reminders.makerReplied)
   })
 
   it('says why nothing is scheduled', () => {

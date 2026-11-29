@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAdminDb } from '@/lib/api/firebase-server-helpers'
 import { decideReminder } from '@/lib/api/reminder-cadence'
+import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import { sendReminderDigest } from '@/lib/email/send-reminder'
 import { groupReminderSends, type PendingReminder } from '@/lib/email/reminder-digest'
 import { isAuthorizedCron } from '@/lib/api/cron-auth'
@@ -118,7 +119,11 @@ export async function GET(request: Request) {
           lastReminderSentAt: project.last_reminder_sent_at as string | null | undefined,
           latestSessionCreatedAt: project.latest_session_created_at as string | null | undefined,
           sharedAt: project.shared_at as string | null | undefined,
-          lastMakerMessageAt: project.last_maker_message_at as string | null | undefined,
+          // The later of the maker's last chat message and last email.
+          lastMakerMessageAt: makerAnsweredAt({
+            last_maker_message_at: project.last_maker_message_at as string | null | undefined,
+            last_maker_email_at: project.last_maker_email_at as string | null | undefined,
+          }),
         },
         now,
       )

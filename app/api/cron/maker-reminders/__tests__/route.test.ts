@@ -168,6 +168,35 @@ describe('GET /api/cron/maker-reminders', () => {
     expect(body.outcomes[0].reason).toBe('maker_already_responded')
   })
 
+  it('skips when the maker emailed after the session started', async () => {
+    mockProjects = [
+      makeProject({
+        latest_session_created_at: day(10),
+        last_maker_email_at: day(2),
+      }),
+    ]
+
+    const res = await GET(makeReq())
+    const body = await res.json()
+
+    expect(mockSendDigest).not.toHaveBeenCalled()
+    expect(body.outcomes[0].reason).toBe('maker_already_responded')
+    expect(mockReminderLogAdd.mock.calls[0][0].decision).toBe('skipped')
+  })
+
+  it('still sends when the maker email is from before the session started', async () => {
+    mockProjects = [
+      makeProject({
+        latest_session_created_at: day(10),
+        last_maker_email_at: day(20),
+      }),
+    ]
+
+    await GET(makeReq())
+
+    expect(mockSendDigest).toHaveBeenCalledOnce()
+  })
+
   it('continues to the next maker when one batch fails to send', async () => {
     // Distinct emails → two batches, so one failing send doesn't block the other.
     const failing = makeProject({

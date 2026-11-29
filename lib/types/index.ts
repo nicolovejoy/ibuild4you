@@ -121,6 +121,9 @@ export interface Project extends BaseEntity {
   brief_regen_last_error_at?: string | null
   // #229: created_at of the newest message any brief note has covered.
   notes_through_at?: string | null
+  // received_at of the latest stored email from a maker (email-in); written by storeProjectEmail,
+  // read through makerAnsweredAt (lib/projects/maker-answered.ts)
+  last_maker_email_at?: string | null
   // Enriched by GET /api/projects
   session_count?: number
   last_message_at?: string | null

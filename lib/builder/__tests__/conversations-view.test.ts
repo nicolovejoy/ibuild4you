@@ -177,6 +177,19 @@ describe('remindersStripLine', () => {
     expect(line).toBe('Reminders on · paused (maker replied)')
   })
 
+  it('says paused once the maker emailed', () => {
+    const line = remindersStripLine(
+      {
+        auto_reminders_enabled: true,
+        requester_email: 'mae@example.com',
+        latest_session_created_at: '2026-07-01T12:00:00Z',
+        last_maker_email_at: '2026-07-02T12:00:00Z',
+      },
+      NOW
+    )
+    expect(line).toBe('Reminders on · paused (maker replied)')
+  })
+
   it('says all sent at the cap', () => {
     const line = remindersStripLine(
       {

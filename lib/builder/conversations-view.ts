@@ -1,4 +1,5 @@
 import { nextReminderAt } from '@/lib/api/reminder-cadence'
+import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import type { Project, ProjectMemberSummary, Session } from '@/lib/types'
 
 // Pure helpers behind the builder Conversations tab (#120 reader-first view).
@@ -90,6 +91,7 @@ export function remindersStripLine(
     | 'latest_session_created_at'
     | 'shared_at'
     | 'last_maker_message_at'
+    | 'last_maker_email_at'
     | 'requester_email'
   >,
   now: number
@@ -100,7 +102,7 @@ export function remindersStripLine(
     lastReminderSentAt: project.last_reminder_sent_at,
     latestSessionCreatedAt: project.latest_session_created_at,
     sharedAt: project.shared_at,
-    lastMakerMessageAt: project.last_maker_message_at,
+    lastMakerMessageAt: makerAnsweredAt(project),
     requesterEmail: project.requester_email,
   })
   if (next.at !== null) {

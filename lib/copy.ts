@@ -163,6 +163,7 @@ export const copy = {
     turnMakerWaiting: 'Maker waiting — nothing queued',
     activityAgent: (time: string) => `Agent responded ${time}`,
     activityMaker: (name: string, time: string) => `${name} messaged ${time}`,
+    activityMakerEmail: (name: string, time: string) => `${name} emailed ${time}`,
     builderActivity: (time: string) => `You edited ${time}`,
     nudgedAt: (time: string) => `Nudged ${time}`,
     prepCopiedAt: (time: string) => `Prep copied ${time}`,
