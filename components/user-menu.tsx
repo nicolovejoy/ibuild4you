@@ -9,6 +9,7 @@ import type { User as FirebaseUser } from 'firebase/auth'
 import { useQueryClient } from '@tanstack/react-query'
 import { useApps, useCurrentUser, useUpdateCurrentUser } from '@/lib/query/hooks'
 import { useApproval } from '@/lib/hooks/useApproval'
+import { clearPersistedQueries } from '@/lib/query/persist'
 import { SetPasswordModal } from '@/components/SetPasswordModal'
 import { useMakerCopy } from '@/components/locale-context'
 import { copy } from '@/lib/copy'
@@ -42,6 +43,7 @@ export function UserMenu() {
 
   const handleSignOut = async () => {
     queryClient.clear()
+    clearPersistedQueries()
     await signOut(auth)
     router.push(t.homeHref)
     router.refresh()

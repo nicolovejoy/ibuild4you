@@ -25,6 +25,10 @@ export function shouldPersistQuery(query: Query): boolean {
   return false
 }
 
+// The stop function of the most recent start, so that clearing the device
+// (sign-out) can stop the writing first. Cleared when that stop runs.
+let activeStop: (() => void) | null = null
+
 // Restores the stored copy for this user into the client, then starts writing
 // changes back. Returns the function that stops the writing. Hydrate keeps
 // whatever the client already holds if it is newer than the stored copy.
@@ -64,18 +68,24 @@ export async function startQueryPersistence(client: QueryClient, uid: string): P
         shouldDehydrateMutation: () => false,
       },
     })
-    return () => {
+    const stop = () => {
       stopped = true
       unsubscribe()
+      if (activeStop === stop) activeStop = null
     }
+    activeStop = stop
+    return stop
   } catch (error) {
     console.warn('Could not keep the dashboard list on this device', error)
     return () => {}
   }
 }
 
-// Removes every user's stored copy, for sign-out.
+// Removes every user's stored copy, for sign-out. Stops the active writing
+// first: the not-approved page signs out without clearing the query cache, and
+// a cache change before Firebase reports no user would write the list back.
 export function clearPersistedQueries(): void {
+  activeStop?.()
   try {
     const keys: string[] = []
     for (let i = 0; i < window.localStorage.length; i++) {

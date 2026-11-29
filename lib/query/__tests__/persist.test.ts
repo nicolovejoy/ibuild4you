@@ -131,6 +131,15 @@ describe('startQueryPersistence', () => {
 })
 
 describe('clearPersistedQueries', () => {
+  it('stops the active persistence first, so a later cache change is not written back', async () => {
+    const client = new QueryClient()
+    await startQueryPersistence(client, 'u1')
+    clearPersistedQueries()
+    client.setQueryData(['projects'], [{ id: 'p1' }])
+    pastThrottle()
+    expect(stored('u1')).toBeNull()
+  })
+
   it("removes every user's key and nothing else", () => {
     localStorage.setItem(PERSIST_PREFIX + 'u1', 'a')
     localStorage.setItem(PERSIST_PREFIX + 'u2', 'b')
