@@ -1,5 +1,8 @@
 import type { Query, QueryClient } from '@tanstack/react-query'
-import { persistQueryClientRestore, persistQueryClientSubscribe } from '@tanstack/react-query-persist-client'
+import {
+  persistQueryClientRestore,
+  persistQueryClientSubscribe,
+} from '@tanstack/react-query-persist-client'
 import { createSyncStoragePersister } from '@tanstack/query-sync-storage-persister'
 
 // Keeps the dashboard's three queries (approval, currentUser, projects) in
@@ -29,8 +32,19 @@ export function shouldPersistQuery(query: Query): boolean {
 // answered with a no-op: the dashboard works without the stored copy.
 export async function startQueryPersistence(client: QueryClient, uid: string): Promise<() => void> {
   try {
+    // The persister arms a one-second timer on a change and writes when it fires.
+    // Once stopped (sign-out), a write already waiting must not put the user's
+    // list back on the device, so the storage ignores writes after stop.
+    let stopped = false
+    const storage = window.localStorage
     const persister = createSyncStoragePersister({
-      storage: window.localStorage,
+      storage: {
+        getItem: (key) => storage.getItem(key),
+        setItem: (key, value) => {
+          if (!stopped) storage.setItem(key, value)
+        },
+        removeItem: (key) => storage.removeItem(key),
+      },
       key: PERSIST_PREFIX + uid,
     })
     await persistQueryClientRestore({
@@ -39,12 +53,21 @@ export async function startQueryPersistence(client: QueryClient, uid: string): P
       maxAge: PERSIST_MAX_AGE,
       buster: PERSIST_BUSTER,
     })
-    return persistQueryClientSubscribe({
+    const unsubscribe = persistQueryClientSubscribe({
       queryClient: client,
       persister,
       buster: PERSIST_BUSTER,
-      dehydrateOptions: { shouldDehydrateQuery: shouldPersistQuery },
+      // No mutations: by default a paused one (a chat message sent offline) is
+      // stored with its variables.
+      dehydrateOptions: {
+        shouldDehydrateQuery: shouldPersistQuery,
+        shouldDehydrateMutation: () => false,
+      },
     })
+    return () => {
+      stopped = true
+      unsubscribe()
+    }
   } catch (error) {
     console.warn('Could not keep the dashboard list on this device', error)
     return () => {}

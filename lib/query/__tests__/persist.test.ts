@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, onlineManager } from '@tanstack/react-query'
 import {
   PERSIST_PREFIX,
   PERSIST_MAX_AGE,
@@ -22,6 +22,8 @@ beforeEach(() => {
   localStorage.clear()
 })
 afterEach(() => {
+  vi.restoreAllMocks()
+  onlineManager.setOnline(true)
   vi.useRealTimers()
 })
 
@@ -96,12 +98,35 @@ describe('startQueryPersistence', () => {
   it('warns and returns a no-op when the stored text cannot be read', async () => {
     localStorage.setItem(PERSIST_PREFIX + 'u1', '{not json')
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const stop = await startQueryPersistence(new QueryClient(), 'u1')
     expect(warn).toHaveBeenCalled()
     expect(() => stop()).not.toThrow()
-    warn.mockRestore()
-    error.mockRestore()
+  })
+
+  it('does not store a mutation paused while offline', async () => {
+    const client = new QueryClient()
+    await startQueryPersistence(client, 'u1')
+    onlineManager.setOnline(false)
+    // A chat message waiting to be sent: its variables must not reach the device.
+    void client
+      .getMutationCache()
+      .build(client, { mutationFn: async () => 'sent' })
+      .execute({ text: 'secret words' })
+    client.setQueryData(['projects'], [{ id: 'p1' }])
+    pastThrottle()
+    expect(stored('u1')).toContain('p1')
+    expect(stored('u1')).not.toContain('secret words')
+  })
+
+  it('writes nothing after stop, even for a write already waiting (sign-out)', async () => {
+    const client = new QueryClient()
+    const stop = await startQueryPersistence(client, 'u1')
+    client.setQueryData(['projects'], [{ id: 'p1' }])
+    stop()
+    clearPersistedQueries()
+    pastThrottle()
+    expect(stored('u1')).toBeNull()
   })
 })
 
