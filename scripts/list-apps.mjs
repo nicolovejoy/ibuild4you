@@ -28,6 +28,7 @@ let rows = snap.docs.map((d) => ({
   name: d.data().name || '(no name)',
   legacy: (d.data().legacy_slugs || []).join(', '),
   repo: d.data().github_repo || '',
+  brief: d.data().brief_id || '-',
 }))
 if (GREP) {
   rows = rows.filter((r) =>
@@ -37,9 +38,9 @@ if (GREP) {
 rows.sort((a, b) => a.slug.localeCompare(b.slug))
 
 console.log(`apps${GREP ? ` matching "${GREP}"` : ''}: ${rows.length}\n`)
-console.log(`${'slug'.padEnd(24)}  ${'name'.padEnd(28)}  ${'github_repo'.padEnd(28)}  legacy_slugs`)
+console.log(`${'slug'.padEnd(24)}  ${'name'.padEnd(28)}  ${'github_repo'.padEnd(28)}  ${'brief_id'.padEnd(20)}  legacy_slugs`)
 for (const r of rows) {
   console.log(
-    `${r.slug.padEnd(24)}  ${r.name.slice(0, 28).padEnd(28)}  ${r.repo.padEnd(28)}  ${r.legacy}`
+    `${r.slug.padEnd(24)}  ${r.name.slice(0, 28).padEnd(28)}  ${r.repo.padEnd(28)}  ${r.brief.padEnd(20)}  ${r.legacy}`
   )
 }
