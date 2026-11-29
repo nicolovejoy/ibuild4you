@@ -185,6 +185,36 @@ describe('storeProjectEmail', () => {
     expect(projects.get('p1')?.last_email_at).toBe('2026-11-20T10:00:00.000Z')
   })
 
+  it('maker email stamps last_maker_email_at and resets the reminder cycle', async () => {
+    const { db, projects } = makeDb()
+    projects.set('p1', { title: 'One', reminders_sent_count: 2, last_reminder_sent_at: 'x' })
+    expect(await storeProjectEmail(db, 'em1', email({ from_role: 'maker' }))).toBe('stored')
+    const p = projects.get('p1')!
+    expect(p.last_email_at).toBe('2026-11-20T10:00:00.000Z')
+    expect(p.last_maker_email_at).toBe('2026-11-20T10:00:00.000Z')
+    expect(p.reminders_sent_count).toBe(0)
+    expect(p.last_reminder_sent_at).toBeNull()
+  })
+
+  it('builder email stamps last_email_at only', async () => {
+    const { db, projects } = makeDb()
+    projects.set('p1', { title: 'One', reminders_sent_count: 2, last_reminder_sent_at: 'x' })
+    expect(await storeProjectEmail(db, 'em1', email({ from_role: 'builder' }))).toBe('stored')
+    expect(projects.get('p1')).toEqual({
+      title: 'One',
+      reminders_sent_count: 2,
+      last_reminder_sent_at: 'x',
+      last_email_at: '2026-11-20T10:00:00.000Z',
+    })
+  })
+
+  it('over-limit email updates nothing', async () => {
+    const { db, emails, projects } = makeDb()
+    seed(emails, 50, '2026-11-20T09:59:00.000Z')
+    expect(await storeProjectEmail(db, 'em51', email({ from_role: 'maker' }))).toBe('over_limit')
+    expect(projects.get('p1')).toEqual({ title: 'One' })
+  })
+
   it('stores one email CC to two projects once for each', async () => {
     const { db, emails } = makeDb()
     expect(await storeProjectEmail(db, 'em1', email())).toBe('stored')

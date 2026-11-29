@@ -75,9 +75,17 @@ export async function storeProjectEmail(
 
   const batch = db.batch()
   batch.create(ref, email)
-  batch.update(db.collection('projects').doc(email.project_id), {
-    last_email_at: email.received_at,
-  })
+  const projectUpdate: Record<string, unknown> = { last_email_at: email.received_at }
+  if (email.from_role === 'maker') {
+    // A maker's email is an answer, like a chat message. Reset the
+    // auto-reminder cycle as app/api/chat/route.ts does, so the cron does not
+    // nag a maker who has just written. maker_waiting_since is left alone: it
+    // is cleared by a maker turn in the conversation, not by mail.
+    projectUpdate.last_maker_email_at = email.received_at
+    projectUpdate.reminders_sent_count = 0
+    projectUpdate.last_reminder_sent_at = null
+  }
+  batch.update(db.collection('projects').doc(email.project_id), projectUpdate)
   try {
     await batch.commit()
   } catch (err) {
