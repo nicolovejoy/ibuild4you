@@ -59,9 +59,8 @@ try {
   else fail(`card badge is not Your turn: ${cardText.slice(0, 300)}`)
   if (shot) await page.screenshot({ path: shot.replace(/\.png$/, '-dashboard.png'), fullPage: true })
 
-  await page.goto(`${BASE}/projects/${SLUG}`, { waitUntil: 'networkidle' })
-  await page.getByText('Conversations', { exact: true }).first().click()
-  await page.waitForLoadState('networkidle')
+  // The tab is a URL parameter (resolveBuilderTab), so go straight to it.
+  await page.goto(`${BASE}/projects/${SLUG}?tab=conversations`, { waitUntil: 'networkidle' })
   const strip = page.getByText('Reminders on · paused (maker replied)')
   if (await strip.first().isVisible({ timeout: 10000 }).catch(() => false)) ok('reminder strip says paused (maker replied)')
   else fail('reminder strip does not say paused (maker replied)')
