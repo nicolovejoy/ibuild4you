@@ -204,6 +204,17 @@ export const copy = {
     riskOwnerNone: '—',
     riskOwnerLabel: 'Owner',
     importButton: 'Import JSON',
+    // One press for the paste and the next step (lib/builder/import-follow-up.ts).
+    importAndStart: (n: number) => `Import & start conversation ${n}`,
+    importAndRemind: (names: string) => `Import & remind ${names}`,
+    importOnlyInsteadOfStart: 'Import without starting',
+    importOnlyInsteadOfRemind: 'Import without emailing',
+    followUpStartLine: (n: number, names: string) => `Then starts conversation ${n} and emails ${names}.`,
+    followUpRemindLine: (n: number, names: string) =>
+      `Goes into conversation ${n}, which ${names} has not answered. Then emails ${names} a reminder.`,
+    // After an import that stopped on a warning: the same next step, by hand.
+    continueAndStart: (n: number, names: string) => `Start conversation ${n} & email ${names}`,
+    continueAndRemind: (names: string) => `Email ${names} a reminder`,
     importIgnoredSeedQuestions:
       'This payload includes seed questions, but the brief is in converge mode — seed questions are only sent in discover mode. They were saved and will apply if the mode flips.',
     importIgnoredDirectives:
@@ -719,6 +730,16 @@ export const copy = {
     // the config waits for the next one.
     importAppliedToOpen: '; agent config applied to the open conversation',
     importAppliesNext: '; agent config applies from the next conversation',
+    // The Brief tab's one-press import also ran the next step.
+    importStarted: (n: number) => `Payload loaded. Conversation ${n} started.`,
+    importStartedEmailed: (to: string) => `Emailed ${to}. Their replies come back to you.`,
+    importReminded: (to: string) => `Reminder emailed to ${to}.`,
+    importSuppressed: (to: string) => `Dev: would have emailed ${to} (suppressed on preview).`,
+    importStartFailed: (n: number, message: string) =>
+      `Conversation ${n} was not started: ${message}. Start it here.`,
+    importStartEmailFailed: (n: number, message: string) =>
+      `Conversation ${n} started, but the email did not send: ${message}. Use Nudge to send a reminder.`,
+    importRemindFailed: (message: string) => `The reminder did not send: ${message}. Use Nudge to send it.`,
     // Under the Start conversation modal's buttons.
     startHint: 'What Sam opens with is under Next round on this tab. A new paste changes it.',
   },

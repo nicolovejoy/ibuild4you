@@ -9,6 +9,7 @@ import { parseNextConvoPayload } from '@/lib/api/import-payload'
 import { pastePreviewLines } from './paste-preview'
 import type { BriefContent } from '@/lib/types'
 import type { FerryStamp, FerryStamps, StampRecency } from '@/lib/builder/ferry-stamps'
+import type { ImportFollowUp } from '@/lib/builder/import-follow-up'
 
 // The Brief tab's "ferry desk": copy the prep out, paste the payload back,
 // Import. Purely presentational — BriefTab owns data, mutations and the
@@ -24,6 +25,10 @@ type FerryDeskProps = {
   pasteError: string | null
   importing: boolean
   onImport: () => void
+  // What the Import button also does after the import (start the next
+  // conversation, or remind the maker). 'none' = plain import, one button.
+  followUp?: ImportFollowUp
+  onImportOnly?: () => void // the import alone, when a follow-up is offered
   copyingPrep: boolean
   prepCopied: boolean // 2s "Copied!" flash state owned by parent
   onCopyPrep: () => void
@@ -93,6 +98,8 @@ export function FerryDesk({
   pasteError,
   importing,
   onImport,
+  followUp = { kind: 'none' },
+  onImportOnly,
   copyingPrep,
   prepCopied,
   onCopyPrep,
@@ -232,6 +239,15 @@ export function FerryDesk({
         </p>
       ))}
 
+      {/* What the one press also does, in place of the Start window's review. */}
+      {followUp.kind !== 'none' && pasteValue.trim() !== '' && (
+        <p data-testid="paste-follow-up" className="text-sm text-brand-ink-soft">
+          {followUp.kind === 'start'
+            ? copy.brief.followUpStartLine(followUp.sessionNumber, followUp.names)
+            : copy.brief.followUpRemindLine(followUp.sessionNumber, followUp.names)}
+        </p>
+      )}
+
       {pasteError && <StatusMessage type="error" message={pasteError} />}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -242,7 +258,11 @@ export function FerryDesk({
           disabled={pasteValue.trim() === ''}
           onClick={onImport}
         >
-          {copy.brief.importButton}
+          {followUp.kind === 'start'
+            ? copy.brief.importAndStart(followUp.sessionNumber)
+            : followUp.kind === 'remind'
+              ? copy.brief.importAndRemind(followUp.names)
+              : copy.brief.importButton}
         </LoadingButton>
         <LoadingButton
           variant="secondary"
@@ -253,6 +273,16 @@ export function FerryDesk({
         >
           {prepCopied ? copy.brief.copied : copy.brief.copyPrep}
         </LoadingButton>
+        {followUp.kind !== 'none' && onImportOnly && (
+          <button
+            type="button"
+            onClick={onImportOnly}
+            disabled={importing || pasteValue.trim() === ''}
+            className="text-sm text-brand-ink-soft hover:text-brand-navy hover:underline disabled:opacity-40 disabled:no-underline"
+          >
+            {followUp.kind === 'start' ? copy.brief.importOnlyInsteadOfStart : copy.brief.importOnlyInsteadOfRemind}
+          </button>
+        )}
       </div>
 
       {/* Next to the Import button on purpose: after an import with ignored
