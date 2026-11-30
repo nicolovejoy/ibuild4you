@@ -16,7 +16,7 @@ import {
   type MemberRow,
   type LifecyclePlan,
 } from '@/lib/members/lifecycle'
-import { planAlsoSignsInAs, DELETE_MARKER, type AliasMemberRow } from '@/lib/members/sign-in-address'
+import { planAlsoSignsInAs, rowAddresses, DELETE_MARKER, type AliasMemberRow } from '@/lib/members/sign-in-address'
 import { getAdminAuth } from '@/lib/firebase/admin'
 import { normalizeEmail } from '@/lib/email/normalize'
 import type { MemberRole } from '@/lib/types'
@@ -66,17 +66,19 @@ async function loadRoster(request: Request, projectId: string, memberId: string)
 }
 
 // Apply a planner result to the target doc, or surface its error as a 400.
-// `email` (the target member's, from the already-loaded roster) drives the
-// post-write Garm dual-write sync — a no-op unless GARM_DUAL_WRITE=on.
+// `target` (the member's row, from the already-loaded roster) drives the
+// post-write Garm dual-write sync — a no-op unless GARM_DUAL_WRITE=on. Both of
+// the row's addresses are synced (#309): a second sign-in address gets its
+// grant from this row too, so it must lose it on remove and regain it on restore.
 async function apply(
   db: FirebaseFirestore.Firestore,
   memberId: string,
-  email: string,
+  target: { email: string; also_signs_in_as?: string | null } | undefined,
   plan: LifecyclePlan
 ) {
   if ('error' in plan) return NextResponse.json({ error: plan.error }, { status: 400 })
   await db.collection('project_members').doc(memberId).update(plan.patch)
-  scheduleGarmGrantSync(email)
+  for (const email of target ? rowAddresses(target) : []) scheduleGarmGrantSync(email)
   return NextResponse.json({ ok: true, ...plan.patch })
 }
 
@@ -121,10 +123,10 @@ export async function PATCH(
   }
 
   if (body.removed === false) {
-    return apply(db, memberId, targetEmail, planRestoreMember({ members, memberId, now }))
+    return apply(db, memberId, target, planRestoreMember({ members, memberId, now }))
   }
   if ('role' in body) {
-    return apply(db, memberId, targetEmail, planAccessTierChange({ members, memberId, newRole: body.role, now }))
+    return apply(db, memberId, target, planAccessTierChange({ members, memberId, newRole: body.role, now }))
   }
   return NextResponse.json({ error: 'Provide { role } to change tier or { removed: false } to restore.' }, { status: 400 })
 }
@@ -229,7 +231,7 @@ export async function DELETE(
   return apply(
     db,
     memberId,
-    targetEmail,
+    target,
     planRemoveMember({ members, memberId, actorEmail: auth.email, now: new Date().toISOString() })
   )
 }

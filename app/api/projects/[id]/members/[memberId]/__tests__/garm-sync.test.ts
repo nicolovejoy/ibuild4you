@@ -127,6 +127,35 @@ describe('PATCH/DELETE /api/projects/[id]/members/[memberId] → scheduleGarmGra
     expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('target@example.com')
   })
 
+  // #309: a removed row's second address must lose its grant too, and get it
+  // back on restore.
+  it('syncs both addresses of the row on DELETE (remove)', async () => {
+    rosterDocs[1].also_signs_in_as = 'Second@Example.com'
+    const res = await DELETE(makeReq('DELETE'), { params })
+    expect(res.status).toBe(200)
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('target@example.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('second@example.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('syncs both addresses of the row on a restore PATCH', async () => {
+    rosterDocs[1].removed_at = '2026-01-01T00:00:00.000Z'
+    rosterDocs[1].also_signs_in_as = 'second@example.com'
+    const res = await PATCH(makeReq('PATCH', { removed: false }), { params })
+    expect(res.status).toBe(200)
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('target@example.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('second@example.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('syncs both addresses of the row on a role-tier PATCH', async () => {
+    rosterDocs[1].also_signs_in_as = 'second@example.com'
+    const res = await PATCH(makeReq('PATCH', { role: 'builder' }), { params })
+    expect(res.status).toBe(200)
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('second@example.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledTimes(2)
+  })
+
   // #306: the row a merge removed must not come back as a duplicate.
   it("refuses to restore a row whose email is now another row's second address", async () => {
     rosterDocs = [
