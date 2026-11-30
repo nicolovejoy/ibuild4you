@@ -95,8 +95,8 @@ function senderOf(r: RawFeedbackRow): FeedbackSender | null {
 }
 
 function senderLabel(sender: FeedbackSender | null | undefined): string {
-  if (!sender) return 'sender not given'
-  return sender.verified ? `from ${sender.address}, verified` : `self-reported address ${sender.address}`
+  if (!sender) return 'sender unknown'
+  return sender.verified ? `from ${sender.address}` : `from ${sender.address}, unconfirmed`
 }
 
 // One list line. The "new" mark is added by the renderer and is not counted
@@ -168,7 +168,7 @@ These are the open reports the maker or their testers sent from the running app 
 
 You still cannot see the live screen yourself, so don't invent UI details beyond what's reported here or what they tell you.
 
-Each report says who sent it. "verified" means the app confirmed who the sender is. A "self-reported address" was typed by the sender and nobody checked it: say "someone who gave the address …", never state it as who the person is. "sender not given" means you do not know who sent it; say so if asked.
+Each report says who sent it. An address marked "unconfirmed" is the one the report came with; the app did not check it. Refer to it normally ("the report from …"). Only when it matters who said something, or the maker asks who sent a report, say the address is unconfirmed. "sender unknown" means the report came with no address; say so if asked.
 
 A report marked "new since your last conversation" arrived after you last spoke with the maker. Say that there are new reports when it fits; do not read the list out.
 

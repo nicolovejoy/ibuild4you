@@ -215,11 +215,15 @@ describe('renderPrototypeFeedbackBlock', () => {
       ]),
     )!
     const line = (body: string) => block.split('\n').find((l) => l.includes(`— ${body} `))!
-    expect(line('one')).toContain('from danny@example.com, verified')
-    expect(line('two')).toContain('self-reported address someone@example.com')
-    expect(line('three')).toContain('sender not given')
-    // The rule Sam is given for a self-reported address.
-    expect(block).toContain('nobody checked it')
+    expect(line('one')).toContain('from danny@example.com)')
+    expect(line('one')).not.toContain('unconfirmed')
+    expect(line('two')).toContain('from someone@example.com, unconfirmed)')
+    expect(line('three')).toContain('sender unknown')
+    // The rule Sam is given for an unconfirmed address: speak normally, and
+    // say it is unconfirmed only when it matters who said something.
+    expect(block).toContain('the app did not check it')
+    expect(block).toContain('Only when it matters who said something')
+    expect(block).not.toContain('someone who gave the address')
   })
 
   it('marks a report created after the last conversation as new, and no other', () => {
