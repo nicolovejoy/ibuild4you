@@ -18,6 +18,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { isArchivedSession } from '@/lib/sessions/active'
 import { isPayloadQueued } from '@/lib/sessions/queued'
 import { isBuilderSideRole } from '@/lib/roles/member-role'
+import { rowAddresses } from '@/lib/members/sign-in-address'
 import type { BriefContent, BriefRole, Message } from '@/lib/types'
 
 // Debounce window for maker-activity notifications. The cron at /api/cron/notify
@@ -217,8 +218,9 @@ async function handleChat(
     humanSenders.size > 0
       ? await db.collection('project_members').where('project_id', '==', projectId).get()
       : null
+  // A row's second address (#306) is that member too.
   const builderEmails = new Set(
-    (membersSnap?.docs ?? []).filter((d) => isBuilderSideRole(d.data().role)).map((d) => d.data().email as string)
+    (membersSnap?.docs ?? []).filter((d) => isBuilderSideRole(d.data().role)).flatMap((d) => rowAddresses(d.data()))
   )
   const multiHuman = humanSenders.size > 1 || [...humanSenders].some((e) => builderEmails.has(e))
   const speakerName = (m: { sender_display_name: string; sender_email: string }) =>
@@ -353,7 +355,9 @@ async function handleChat(
   let participants: { name: string; brief_role: BriefRole | null; builder?: boolean }[] | undefined
   if (multiHuman && membersSnap) {
     const roleByEmail = new Map(
-      membersSnap.docs.map((d) => [d.data().email as string, (d.data().brief_role as BriefRole | null) ?? null])
+      membersSnap.docs.flatMap((d) =>
+        rowAddresses(d.data()).map((a) => [a, (d.data().brief_role as BriefRole | null) ?? null] as const)
+      )
     )
     const seen = new Map<string, string>()
     for (const m of storedMessages) {

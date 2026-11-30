@@ -48,6 +48,7 @@ import { contestFor, normalizeDecisionText, topicKey } from '@/lib/api/brief-mer
 import { normalizeResolvedRisks, normalizeRisks } from '@/lib/brief/risks'
 import { isArchivedSession } from '@/lib/sessions/active'
 import { isBuilderSideRole } from '@/lib/roles/member-role'
+import { rowAddresses } from '@/lib/members/sign-in-address'
 import { listProjectEmails } from '@/lib/email-in/store'
 import { emailProjectOf, loadSenderMembers } from '@/lib/email-in/members'
 import {
@@ -453,8 +454,9 @@ export async function writeNoteForProject(
   // never records them as the maker's words. Same member lookup as the chat
   // roster; a sender with no member row stays User, as today.
   const membersSnap = await db.collection('project_members').where('project_id', '==', projectId).get()
+  // A row's second address (#306) is that member too.
   const builderEmails = new Set(
-    membersSnap.docs.filter((d) => isBuilderSideRole(d.data().role)).map((d) => d.data().email as string)
+    membersSnap.docs.filter((d) => isBuilderSideRole(d.data().role)).flatMap((d) => rowAddresses(d.data()))
   )
   // The same members as the inbound sender check reads them, names resolved:
   // code credits each quoted message in an email to one of them, or to no one.
