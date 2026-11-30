@@ -113,14 +113,22 @@ export function planRestoreMember({
   if (isActiveMember(target)) return { error: 'This member is already active.' }
 
   for (const address of [target.email, target.also_signs_in_as]) {
-    if (activeRowHoldingAddress(members, address, memberId)) {
+    const holder = activeRowHoldingAddress(members, address, memberId)
+    if (!holder) continue
+    const shown = normalizeEmail(address)
+    // #309: say how the other row holds the address, its own or its second.
+    if (normalizeEmail(holder.email) === shown) {
       return {
-        error: `${normalizeEmail(address)} is now a second sign-in address on another member of this brief. Remove it there first, then restore.`,
+        error: `${shown} is now the address of another member of this brief. Remove that member or change their address first, then restore.`,
       }
+    }
+    return {
+      error: `${shown} is now a second sign-in address on another member of this brief. Remove it there first, then restore.`,
     }
   }
 
-  return { patch: { removed_at: null, removed_by: null, updated_at: now } }
+  // merged_into is cleared too (#309): a restored row is no longer merged away.
+  return { patch: { removed_at: null, removed_by: null, merged_into: null, updated_at: now } }
 }
 
 /**

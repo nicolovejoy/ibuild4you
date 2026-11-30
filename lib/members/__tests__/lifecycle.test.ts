@@ -132,7 +132,15 @@ describe('planRestoreMember', () => {
   it('clears removal fields for a removed member', () => {
     const members = rows({ id: 'm', role: 'maker', removed_at: '2026-06-01T00:00:00.000Z' })
     const plan = planRestoreMember({ members, memberId: 'm', now: NOW })
-    expect(plan).toEqual({ patch: { removed_at: null, removed_by: null, updated_at: NOW } })
+    expect(plan).toEqual({ patch: { removed_at: null, removed_by: null, merged_into: null, updated_at: NOW } })
+  })
+
+  // #309: a row merged away, then restored once its address is free, must not
+  // keep saying it was merged into another row.
+  it('clears merged_into', () => {
+    const members = rows({ id: 'm', role: 'maker', removed_at: '2026-06-01T00:00:00.000Z' })
+    const plan = planRestoreMember({ members, memberId: 'm', now: NOW })
+    expect('patch' in plan && plan.patch.merged_into).toBeNull()
   })
 
   it('errors when the target is not found', () => {
@@ -169,9 +177,21 @@ describe('planRestoreMember', () => {
         removed_at: '2026-06-01T00:00:00.000Z',
       }
     )
+    // #309: that row holds it as its main address, so the sentence says so.
     expect(planRestoreMember({ members, memberId: 'aol', now: NOW })).toEqual({
       error:
-        'bill@yahoo.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+        'bill@yahoo.com is now the address of another member of this brief. Remove that member or change their address first, then restore.',
+    })
+  })
+
+  it("refuses a row whose email is another active row's email, in the same words", () => {
+    const members = rows(
+      { id: 'new', email: 'bill@aol.com' },
+      { id: 'old', email: 'Bill@AOL.com', removed_at: '2026-06-01T00:00:00.000Z' }
+    )
+    expect(planRestoreMember({ members, memberId: 'old', now: NOW })).toEqual({
+      error:
+        'bill@aol.com is now the address of another member of this brief. Remove that member or change their address first, then restore.',
     })
   })
 
@@ -188,7 +208,7 @@ describe('planRestoreMember', () => {
       }
     )
     expect(planRestoreMember({ members, memberId: 'gmail', now: NOW })).toEqual({
-      patch: { removed_at: null, removed_by: null, updated_at: NOW },
+      patch: { removed_at: null, removed_by: null, merged_into: null, updated_at: NOW },
     })
   })
 })
