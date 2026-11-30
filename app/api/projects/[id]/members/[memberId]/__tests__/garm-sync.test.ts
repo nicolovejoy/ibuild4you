@@ -121,6 +121,29 @@ describe('PATCH/DELETE /api/projects/[id]/members/[memberId] → scheduleGarmGra
     expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('target@example.com')
   })
 
+  // #306: the row a merge removed must not come back as a duplicate.
+  it("refuses to restore a row whose email is now another row's second address", async () => {
+    rosterDocs = [
+      { id: 'm1', email: 'owner@example.com', role: 'owner', removed_at: null },
+      {
+        id: 'm3',
+        email: 'bill@aol.com',
+        role: 'maker',
+        removed_at: null,
+        also_signs_in_as: 'target@example.com',
+      },
+      { id: 'm2', email: 'target@example.com', role: 'maker', removed_at: '2026-01-01T00:00:00.000Z' },
+    ]
+    const res = await PATCH(makeReq('PATCH', { removed: false }), { params })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error:
+        'target@example.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+    })
+    expect(mockUpdate).not.toHaveBeenCalled()
+    expect(scheduleGarmGrantSyncMock).not.toHaveBeenCalled()
+  })
+
   it('does NOT sync when the plan errors (e.g. demoting the last owner)', async () => {
     rosterDocs = [{ id: 'm2', email: 'target@example.com', role: 'owner', removed_at: null }]
     const res = await PATCH(makeReq('PATCH', { role: 'builder' }), { params })

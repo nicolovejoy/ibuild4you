@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { planAlsoSignsInAs, rowMatchesAddress, type AliasMemberRow } from '../sign-in-address'
+import {
+  activeRowHoldingAddress,
+  planAlsoSignsInAs,
+  rowAddresses,
+  rowMatchesAddress,
+  type AliasMemberRow,
+} from '../sign-in-address'
 
 const NOW = '2026-11-29T00:00:00.000Z'
 
@@ -25,6 +31,44 @@ describe('rowMatchesAddress', () => {
   it('is false for an empty address, even when the alias is missing', () => {
     expect(rowMatchesAddress({ email: 'a@x.com' }, '')).toBe(false)
     expect(rowMatchesAddress({ email: 'a@x.com', also_signs_in_as: null }, '  ')).toBe(false)
+  })
+})
+
+describe('activeRowHoldingAddress', () => {
+  const members = rows(
+    { id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com' },
+    { id: 'maya', email: 'maya@x.com' },
+    { id: 'gone', email: 'gone@x.com', also_signs_in_as: 'gone@work.com', removed_at: NOW }
+  )
+  it('finds the active row by its email or its second address, normalized', () => {
+    expect(activeRowHoldingAddress(members, ' Maya@X.com ')?.id).toBe('maya')
+    expect(activeRowHoldingAddress(members, 'BILL@gmail.com')?.id).toBe('aol')
+  })
+  it('leaves out the row named as the exception', () => {
+    expect(activeRowHoldingAddress(members, 'bill@gmail.com', 'aol')).toBeUndefined()
+  })
+  it('never answers with a removed row', () => {
+    expect(activeRowHoldingAddress(members, 'gone@x.com')).toBeUndefined()
+    expect(activeRowHoldingAddress(members, 'gone@work.com')).toBeUndefined()
+  })
+  it('is undefined for an empty or unknown address', () => {
+    expect(activeRowHoldingAddress(members, '')).toBeUndefined()
+    expect(activeRowHoldingAddress(members, null)).toBeUndefined()
+    expect(activeRowHoldingAddress(members, 'nobody@x.com')).toBeUndefined()
+  })
+})
+
+describe('rowAddresses', () => {
+  it('is the email, normalized, then the second address when there is one', () => {
+    expect(rowAddresses({ email: ' Bill@AOL.com ', also_signs_in_as: 'bill@gmail.com' })).toEqual([
+      'bill@aol.com',
+      'bill@gmail.com',
+    ])
+    expect(rowAddresses({ email: 'maya@x.com', also_signs_in_as: null })).toEqual(['maya@x.com'])
+    expect(rowAddresses({ email: 'maya@x.com' })).toEqual(['maya@x.com'])
+  })
+  it('is empty for a row with no address', () => {
+    expect(rowAddresses({ email: '' })).toEqual([])
   })
 })
 

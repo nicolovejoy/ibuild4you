@@ -41,6 +41,25 @@ export function rowMatchesAddress(
   return normalizeEmail(row.email) === wanted || normalizeEmail(row.also_signs_in_as) === wanted
 }
 
+/**
+ * The active row, other than `exceptId`, that the address belongs to (by its
+ * email or its second address), or undefined: "does this address belong to an
+ * active row other than this one?"
+ */
+export function activeRowHoldingAddress<
+  T extends { id: string; email: string; also_signs_in_as?: string | null; removed_at?: string | null },
+>(rows: T[], address: string | null | undefined, exceptId?: string): T | undefined {
+  if (!normalizeEmail(address)) return undefined
+  return rows.find(
+    (row) => row.id !== exceptId && !row.removed_at && rowMatchesAddress(row, address as string)
+  )
+}
+
+/** A row's addresses, normalized: its email, then its second address when it has one. */
+export function rowAddresses(row: { email?: string | null; also_signs_in_as?: string | null }): string[] {
+  return [normalizeEmail(row.email), normalizeEmail(row.also_signs_in_as)].filter(Boolean)
+}
+
 function unique(addresses: string[]): string[] {
   return Array.from(new Set(addresses.filter(Boolean)))
 }

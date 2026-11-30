@@ -145,6 +145,52 @@ describe('planRestoreMember', () => {
     const plan = planRestoreMember({ members, memberId: 'm', now: NOW })
     expect(plan).toHaveProperty('error')
   })
+
+  // #306: a row merged away by "also signs in as" is removed; restoring it
+  // would bring back the duplicate the merge took away.
+  it("refuses a row whose email is now another active row's second address", () => {
+    const members = rows(
+      { id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com' },
+      { id: 'gmail', email: 'bill@gmail.com', removed_at: '2026-06-01T00:00:00.000Z' }
+    )
+    expect(planRestoreMember({ members, memberId: 'gmail', now: NOW })).toEqual({
+      error:
+        'bill@gmail.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+    })
+  })
+
+  it("refuses a row whose second address is another active row's email", () => {
+    const members = rows(
+      { id: 'yahoo', email: 'bill@yahoo.com' },
+      {
+        id: 'aol',
+        email: 'bill@aol.com',
+        also_signs_in_as: 'Bill@Yahoo.com',
+        removed_at: '2026-06-01T00:00:00.000Z',
+      }
+    )
+    expect(planRestoreMember({ members, memberId: 'aol', now: NOW })).toEqual({
+      error:
+        'bill@yahoo.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+    })
+  })
+
+  it('still restores when no active row holds its addresses', () => {
+    const members = rows(
+      { id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@yahoo.com' },
+      // Another removed row with the same address does not block.
+      { id: 'old', email: 'bill@gmail.com', removed_at: '2026-05-01T00:00:00.000Z' },
+      {
+        id: 'gmail',
+        email: 'bill@gmail.com',
+        also_signs_in_as: 'bill@work.com',
+        removed_at: '2026-06-01T00:00:00.000Z',
+      }
+    )
+    expect(planRestoreMember({ members, memberId: 'gmail', now: NOW })).toEqual({
+      patch: { removed_at: null, removed_by: null, updated_at: NOW },
+    })
+  })
 })
 
 describe('selfEditError (#245)', () => {
