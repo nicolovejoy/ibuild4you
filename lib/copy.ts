@@ -754,6 +754,8 @@ export const copy = {
     statusSelect: 'Status',
     statusAll: 'all',
     statusLabels: { open: 'Open', closed: 'Closed' },
+    // One-click GitHub issue from the notification email (#281 PR 2).
+    makeIssueInProgress: 'An issue for this item is being made in another window. Try again in a moment.',
   },
 
   // --- Admin: Loop apps (/admin/apps). Admin screens are English only; the
