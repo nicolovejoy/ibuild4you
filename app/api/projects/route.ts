@@ -157,22 +157,14 @@ export async function GET(request: Request) {
     return NextResponse.json(sortProjectsByActivity(enriched))
   }
 
-  // Get project IDs from membership
-  const memberSnap = await db
-    .collection('project_members')
-    .where('user_id', '==', auth.uid)
-    .get()
-
-  const memberByEmail = await db
-    .collection('project_members')
-    .where('email', '==', auth.email)
-    .get()
-
-  // A member who signs in with their second address (#306) has no row under it.
-  const memberByAlias = await db
-    .collection('project_members')
-    .where('also_signs_in_as', '==', auth.email)
-    .get()
+  // Get project IDs from membership: by uid, by email, and by second address
+  // (#306: a member who signs in with their second address has no row under
+  // it). The three queries are independent, so they run together.
+  const [memberSnap, memberByEmail, memberByAlias] = await Promise.all([
+    db.collection('project_members').where('user_id', '==', auth.uid).get(),
+    db.collection('project_members').where('email', '==', auth.email).get(),
+    db.collection('project_members').where('also_signs_in_as', '==', auth.email).get(),
+  ])
 
   // A removed member (removed_at set) has no access: their row stays for the
   // history, but it must not bring the brief into their list.
