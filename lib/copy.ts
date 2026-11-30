@@ -754,6 +754,23 @@ export const copy = {
     statusSelect: 'Status',
     statusAll: 'all',
     statusLabels: { open: 'Open', closed: 'Closed' },
+    // One-click GitHub issue from the notification email (#281 PR 2).
+    makeIssueInProgress: 'An issue for this item is being made right now. Try again in a moment.',
+    makeIssueTimeout:
+      'GitHub did not answer in time. An issue may have been made: look in the repo before trying again.',
+    emailMakeIssueLabel: 'Make GitHub issue',
+    makeIssueWorking: 'Making the GitHub issue…',
+    makeIssueDone: 'Issue made. Opening it on GitHub…',
+    makeIssueDoneLink: 'Open it',
+    makeIssueBusy: 'An issue for this item is still being made. Try again in a moment.',
+    makeIssueForbidden: 'You cannot make GitHub issues for this app. An owner of the app can give you access.',
+    makeIssueNotFound: 'This feedback item no longer exists, so no issue was made.',
+    makeIssueNoRepo: 'This app has no GitHub repo set, so no issue was made. An admin can set one in the app settings.',
+    makeIssueFailed: (message: string) => `No issue was made. ${message}`,
+    makeIssueNoUrl: 'The server answered without an issue link.',
+    makeIssueHttp: (status: number) => `The server answered ${status}.`,
+    makeIssueNetwork: 'Could not reach the server.',
+    makeIssueRetry: 'Try again',
   },
 
   // --- Admin: Loop apps (/admin/apps). Admin screens are English only; the

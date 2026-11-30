@@ -1,11 +1,32 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NextResponse } from 'next/server'
 import { POST } from '../route'
+import * as route from '../route'
+import { copy } from '@/lib/copy'
 
 const mockGetAuthenticatedUser = vi.fn()
 const mockHasSystemRole = vi.fn()
 const mockDocGet = vi.fn()
 const mockDocUpdate = vi.fn<(patch: Record<string, unknown>) => Promise<void>>(async () => undefined)
+const mockTxUpdate = vi.fn<(patch: Record<string, unknown>) => void>()
+// The stored row, shared by the plain read, the transaction and ref.update.
+let txRow: Record<string, unknown>
+// When true, the transaction's read finds no row (deleted between read and claim).
+let txGone = false
+let txChain: Promise<unknown> = Promise.resolve()
+function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+  const run = txChain.then(() =>
+    fn({
+      get: async () => ({ exists: !txGone, data: () => ({ ...txRow }) }),
+      update: (_ref: unknown, patch: Record<string, unknown>) => {
+        mockTxUpdate(patch)
+        Object.assign(txRow, patch)
+      },
+    })
+  )
+  txChain = run.catch(() => {})
+  return run
+}
 const mockAppDocGet = vi.fn()
 const mockAppLegacyGet = vi.fn()
 const mockCollectionNames: string[] = []
@@ -14,6 +35,7 @@ vi.mock('@/lib/api/firebase-server-helpers', () => ({
   getAuthenticatedUser: (req: Request) => mockGetAuthenticatedUser(req),
   hasSystemRole: (auth: unknown, role: string) => mockHasSystemRole(auth, role),
   getAdminDb: () => ({
+    runTransaction,
     collection: (name: string) => {
       if (name === 'feedback') {
         return { doc: () => ({ get: mockDocGet, update: mockDocUpdate }) }
@@ -62,7 +84,13 @@ beforeEach(() => {
   mockGetAuthenticatedUser.mockResolvedValue(adminAuth)
   mockHasSystemRole.mockReturnValue(true)
   mockRequireFeedbackAccess.mockResolvedValue(null)
-  mockDocGet.mockResolvedValue({ exists: true, data: () => baseFeedback })
+  txRow = { ...baseFeedback }
+  txGone = false
+  txChain = Promise.resolve()
+  mockDocGet.mockImplementation(async () => ({ exists: true, data: () => ({ ...txRow }) }))
+  mockDocUpdate.mockImplementation(async (patch) => {
+    Object.assign(txRow, patch)
+  })
   mockCollectionNames.length = 0
   mockAppDocGet.mockResolvedValue({
     exists: true,
@@ -99,6 +127,7 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     expect(res.status).toBe(403)
     expect(mockRequireFeedbackAccess).toHaveBeenCalledWith(expect.anything(), 'sample-cafe')
     expect(mockDocUpdate).not.toHaveBeenCalled()
+    expect(mockTxUpdate).not.toHaveBeenCalled()
   })
 
   it('lets a non-admin collaborator on the row\'s app file the issue', async () => {
@@ -112,12 +141,14 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     delete process.env.GITHUB_TOKEN
     const res = await POST(makeReq(), { params })
     expect(res.status).toBe(500)
+    expect((await res.json()).code).toBe('no_token')
   })
 
   it('returns 404 when feedback does not exist', async () => {
     mockDocGet.mockResolvedValueOnce({ exists: false, data: () => undefined })
     const res = await POST(makeReq(), { params })
     expect(res.status).toBe(404)
+    expect((await res.json()).code).toBe('not_found')
   })
 
   it('is idempotent — returns existing url without hitting GitHub', async () => {
@@ -156,14 +187,18 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     mockAppDocGet.mockResolvedValueOnce({ exists: false, data: () => undefined })
     const res = await POST(makeReq(), { params })
     expect(res.status).toBe(404)
-    expect((await res.json()).error).toBe('Unknown app')
+    const body = await res.json()
+    expect(body.error).toBe('Unknown app')
+    expect(body.code).toBe('unknown_app')
   })
 
   it('400 when the app has no github_repo', async () => {
     mockAppDocGet.mockResolvedValueOnce({ exists: true, id: 'sample-cafe', data: () => ({ name: 'X' }) })
     const res = await POST(makeReq(), { params })
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toBe('App has no github_repo set')
+    const body = await res.json()
+    expect(body.error).toBe('App has no github_repo set')
+    expect(body.code).toBe('no_repo')
     // Never falls through to a projects lookup (would 500/404 for app-only slugs).
     expect(mockCollectionNames).not.toContain('projects')
   })
@@ -197,6 +232,7 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     })
     const res = await POST(makeReq(), { params })
     expect(res.status).toBe(400)
+    expect((await res.json()).code).toBe('bad_repo')
   })
 
   it('creates the issue, persists the url, and returns the updated feedback', async () => {
@@ -216,6 +252,7 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     expect(mockDocUpdate).toHaveBeenCalledOnce()
     const patch = mockDocUpdate.mock.calls[0][0]
     expect(patch.github_issue_url).toBe('https://github.com/nicolovejoy/sample-cafe/issues/7')
+    expect(patch.github_issue_claim_at).toBeNull()
   })
 
   it('returns 502 when the GitHub API call fails', async () => {
@@ -226,6 +263,169 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     expect(res.status).toBe(502)
     const data = await res.json()
     expect(data.error).toContain('Bad credentials')
+    expect(data.code).toBe('github_failed')
+    expect(mockDocUpdate).toHaveBeenCalledOnce()
+    expect(mockDocUpdate).toHaveBeenCalledWith({ github_issue_claim_at: null })
+    expect(txRow.github_issue_claim_at).toBeNull()
+  })
+
+  it('has no GET handler', () => {
+    expect('GET' in route).toBe(false)
+  })
+
+  it('returns the existing issue before checking the app or the token', async () => {
+    delete process.env.GITHUB_TOKEN
+    mockDocGet.mockResolvedValueOnce({
+      exists: true,
+      data: () => ({ ...baseFeedback, github_issue_url: 'https://github.com/x/y/issues/1' }),
+    })
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe('https://github.com/x/y/issues/1')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(mockAppDocGet).not.toHaveBeenCalled()
+  })
+
+  it('claims the row before calling GitHub', async () => {
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect(mockTxUpdate).toHaveBeenCalledOnce()
+    expect(mockTxUpdate).toHaveBeenCalledWith({ github_issue_claim_at: expect.any(String) })
+    expect(mockTxUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(globalThis.fetch).mock.invocationCallOrder[0]
+    )
+  })
+
+  it('answers 409 in_progress while a fresh claim is held', async () => {
+    txRow.github_issue_claim_at = new Date(Date.now() - 10_000).toISOString()
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      error: copy.adminFeedback.makeIssueInProgress,
+      code: 'in_progress',
+    })
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('takes over a claim older than 60 s', async () => {
+    txRow.github_issue_claim_at = new Date(Date.now() - 120_000).toISOString()
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns an issue another call stored between the read and the claim', async () => {
+    mockDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ ...baseFeedback }) })
+    txRow.github_issue_url = 'https://github.com/x/y/issues/5'
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe('https://github.com/x/y/issues/5')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(mockTxUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not release the claim when GitHub times out (an issue may have been made)', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(
+      new DOMException('The operation timed out.', 'TimeoutError')
+    )
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({
+      error: copy.adminFeedback.makeIssueTimeout,
+      code: 'github_failed',
+    })
     expect(mockDocUpdate).not.toHaveBeenCalled()
+    expect(txRow.github_issue_claim_at).toEqual(expect.any(String))
+  })
+
+  it('treats an AbortError like a timeout and keeps the claim', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect((await res.json()).error).toBe(copy.adminFeedback.makeIssueTimeout)
+    expect(mockDocUpdate).not.toHaveBeenCalled()
+  })
+
+  it('answers 200 with the issue url when the final store fails twice, and logs it', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValue(new Error('firestore down'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe(
+      'https://github.com/nicolovejoy/sample-cafe/issues/7'
+    )
+    expect(mockDocUpdate).toHaveBeenCalledTimes(2)
+    expect(errSpy).toHaveBeenCalledWith('[to-github] store failed', {
+      id: 'fb_1',
+      url: 'https://github.com/nicolovejoy/sample-cafe/issues/7',
+    })
+    errSpy.mockRestore()
+  })
+
+  it('stores the url on the second try when the first store fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValueOnce(new Error('blip'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe(
+      'https://github.com/nicolovejoy/sample-cafe/issues/7'
+    )
+    expect(mockDocUpdate).toHaveBeenCalledTimes(2)
+    expect(txRow.github_issue_url).toBe('https://github.com/nicolovejoy/sample-cafe/issues/7')
+    expect(errSpy).not.toHaveBeenCalled()
+    errSpy.mockRestore()
+  })
+
+  it('still answers 502 and logs when releasing the claim fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValue(new Error('firestore down'))
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 })
+    )
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect((await res.json()).code).toBe('github_failed')
+    expect(errSpy).toHaveBeenCalledWith('[to-github] claim release failed', { id: 'fb_1' })
+    errSpy.mockRestore()
+  })
+
+  it('answers 404 not_found when the row is gone by the time of the claim', async () => {
+    txGone = true
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(404)
+    expect((await res.json()).code).toBe('not_found')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('answers the mapped status for an issue stored between the read and the claim', async () => {
+    mockDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ ...baseFeedback }) })
+    txRow.status = 'done'
+    txRow.github_issue_url = 'https://github.com/x/y/issues/5'
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    const data = await res.json()
+    expect(data.status).toBe('closed')
+    expect(data.github_issue_url).toBe('https://github.com/x/y/issues/5')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('two calls at once make one issue', async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 20))
+      return new Response(
+        JSON.stringify({ number: 7, html_url: 'https://github.com/nicolovejoy/sample-cafe/issues/7' }),
+        { status: 201 }
+      )
+    })
+    const [a, b] = await Promise.all([POST(makeReq(), { params }), POST(makeReq(), { params })])
+    expect([a.status, b.status].sort()).toEqual([200, 409])
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+
+    const third = await POST(makeReq(), { params })
+    expect(third.status).toBe(200)
+    expect((await third.json()).github_issue_url).toBe(
+      'https://github.com/nicolovejoy/sample-cafe/issues/7'
+    )
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   })
 })

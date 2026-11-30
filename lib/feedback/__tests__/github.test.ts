@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { buildGithubIssue, createGithubIssue, parseGithubRepo, githubRepoAccessError } from '../github'
+import {
+  buildGithubIssue,
+  createGithubIssue,
+  GITHUB_TIMEOUT_MS,
+  parseGithubRepo,
+  githubRepoAccessError,
+} from '../github'
 import type { Feedback } from '@/lib/types'
 
 function makeFeedback(overrides: Partial<Feedback> = {}): Feedback {
@@ -149,6 +155,24 @@ describe('createGithubIssue', () => {
       body: 'b',
       labels: ['feedback', 'bug'],
     })
+  })
+
+  it('cuts the call off after GITHUB_TIMEOUT_MS', async () => {
+    const fetchMock = vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ number: 1, html_url: 'https://github.com/x/y/issues/1' }), {
+        status: 201,
+      })
+    )
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
+    await createGithubIssue({
+      repo: { owner: 'x', repo: 'y' },
+      token: 't',
+      issue: { title: 't', body: 'b', labels: [] },
+    })
+    expect(GITHUB_TIMEOUT_MS).toBe(20_000)
+    expect(timeoutSpy).toHaveBeenCalledWith(GITHUB_TIMEOUT_MS)
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
   it('throws with the GitHub error message when the API fails', async () => {

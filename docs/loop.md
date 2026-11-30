@@ -89,9 +89,10 @@ Submissions appear at `/admin/feedback` (admin-gated) with a state, internal
 notes, and a **Convert to GitHub issue** button. For that button to work on a
 given project:
 
-1. The project needs a `github_repo` set (`owner/name`). Set it from the
-   builder's **Settings** tab (Connections, "GitHub repo" field), or via PATCH
-   `/api/projects`.
+1. The app needs a `github_repo` (`owner/name`). An admin sets it at
+   `/admin/apps/<slug>` (Settings, "GitHub repo"); the save checks the token can
+   reach the repo. (`projects.github_repo` on the builder's Settings tab is a
+   different field: it is for the brief reader in build repos.)
 2. The server's `GITHUB_TOKEN` (fine-grained PAT) must have `Issues: Read &
    write` on that repo. The PAT's repo scope is managed on GitHub — add new host
    repos there or the conversion 500s.
@@ -108,6 +109,27 @@ your feedback" email (sent before #281) still lands the reply on the item, which
 reopens it and takes it out of the archive. Items stored before #281 with one of
 the six older states are read as open or closed by `lib/feedback/status.ts`
 until `scripts/backfill-feedback-status.ts` rewrites them.
+
+### Make GitHub issue from the email
+
+The new-feedback email has a second line under **Review**, **Make GitHub issue**,
+when the app has a `github_repo`. The link is
+`https://ibuild4you.com/admin/apps/<slug>?id=<feedbackId>&make=issue`. Opening it
+creates nothing by itself (mail scanners open links): it opens the item in the
+inbox, through sign-in if needed (`redirectTo` keeps the link), and the page then
+makes one POST to `/api/admin/feedback/<id>/to-github` and goes to the issue on
+GitHub. Opening the link again goes to the same issue. Who may use it: the same
+people who may press **Convert to GitHub issue** (system admins, and the app's
+Garm owners and collaborators). The route claims the item for 60 s
+(`github_issue_claim_at`) before calling GitHub, so two tabs or a double click
+make one issue; the second caller gets 409, and the page retries for about 20
+seconds, then offers Try again. If the repo is missing, the item is gone or GitHub
+fails, the page says so above the inbox and the item is still there to retry. A
+visitor with no access to the app is sent to the dashboard and nothing is made;
+one who can see the app but may not make issues (a Garm viewer) sees a message
+saying so. The GitHub call is cut off after 20 seconds; if that happens the item
+stays claimed for the rest of the 60 seconds, because GitHub may have made the
+issue.
 
 ## Who can see an app's feedback
 

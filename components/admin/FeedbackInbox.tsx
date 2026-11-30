@@ -7,6 +7,8 @@ import { useApps } from '@/lib/query/hooks'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { copy } from '@/lib/copy'
 import { FEEDBACK_STATUSES } from '@/lib/feedback/status'
+import { MAKE_ISSUE_PARAM, MAKE_ISSUE_VALUE } from '@/lib/feedback/issue-link'
+import { MakeIssueOnArrival } from './MakeIssueOnArrival'
 import type { Feedback, FeedbackReply, FeedbackStatus, FeedbackType } from '@/lib/types'
 
 const TYPES: FeedbackType[] = ['bug', 'idea', 'other']
@@ -35,11 +37,18 @@ export function FeedbackInbox({
   const [status, setStatus] = useState<FeedbackStatus | ''>('')
   const [type, setType] = useState<FeedbackType | ''>('')
   // #143: notification emails link here with ?focus=<feedbackId>; host dashboards
-  // deep-link with ?id=<feedbackId>. Either works. When that item
+  // deep-link with ?id=<feedbackId>. Either works. With make=issue (below) the
+  // item's issue is made on arrival. When that item
   // is in the loaded set we scroll it into view + flash a highlight ring. If the
   // active status filter hides it, this is simply a no-op (guarded in the row).
   const searchParams = useSearchParams()
   const focusId = searchParams.get('id') || searchParams.get('focus') || ''
+  // The email's "Make GitHub issue" link (#281 PR 2): ?id=<id>&make=issue.
+  // Read once at first render; MakeIssueOnArrival strips make=issue from the
+  // address bar, and the box must stay.
+  const [makeIssueFor] = useState(() =>
+    searchParams.get(MAKE_ISSUE_PARAM) === MAKE_ISSUE_VALUE ? searchParams.get('id') || '' : ''
+  )
 
   // #232: archived rows are hidden unless asked for; selection drives the bulk bar.
   // A deep link may point at an archived row, so a focus id starts with archived shown.
@@ -127,6 +136,7 @@ export function FeedbackInbox({
 
   return (
     <div className="space-y-4">
+      {makeIssueFor && <MakeIssueOnArrival feedbackId={makeIssueFor} onUpdated={handleUpdated} />}
       <div className="bg-white rounded-lg border border-gray-200 p-3 flex flex-wrap gap-3 items-end">
         {!pinnedProjectId && (
           <label className="flex flex-col text-xs text-brand-slate">
@@ -492,7 +502,8 @@ function FeedbackRow({
             {convertingGh ? 'Creating…' : 'Convert to GitHub issue'}
           </button>
         )}
-        {ghErr && <span className="text-xs text-red-500">{ghErr}</span>}
+        {/* A Convert error is stale once the row has an issue link (e.g. made elsewhere). */}
+        {ghErr && !item.github_issue_url && <span className="text-xs text-red-500">{ghErr}</span>}
       </div>
       {err && <p className="text-xs text-red-500">{err}</p>}
       <RepliesThread feedbackId={item.id} />

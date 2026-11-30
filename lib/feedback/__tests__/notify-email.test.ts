@@ -18,6 +18,7 @@ function baseInput(overrides: Partial<Parameters<typeof buildFeedbackEmail>[0]> 
     appSlug: 'tideline',
     feedbackId: 'fb-123',
     burstIndex: 1,
+    canMakeIssue: false,
     ...overrides,
   }
 }
@@ -91,6 +92,21 @@ describe('buildFeedbackEmail — text body', () => {
     )
   })
 
+  it('adds the Make GitHub issue line under Review when the app can make an issue', () => {
+    const lines = buildFeedbackEmail(baseInput({ canMakeIssue: true })).text.split('\n')
+    const at = lines.indexOf('Review: https://ibuild4you.com/admin/apps/tideline?id=fb-123')
+    expect(at).toBeGreaterThan(-1)
+    expect(lines[at + 1]).toBe(
+      'Make GitHub issue: https://ibuild4you.com/admin/apps/tideline?id=fb-123&make=issue'
+    )
+  })
+
+  it('leaves the line out when the app cannot make an issue', () => {
+    const { text } = buildFeedbackEmail(baseInput({ canMakeIssue: false }))
+    expect(text).not.toContain('Make GitHub issue')
+    expect(text).not.toContain('make=issue')
+  })
+
   it('shows n/a for an empty page url', () => {
     const { text } = buildFeedbackEmail(baseInput({ pageUrl: '' }))
     expect(text).toContain('Page: n/a')
@@ -121,5 +137,12 @@ describe('buildFeedbackEmail — html body', () => {
     expect(html).toContain('<a href="https://ibuild4you.com/admin/apps/tideline?id=')
     expect(html).toContain('<a href="https://byside.app/settings"')
     expect(html).toContain('Button &lt;b&gt;broken&lt;/b&gt; &amp; ugly')
+  })
+
+  it('links the Make GitHub issue URL in the html body', () => {
+    const { html } = buildFeedbackEmail(baseInput({ canMakeIssue: true }))
+    expect(html).toContain(
+      '<a href="https://ibuild4you.com/admin/apps/tideline?id=fb-123&amp;make=issue"'
+    )
   })
 })

@@ -331,11 +331,23 @@ export interface Feedback extends BaseEntity {
   status: FeedbackStatus
   internal_notes: string | null
   github_issue_url: string | null
+  // ISO UTC; set while a to-github call is making the issue, cleared after. A claim under 60 s old makes a second call answer 409 (#281 PR 2).
+  github_issue_claim_at?: string | null
   // ISO UTC time the row was archived; null/absent = live. Archived rows are
   // hidden from the inbox list unless asked for (#232).
   archived_at?: string | null
   // Subcollection: feedback/{id}/replies — see FeedbackReply below.
 }
+
+// The `code` on a failed POST /api/admin/feedback/[id]/to-github (#281 PR 2).
+export type ToGithubErrorCode =
+  | 'not_found'
+  | 'unknown_app'
+  | 'no_repo'
+  | 'bad_repo'
+  | 'no_token'
+  | 'in_progress'
+  | 'github_failed'
 
 // One feedback row as the Loop read API (GET /api/feedback/read) shows it to a
 // host app. Never carries an email, user agent, page URL, body or internal note.

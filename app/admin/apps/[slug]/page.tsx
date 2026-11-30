@@ -11,6 +11,7 @@ import { FeedbackInbox } from '@/components/admin/FeedbackInbox'
 import { ManageAdmins } from '@/components/admin/ManageAdmins'
 import { ReadKeyPanel } from '@/components/admin/ReadKeyPanel'
 import { copy } from '@/lib/copy'
+import { loginHref } from '@/lib/auth/redirect'
 import type { App } from '@/lib/types'
 
 const t = copy.adminApps
@@ -26,7 +27,16 @@ export default function AppAdminPage() {
   useEscapeBack('/admin/apps')
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) router.push('/auth/login')
+    // Keeps `?id=` (the Review link) and `make=issue` (the Make GitHub issue
+    // link) through sign-in. Read from window here, not useSearchParams, which
+    // would need its own Suspense boundary on this page.
+    // replace, not push: with push, Back from GitHub lands on the login page,
+    // whose listener sends the visitor forward again to the link with
+    // make=issue, and so back to GitHub. replace leaves only the stripped
+    // inbox entry in history.
+    if (!authLoading && !isAuthenticated) {
+      router.replace(loginHref(window.location.pathname + window.location.search))
+    }
   }, [authLoading, isAuthenticated, router])
 
   useEffect(() => {

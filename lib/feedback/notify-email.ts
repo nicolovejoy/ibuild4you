@@ -1,5 +1,7 @@
 import type { FeedbackType } from '@/lib/types'
 import { textToEmailHtml } from '@/lib/email/html'
+import { copy } from '@/lib/copy'
+import { makeIssueLink, REVIEW_BASE } from '@/lib/feedback/issue-link'
 
 // =============================================================================
 // Pure builder for the admin feedback-notification email (#143).
@@ -20,10 +22,11 @@ export interface FeedbackEmailInput {
   feedbackId: string
   /** 1 for a lone note; 2+ for repeat notes on the same project within the burst window. */
   burstIndex: number
+  /** True when the app's github_repo parses: the email then offers the one-click Make GitHub issue link. */
+  canMakeIssue: boolean
 }
 
 const SNIPPET_MAX = 60
-const REVIEW_BASE = 'https://ibuild4you.com/admin/apps/'
 
 /** English ordinal: 1→1st, 2→2nd, 3→3rd, 4→4th, 11→11th, 21→21st. */
 function ordinal(n: number): string {
@@ -64,6 +67,9 @@ export function buildFeedbackEmail(input: FeedbackEmailInput): { subject: string
     '',
     `Page: ${pageUrl || 'n/a'}`,
     `Review: ${REVIEW_BASE}${appSlug}?id=${feedbackId}`,
+    ...(input.canMakeIssue
+      ? [`${copy.adminFeedback.emailMakeIssueLabel}: ${makeIssueLink(appSlug, feedbackId)}`]
+      : []),
     '',
     fromLine,
     '',

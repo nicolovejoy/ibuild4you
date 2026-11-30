@@ -5,6 +5,11 @@ import type { Feedback } from '@/lib/types'
 const MAX_TITLE_LEN = 120
 const TRUNCATE_MARKER = '…'
 
+// How long createGithubIssue waits for GitHub. This must stay well under the
+// to-github route's 60 s claim (CLAIM_TTL_MS), or a slow call could outlive
+// its claim and a second call would make a second issue.
+export const GITHUB_TIMEOUT_MS = 20_000
+
 export interface GithubRepo {
   owner: string
   repo: string
@@ -85,6 +90,7 @@ export async function createGithubIssue({
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(issue),
+    signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
   })
 
   if (!res.ok) {

@@ -34,6 +34,8 @@ beforeEach(() => {
   apiFetch.mockReset()
   apiFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
     if (url.includes('/replies')) return json([])
+    if (url.endsWith('/to-github'))
+      return { ok: false, status: 400, json: async () => ({ error: 'App has no github_repo set', code: 'no_repo' }) }
     const m = url.match(/^\/api\/admin\/feedback\/([^/?]+)$/)
     if (m && init?.method) return failIds.has(m[1]) ? json({ error: 'no' }, false) : json({})
     const next = lists.length > 1 ? lists.shift()! : lists[0]
@@ -190,5 +192,38 @@ describe('FeedbackInbox states', () => {
     await waitFor(() => expect(mutations('PATCH')).toHaveLength(1))
     expect(mutations('PATCH')[0][0]).toBe('/api/admin/feedback/a')
     expect(mutations('PATCH')[0][1].body).toBe(JSON.stringify({ status: 'closed', internal_notes: null }))
+  })
+})
+
+describe('FeedbackInbox make=issue', () => {
+  it('id and make=issue: one to-github POST and the outcome above the list', async () => {
+    searchParams = new URLSearchParams('id=a&make=issue')
+    render(<FeedbackInbox />)
+    expect(await screen.findByText(copy.adminFeedback.makeIssueNoRepo)).toBeTruthy()
+    const posts = apiFetch.mock.calls.filter(
+      (c) => c[0] === '/api/admin/feedback/a/to-github' && c[1]?.method === 'POST'
+    )
+    expect(posts).toHaveLength(1)
+  })
+
+  it('id alone: no to-github POST', async () => {
+    searchParams = new URLSearchParams('id=b')
+    render(<FeedbackInbox />)
+    await screen.findAllByRole('checkbox', { name: copy.adminFeedback.selectRow })
+    expect(apiFetch.mock.calls.some((c) => String(c[0]).endsWith('/to-github'))).toBe(false)
+  })
+})
+
+describe('FeedbackInbox convert error', () => {
+  it('a Convert error is not shown once the row has an issue link', async () => {
+    lists = [[row('a')], [row('a', { github_issue_url: 'https://github.com/o/r/issues/3' })]]
+    render(<FeedbackInbox />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Convert to GitHub issue' }))
+    expect(await screen.findByText('App has no github_repo set')).toBeTruthy()
+    // A refetch now brings the row back with an issue (made elsewhere).
+    const filter = screen.getByRole('combobox', { name: copy.adminFeedback.statusFilter })
+    fireEvent.change(filter, { target: { value: 'open' } })
+    expect(await screen.findByText('Open GitHub issue')).toBeTruthy()
+    expect(screen.queryByText('App has no github_repo set')).toBeNull()
   })
 })

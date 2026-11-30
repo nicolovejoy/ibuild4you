@@ -159,8 +159,24 @@ describe('POST /api/feedback — validation', () => {
     expect(email.text).toContain('Review: https://ibuild4you.com/admin/apps/sample-cafe?id=feedback-1')
     expect(email.text).toContain('From: sam@example.com')
     expect(email.html).toContain('<a href=')
+    // The default app has no repo, so no one-click issue link.
+    expect(email.text).not.toContain('Make GitHub issue')
     // Lone note → no burst suffix.
     expect(email.subject).not.toContain('note this session')
+  })
+
+  it('the email offers Make GitHub issue when the app has a repo', async () => {
+    appsStore['sample-cafe'] = { ...SAMPLE_APP, github_repo: 'acme/sample-cafe' }
+    await POST(makeRequest(validPayload()))
+    expect(mockResendSend.mock.calls[0][0].text).toContain(
+      'Make GitHub issue: https://ibuild4you.com/admin/apps/sample-cafe?id=feedback-1&make=issue'
+    )
+  })
+
+  it('no Make GitHub issue line for a repo that does not parse', async () => {
+    appsStore['sample-cafe'] = { ...SAMPLE_APP, github_repo: 'not-a-repo' }
+    await POST(makeRequest(validPayload()))
+    expect(mockResendSend.mock.calls[0][0].text).not.toContain('Make GitHub issue')
   })
 
   it("sends to NOTIFICATION_EMAILS plus the app's owners and collaborators, not viewers", async () => {
