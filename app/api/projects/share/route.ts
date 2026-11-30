@@ -12,6 +12,7 @@ import { copy } from '@/lib/copy'
 import { normalizeEmail, isValidEmail } from '@/lib/email/normalize'
 import { isSelfRow } from '@/lib/members/self'
 import { findMemberRows } from '@/lib/members/find'
+import { activeRowHoldingAddress } from '@/lib/members/sign-in-address'
 import { welcomeToPost } from '@/lib/sessions/welcome'
 import { isArchivedSession } from '@/lib/sessions/active'
 import { briefModelSnapshot } from '@/lib/agent/model-choices'
@@ -66,6 +67,17 @@ export async function POST(request: Request) {
   // the removed row and leave removed_at set: the email went out and the link
   // answered "not found". Restore is the way back in. Refuse before any write.
   const invited = await findMemberRows(db, project_id, 'email', normalizedEmail)
+  // #306: signed in with your row's second address, the row's main address is
+  // still yours. Same refusal as above, now that the row is loaded.
+  if (
+    invited.active &&
+    isSelfRow(normalizedEmail, auth.email, invited.active.data().also_signs_in_as as string | undefined)
+  ) {
+    return NextResponse.json(
+      { error: "You're already on this brief. You can't invite yourself." },
+      { status: 400 }
+    )
+  }
   if (!invited.active && invited.removed) {
     return NextResponse.json(
       { error: 'This person was removed from the brief. Restore them under People instead of inviting them again.' },
@@ -284,15 +296,9 @@ async function rekeyRequesterEmail(
   const oldEmail = normalizeEmail(projectDoc.data()?.requester_email as string | undefined) || undefined
   const now = new Date().toISOString()
 
-  // Approve the new email for sign-in (old one left in place — see PATCH note).
-  await db.collection('approved_emails').doc(normalizedEmail).set({
-    email: normalizedEmail,
-    approved_by: actorEmail,
-    created_at: now,
-  })
-
-  // Re-key the originator's membership row. Match by their current email
-  // first; fall back to the maker role for legacy rows.
+  // The originator's membership row, to re-key below. Match by their current
+  // email first; fall back to the maker role for legacy rows. Found before any
+  // write: the checks that follow need it.
   let memberSnap = oldEmail
     ? await db
         .collection('project_members')
@@ -309,8 +315,48 @@ async function rekeyRequesterEmail(
       .limit(1)
       .get()
   }
-  if (!memberSnap.empty) {
-    await memberSnap.docs[0].ref.update({ email: normalizedEmail, updated_at: now })
+  const memberDoc = memberSnap.empty ? undefined : memberSnap.docs[0]
+
+  // #306: one address per person. The new address must not already belong to
+  // another active row, by its email or its second address, nor be this row's
+  // own second address. Nothing is written when it does.
+  const rosterSnap = await db.collection('project_members').where('project_id', '==', project_id).get()
+  const roster = rosterSnap.docs.map((d) => ({
+    id: d.id,
+    email: (d.data().email as string) || '',
+    also_signs_in_as: (d.data().also_signs_in_as as string | null | undefined) ?? null,
+    removed_at: (d.data().removed_at as string | null | undefined) ?? null,
+  }))
+  const holder = activeRowHoldingAddress(roster, normalizedEmail, memberDoc?.id)
+  if (holder) {
+    // The caller's own row, reached through either of its addresses: the same
+    // refusal as the self guard in PATCH.
+    if (isSelfRow(holder.email, actorEmail, holder.also_signs_in_as)) {
+      return NextResponse.json({ error: "You can't set the maker's email to your own." }, { status: 400 })
+    }
+    return NextResponse.json(
+      { error: `${normalizedEmail} already belongs to another member on this brief.` },
+      { status: 409 }
+    )
+  }
+  if (memberDoc && normalizeEmail(memberDoc.data().also_signs_in_as as string | undefined) === normalizedEmail) {
+    return NextResponse.json(
+      {
+        error: `${normalizedEmail} is already this member's second sign-in address. Remove it under People first, then change the email.`,
+      },
+      { status: 409 }
+    )
+  }
+
+  // Approve the new email for sign-in (old one left in place — see PATCH note).
+  await db.collection('approved_emails').doc(normalizedEmail).set({
+    email: normalizedEmail,
+    approved_by: actorEmail,
+    created_at: now,
+  })
+
+  if (memberDoc) {
+    await memberDoc.ref.update({ email: normalizedEmail, updated_at: now })
   }
 
   await projectRef.update({ requester_email: normalizedEmail, updated_at: now })
