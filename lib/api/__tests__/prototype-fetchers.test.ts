@@ -112,17 +112,45 @@ describe('fetchPrototypeFeedback', () => {
     expect(items).toContain('live note')
     expect(items).not.toContain('spam note')
   })
-  it('keeps a closed row and marks it resolved', async () => {
+  it('counts a closed row and does not list it', async () => {
     const db = makeDb(
       { byside: app },
       {
         feedback: {
           a: { ...fb('closed note', '2026-10-28T10:00:00Z', 'byside'), status: 'closed' },
+          b: fb('open note', '2026-10-27T10:00:00Z', 'byside'),
         },
       }
     )
-    const items = await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW)
-    expect(items[0].resolved).toBe(true)
+    const out = await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW)
+    expect(out.items.map((i) => i.body)).toEqual(['open note'])
+    expect(out.closedCount).toBe(1)
+  })
+  it('lists an open row older than 8 closed ones (the old limit of 8 newest rows hid it)', async () => {
+    const feedback: Record<string, Row> = { old: fb('old open note', '2026-09-01T10:00:00Z', 'byside') }
+    for (let i = 0; i < 10; i++) {
+      feedback[`c${i}`] = { ...fb(`closed ${i}`, `2026-10-${10 + i}T10:00:00Z`, 'byside'), status: 'closed' }
+    }
+    const out = await fetchPrototypeFeedback(makeDb({ byside: app }, { feedback }), 'brief-doc-1', 'old-brief-slug', NOW)
+    expect(out.items.map((i) => i.body)).toEqual(['old open note'])
+    expect(out.closedCount).toBe(10)
+  })
+  it('carries the sender from the stored row', async () => {
+    const db = makeDb(
+      { byside: app },
+      {
+        feedback: {
+          a: { ...fb('note', '2026-10-28T10:00:00Z', 'byside'), submitter_email: 'd@example.com', submitter_email_verified: true },
+        },
+      }
+    )
+    const out = await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW)
+    expect(out.items[0].sender).toEqual({ address: 'd@example.com', verified: true })
+  })
+  it('with no slug, or no rows, answers an empty summary', async () => {
+    const empty = { items: [], closedCount: 0, notShownCount: 0 }
+    expect(await fetchPrototypeFeedback(makeDb({}, {}), 'doc-9', null, NOW)).toEqual(empty)
+    expect(await fetchPrototypeFeedback(makeDb({}, {}), 'doc-9', 'plain-brief', NOW)).toEqual(empty)
   })
   it('with no app, reads only the brief slug', async () => {
     const db = makeDb(

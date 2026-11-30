@@ -902,8 +902,8 @@ describe('POST /api/chat', () => {
       expect.objectContaining({
         sessionNumber: 3,
         previousConversations: [
-          { number: 1, dateRange: 'Oct 1, 2026', messageCount: 2, lastAgentMessage: 'Welcome back. Where were we?' },
-          { number: 2, dateRange: 'Oct 1, 2026', messageCount: 2, lastAgentMessage: 'Welcome back. Where were we?' },
+          { number: 1, dateRange: 'Oct 1, 2026', messageCount: 2, lastAgentMessage: 'Welcome back. Where were we?', lastMessageAt: '2026-10-01T16:01:00Z' },
+          { number: 2, dateRange: 'Oct 1, 2026', messageCount: 2, lastAgentMessage: 'Welcome back. Where were we?', lastMessageAt: '2026-10-01T16:01:00Z' },
         ],
       })
     )

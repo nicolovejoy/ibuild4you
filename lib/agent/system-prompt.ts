@@ -3,7 +3,7 @@ import { hasBriefContent } from '@/lib/brief/has-content'
 import { noteSource } from '@/lib/brief/note-source'
 import { AGENT_BEHAVIOR_RULES, CONVERGE_BEHAVIOR_RULES, DEFAULT_IDENTITY, FACILITATOR_IDENTITY, FACILITATOR_RULES } from './constants'
 import { briefRoleLabel } from '@/lib/roles/display'
-import { renderPrototypeFeedbackBlock, type PrototypeFeedbackItem } from './prototype-feedback'
+import { renderPrototypeFeedbackBlock, type PrototypeFeedback } from './prototype-feedback'
 import { renderPrototypeContextBlock, type PrototypeContextItem } from './prototype-context'
 import { renderArtifactContextBlock, type ArtifactContextItem } from './artifact-context'
 import { renderSiblingDecisionsBlock, type SiblingDecision } from './sibling-decisions'
@@ -37,7 +37,7 @@ interface SystemPromptInput {
   participants?: { name: string; brief_role: BriefRole | null; builder?: boolean }[]
   // #72: recent Loop feedback the maker submitted from the running prototype,
   // already summarized by the chat route. Grounds Sam in real captured signal.
-  prototypeFeedback?: PrototypeFeedbackItem[]
+  prototypeFeedback?: PrototypeFeedback
   // #72 B2: structural page captures (route/title/headings/control labels)
   // taken from the maker's own browser via the Loop widget.
   prototypeContext?: PrototypeContextItem[]
@@ -311,8 +311,14 @@ ${formatBrief(briefContent)}
     if (block) parts.push(block)
   }
 
-  if (prototypeFeedback && prototypeFeedback.length > 0) {
-    const block = renderPrototypeFeedbackBlock(prototypeFeedback)
+  if (prototypeFeedback && prototypeFeedback.items.length > 0) {
+    // "New" is judged from the last message of the newest earlier conversation;
+    // in a first conversation nothing is marked.
+    const newSince = (previousConversations ?? []).reduce<string | null>(
+      (newest, c) => (c.lastMessageAt && (newest === null || c.lastMessageAt > newest) ? c.lastMessageAt : newest),
+      null,
+    )
+    const block = renderPrototypeFeedbackBlock(prototypeFeedback, newSince)
     if (block) volatileParts.push(block)
   }
 

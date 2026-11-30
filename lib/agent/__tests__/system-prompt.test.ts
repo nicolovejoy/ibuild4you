@@ -205,9 +205,11 @@ describe('buildSystemPrompt', () => {
   it('renders the prototype-feedback block when items are present (#72)', () => {
     const result = buildSystemPrompt({
       ...minimalInput,
-      prototypeFeedback: [
-        { type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today', resolved: false },
-      ],
+      prototypeFeedback: {
+        items: [{ type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today' }],
+        closedCount: 0,
+        notShownCount: 0,
+      },
     })
     expect(result).toContain('## What the maker has reported from the prototype')
     expect(result).toContain('Checkout button does nothing')
@@ -215,8 +217,32 @@ describe('buildSystemPrompt', () => {
     expect(result).toContain('cannot see the live screen')
   })
 
+  it('marks a report as new from the last message of the newest earlier conversation', () => {
+    const feedback = {
+      items: [
+        { type: 'bug', body: 'report alpha', path: null, ageLabel: 'today', createdAt: '2026-10-12T00:00:00.000Z' },
+        { type: 'bug', body: 'report beta', path: null, ageLabel: 'last week', createdAt: '2026-10-05T00:00:00.000Z' },
+      ],
+      closedCount: 0,
+      notShownCount: 0,
+    }
+    const result = buildSystemPrompt({
+      ...minimalInput,
+      prototypeFeedback: feedback,
+      previousConversations: [
+        { number: 1, dateRange: 'Oct 3, 2026', messageCount: 3, lastAgentMessage: null, lastMessageAt: '2026-10-03T10:00:00.000Z' },
+        { number: 2, dateRange: 'Oct 10, 2026', messageCount: 2, lastAgentMessage: null, lastMessageAt: '2026-10-10T10:00:00.000Z' },
+      ],
+    })
+    const line = (body: string) => result.split('\n').find((l) => l.includes(body))!
+    expect(line('report alpha')).toContain('[new since your last conversation]')
+    expect(line('report beta')).not.toContain('[new since')
+    // A first conversation marks nothing.
+    expect(buildSystemPrompt({ ...minimalInput, prototypeFeedback: feedback })).not.toContain('[new since')
+  })
+
   it('omits the prototype-feedback block when there are no items', () => {
-    const result = buildSystemPrompt({ ...minimalInput, prototypeFeedback: [] })
+    const result = buildSystemPrompt({ ...minimalInput, prototypeFeedback: { items: [], closedCount: 0, notShownCount: 0 } })
     expect(result).not.toContain('## What the maker has reported from the prototype')
   })
 
@@ -742,9 +768,11 @@ describe('buildSystemPromptParts', () => {
   it('puts prototype feedback and prototype context blocks in volatile', () => {
     const parts = buildSystemPromptParts({
       ...minimalInput,
-      prototypeFeedback: [
-        { type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today', resolved: false },
-      ],
+      prototypeFeedback: {
+        items: [{ type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today' }],
+        closedCount: 0,
+        notShownCount: 0,
+      },
       prototypeContext: [
         { route: '/checkout', title: 'Checkout', outline: '# Checkout\n- Pay', ageLabel: '2 days ago' },
       ],
@@ -758,9 +786,11 @@ describe('buildSystemPromptParts', () => {
   it('keeps stable byte-identical when only prototype blocks differ', () => {
     const withProto = buildSystemPromptParts({
       ...minimalInput,
-      prototypeFeedback: [
-        { type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today', resolved: false },
-      ],
+      prototypeFeedback: {
+        items: [{ type: 'bug', body: 'Checkout button does nothing', path: '/checkout', ageLabel: 'today' }],
+        closedCount: 0,
+        notShownCount: 0,
+      },
       prototypeContext: [
         { route: '/checkout', title: 'Checkout', outline: '# Checkout\n- Pay', ageLabel: '2 days ago' },
       ],
