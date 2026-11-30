@@ -336,6 +336,8 @@ export interface Feedback extends BaseEntity {
   // ISO UTC time the row was archived; null/absent = live. Archived rows are
   // hidden from the inbox list unless asked for (#232).
   archived_at?: string | null
+  // Set when a conversation note closed the row; absent on any other close.
+  closed_by?: { kind: 'note'; brief_id: string; note_id: string | null }
   // Subcollection: feedback/{id}/replies — see FeedbackReply below.
 }
 
@@ -493,6 +495,13 @@ export interface BriefNoteResolvedRisk {
   resolution: string
 }
 
+// A Loop report the maker decided on in the conversation a note covers.
+// `decision` is the maker's decision in one sentence, English.
+export interface BriefNoteReportDecided {
+  feedback_id: string
+  decision: string
+}
+
 // #276: what a note was made from, for its heading.
 export type BriefNoteSource = 'chat' | 'email' | 'both'
 
@@ -520,6 +529,9 @@ export interface BriefNote {
   // #276: what the note's window held. Stamped by code (never the model);
   // absent on notes written before #276. Read it through noteSource().
   made_from?: BriefNoteSource
+  // Loop reports the maker decided on and code closed from this note. Absent
+  // when none.
+  reports_decided?: BriefNoteReportDecided[]
 }
 
 export interface BriefNoteThumbsDown {
