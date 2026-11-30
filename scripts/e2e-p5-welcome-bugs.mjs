@@ -166,7 +166,7 @@ async function pasteOnBriefTab(slug, json) {
   await page.goto(`${BASE}/projects/${slug}?tab=brief`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(3000)
   await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(json))
-  await page.getByRole('button', { name: 'Import JSON' }).click()
+  await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
   await page.waitForTimeout(3500)
   // A paste not made from a prep shows a note first; "Continue" hands off.
   const cont = page.getByRole('button', { name: 'Continue to Conversations' })
@@ -190,7 +190,7 @@ async function pasteWithStaleCache(slug, json) {
   // Brief is the default tab, so its URL carries no ?tab=: the paste box is the sign.
   const onBrief = await page.getByPlaceholder(/prep chat/).isVisible().catch(() => false)
   await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(json))
-  await page.getByRole('button', { name: 'Import JSON' }).click()
+  await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
   // Poll 12 seconds in 250 ms steps: click "Continue" when it shows, and look for
   // any dialog on every step.
   const dialogs = []

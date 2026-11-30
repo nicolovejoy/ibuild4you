@@ -49,7 +49,9 @@ const pasteOnBriefTab = async (json) => {
   await page.goto(`${BASE}/projects/${brief.slug}?tab=brief`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(2500)
   await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(json))
-  await page.getByRole('button', { name: 'Import JSON' }).click()
+  // The import alone: since the one-press import, the main button also runs the
+  // next step, and this link is the plain import.
+  await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
   await page.waitForTimeout(2500)
 }
 

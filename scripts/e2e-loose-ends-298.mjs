@@ -179,7 +179,7 @@ try {
   const stampP = page
     .waitForResponse((r) => /\/api\/projects$/.test(r.url()) && r.request().method() === 'PATCH', { timeout: 20000 })
     .catch(() => null)
-  await page.getByRole('button', { name: 'Import JSON' }).click()
+  await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
   const stampResp = await stampP
   grade(stampResp?.status() === 200, 'P: import stamps the paste', `PATCH ${stampResp?.status()}`)
   await page.waitForTimeout(1500)

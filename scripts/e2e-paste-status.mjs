@@ -54,7 +54,7 @@ try {
   const stampRespP = page
     .waitForResponse((r) => /\/api\/projects$/.test(r.url()) && r.request().method() === 'PATCH', { timeout: 20000 })
     .catch(() => null)
-  await page.getByRole('button', { name: 'Import JSON' }).click()
+  await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
   const stampResp = await stampRespP
   if (!stampResp || stampResp.status() !== 200) fail(`stamp PATCH → ${stampResp?.status()}`)
   await page.goto(`${BASE}/projects/${brief.slug}?tab=brief`, { waitUntil: 'domcontentloaded' })

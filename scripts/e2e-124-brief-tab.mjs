@@ -107,7 +107,7 @@ await page.waitForTimeout(300)
 // --- 3. Import a brief-only JSON via the card → hands off to Conversations ---
 const newProblem = `Updated problem via paste ${stamp}`
 await pasteBox.fill(JSON.stringify({ ...payload.brief, problem: newProblem }))
-await page.getByRole('button', { name: 'Import JSON' }).click()
+await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
 await page.waitForTimeout(2500)
 if (page.url().includes('tab=brief')) fail(`import didn't hand off to Conversations: ${page.url()}`)
 else ok('import hands off to Conversations')

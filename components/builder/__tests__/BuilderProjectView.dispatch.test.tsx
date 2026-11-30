@@ -203,7 +203,7 @@ async function pasteAndImport(client = new QueryClient({ defaultOptions: { queri
   fireEvent.change(box, { target: { value: payloadWithWelcome } })
   // Wait for the project to load, so the import knows the session mode.
   await waitFor(() => expect(apiFetch.mock.calls.some(([u]) => u.startsWith('/api/projects'))).toBe(true))
-  fireEvent.click(screen.getByRole('button', { name: new RegExp(copy.brief.importButton) }))
+  fireEvent.click(screen.getByRole('button', { name: /^Import JSON$|^Import without/ }))
 }
 
 // The banner puts its first sentence and the config note in one paragraph.
