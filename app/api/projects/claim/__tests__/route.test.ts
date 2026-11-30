@@ -20,6 +20,7 @@ let projectDoc: { exists: boolean; data: () => Record<string, unknown> }
 let memberDocs: { data: () => Record<string, unknown>; ref: { update: typeof mockMemberUpdate } }[]
 
 const mockEmailWhere = vi.fn()
+const mockAliasWhere = vi.fn()
 
 const mockCollection = vi.fn((name: string) => {
   if (name === 'projects') {
@@ -35,6 +36,7 @@ const mockCollection = vi.fn((name: string) => {
     where: vi.fn(() => ({
       where: vi.fn((field2: string, _op2: string, value2: string) => {
         if (field2 === 'email') mockEmailWhere(value2)
+        if (field2 === 'also_signs_in_as') mockAliasWhere(value2)
         return {
           get: async () => ({ empty: memberDocs.length === 0, docs: memberDocs }),
         }
@@ -103,6 +105,18 @@ describe('POST /api/projects/claim', () => {
     expect(mockProjectUpdate).toHaveBeenCalledWith(
       expect.objectContaining({ requester_id: 'u1' })
     )
+  })
+
+  // #306: the row is found by the second address too; user_id is stamped on it.
+  it('claim sets user_id on the row found by alias', async () => {
+    authResult = { uid: 'g1', email: 'Bill@Gmail.com', systemRoles: [], error: null }
+    memberDocs = [
+      { data: () => ({ email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com' }), ref: { update: mockMemberUpdate } },
+    ]
+    const res = await POST(makeReq({ project_id: 'p1' }))
+    expect(res.status).toBe(200)
+    expect(mockAliasWhere).toHaveBeenCalledWith('bill@gmail.com')
+    expect(mockMemberUpdate).toHaveBeenCalledWith(expect.objectContaining({ user_id: 'g1' }))
   })
 
   // #295: a removed member's row stays for the history and grants nothing.

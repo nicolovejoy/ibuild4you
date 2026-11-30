@@ -160,6 +160,22 @@ describe('POST /api/projects/share', () => {
     expect(projectUpdates).toHaveLength(0)
   })
 
+  // #306: an address that is some row's second address is already on the brief.
+  // Inviting it would make a second row for the same person.
+  it("refuses an address that is another member's also_signs_in_as (409)", async () => {
+    invitedRows = [
+      { role: 'maker', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com', removed_at: null },
+    ]
+    const res = await POST(makeReq({ project_id: 'p1', email: 'Bill@Gmail.com' }))
+    expect(res.status).toBe(409)
+    await expect(res.json()).resolves.toEqual({
+      error: 'bill@gmail.com already signs in as part of another member on this brief.',
+    })
+    expect(memberAdds).toHaveLength(0)
+    expect(memberUpdates).toHaveLength(0)
+    expect(approvedSets).toHaveLength(0)
+  })
+
   // The welcome posted into an empty active conversation on share follows the
   // same rule as session creation (lib/sessions/welcome.ts).
   it('posts the welcome into the first conversation on share', async () => {

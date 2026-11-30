@@ -132,15 +132,17 @@ export async function GET(request: Request) {
     const projects = allSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }))
 
     // Build viewer_role map for admin: check their memberships, default to 'admin'
-    const adminMemberSnap = await db
-      .collection('project_members')
-      .where('email', '==', auth.email)
-      .get()
+    // The admin's own rows: by their email, and by their second address (#306).
+    const [adminByEmail, adminByAlias] = await Promise.all([
+      db.collection('project_members').where('email', '==', auth.email).get(),
+      db.collection('project_members').where('also_signs_in_as', '==', auth.email).get(),
+    ])
+    const adminMemberDocs = [...adminByEmail.docs, ...adminByAlias.docs]
     const viewerRoles = new Map<string, string>()
     const viewerBriefRoles = new Map<string, BriefRole | null>()
     const viewerArchived = new Map<string, boolean>()
     for (const doc of projects) viewerRoles.set(doc.id, 'admin')
-    for (const doc of adminMemberSnap.docs) {
+    for (const doc of adminMemberDocs) {
       const d = doc.data()
       // A removed row says nothing about the admin's role: they stay admin there.
       if (!isActiveMember(d)) continue
@@ -166,10 +168,20 @@ export async function GET(request: Request) {
     .where('email', '==', auth.email)
     .get()
 
+  // A member who signs in with their second address (#306) has no row under it.
+  const memberByAlias = await db
+    .collection('project_members')
+    .where('also_signs_in_as', '==', auth.email)
+    .get()
+
   // A removed member (removed_at set) has no access: their row stays for the
   // history, but it must not bring the brief into their list.
   const activeByUid = memberSnap.docs.filter((doc) => isActiveMember(doc.data()))
-  const activeByEmail = memberByEmail.docs.filter((doc) => isActiveMember(doc.data()))
+  // The rows found by address, by email or by second address, are one group:
+  // below they fill in after the rows found by uid.
+  const activeByEmail = [...memberByEmail.docs, ...memberByAlias.docs].filter((doc) =>
+    isActiveMember(doc.data())
+  )
 
   // Collect all project IDs. Membership rows are the only access source —
   // projects.requester_* is display-only denormalization (Garm PR E).

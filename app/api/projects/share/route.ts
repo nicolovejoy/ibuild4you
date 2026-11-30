@@ -73,6 +73,19 @@ export async function POST(request: Request) {
     )
   }
 
+  // #306: an address that is an active row's second address is already on this
+  // brief as that member. Inviting it would make a second row for one person.
+  const heldAsAlias = await findMemberRows(db, project_id, 'also_signs_in_as', normalizedEmail)
+  if (
+    heldAsAlias.active &&
+    normalizeEmail(heldAsAlias.active.data().also_signs_in_as as string | undefined) === normalizedEmail
+  ) {
+    return NextResponse.json(
+      { error: `${normalizedEmail} already signs in as part of another member on this brief.` },
+      { status: 409 }
+    )
+  }
+
   // Add email to approved_emails so they can sign in
   await db.collection('approved_emails').doc(normalizedEmail).set({
     email: normalizedEmail,

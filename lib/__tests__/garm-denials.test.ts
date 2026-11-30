@@ -4,11 +4,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 const docSet = vi.fn(async () => {})
 const docGet = vi.fn()
 let memberDocs: { data: () => Record<string, unknown> }[] = []
+let aliasDocs: { data: () => Record<string, unknown> }[] = [] // rows holding the address as also_signs_in_as
 let approvedExists = false
 let approvedRevoked = false
 let denialDocs: { data: () => Record<string, unknown> }[] = []
 const mockCollection = vi.fn((name: string) => {
-  if (name === 'project_members') return { where: () => ({ get: async () => ({ docs: memberDocs }) }) }
+  if (name === 'project_members') return { where: (field: string) => ({ get: async () => ({ docs: field === 'also_signs_in_as' ? aliasDocs : memberDocs }) }) }
   if (name === 'approved_emails') return { doc: () => ({ get: async () => ({ exists: approvedExists, data: () => ({ revoked_at: approvedRevoked ? '2026-01-01' : null }) }) }) }
   if (name === 'garm_denials') return {
     doc: (id: string) => ({ id, get: docGet, set: docSet }),
@@ -45,7 +46,7 @@ describe('hashPrincipal', () => {
 
 describe('recordGarmDenial', () => {
   beforeEach(() => {
-    docSet.mockClear(); docGet.mockReset(); memberDocs = []; approvedExists = false; approvedRevoked = false
+    docSet.mockClear(); docGet.mockReset(); memberDocs = []; aliasDocs = []; approvedExists = false; approvedRevoked = false
     docGet.mockResolvedValue({ exists: false, data: () => undefined })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -63,6 +64,21 @@ describe('recordGarmDenial', () => {
   it('treats a removed membership row as no membership', async () => {
     memberDocs = [{ data: () => ({ removed_at: '2026-01-01' }) }]
     await recordGarmDenial('sam@example.com')
+    const [payload] = docSet.mock.calls[0] as unknown as [Record<string, unknown>]
+    expect(payload).toMatchObject({ kind: 'unknown-principal' })
+  })
+
+  // #306: an address held only as a row's second address is a known member.
+  it('classifies an address held only as an alias as known-member', async () => {
+    aliasDocs = [{ data: () => ({ removed_at: null }) }]
+    await recordGarmDenial('bill@gmail.com')
+    const [payload] = docSet.mock.calls[0] as unknown as [Record<string, unknown>]
+    expect(payload).toMatchObject({ kind: 'known-member', has_membership: true })
+  })
+
+  it('treats a removed row held through the alias as no membership', async () => {
+    aliasDocs = [{ data: () => ({ removed_at: '2026-01-01' }) }]
+    await recordGarmDenial('bill@gmail.com')
     const [payload] = docSet.mock.calls[0] as unknown as [Record<string, unknown>]
     expect(payload).toMatchObject({ kind: 'unknown-principal' })
   })

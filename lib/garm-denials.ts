@@ -36,11 +36,13 @@ export async function recordGarmDenial(rawEmail: string): Promise<void> {
   if (!email) return
   try {
     const db = getAdminDb()
-    const [memberSnap, approvedDoc] = await Promise.all([
+    // A row holds the address as its email or as its second address (#306).
+    const [memberSnap, aliasSnap, approvedDoc] = await Promise.all([
       db.collection('project_members').where('email', '==', email).get(),
+      db.collection('project_members').where('also_signs_in_as', '==', email).get(),
       db.collection('approved_emails').doc(email).get(),
     ])
-    const hasMembership = memberSnap.docs.some((d) => !d.data().removed_at)
+    const hasMembership = [...memberSnap.docs, ...aliasSnap.docs].some((d) => !d.data().removed_at)
     const hasApproved = approvedDoc.exists && !approvedDoc.data()?.revoked_at
     const kind = classifyGarmDenial({ hasMembership, hasApproved })
 

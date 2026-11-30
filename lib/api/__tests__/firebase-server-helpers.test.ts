@@ -445,6 +445,46 @@ describe('getProjectRole / getViewerBriefRole — email fallback normalization',
     expect(emailWhereSpy).toHaveBeenCalledWith('sam@example.com')
   })
 
+  // #306: a member who signs in with their second address has no row under it.
+  // Nothing matches by uid or by email; the row is found by also_signs_in_as.
+  it("getProjectRole returns the row's role for an alias sign-in", async () => {
+    const db = {
+      collection: () => ({
+        where: () => ({
+          where: (field2: string, _op2: string, value2: string) => ({
+            get: async () => ({
+              docs:
+                field2 === 'also_signs_in_as' && value2 === 'bill@gmail.com'
+                  ? [{ data: () => ({ role: 'maker', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com' }) }]
+                  : [],
+            }),
+          }),
+        }),
+      }),
+    } as unknown as FirebaseFirestore.Firestore
+
+    expect(await getProjectRole(db, 'p1', 'gmail-uid', 'Bill@Gmail.com', [])).toBe('maker')
+  })
+
+  it('getProjectRole gives no access through the alias of a removed row', async () => {
+    const db = {
+      collection: () => ({
+        where: () => ({
+          where: (field2: string) => ({
+            get: async () => ({
+              docs:
+                field2 === 'also_signs_in_as'
+                  ? [{ data: () => ({ role: 'maker', removed_at: '2026-11-01T00:00:00.000Z' }) }]
+                  : [],
+            }),
+          }),
+        }),
+      }),
+    } as unknown as FirebaseFirestore.Firestore
+
+    expect(await getProjectRole(db, 'p1', 'gmail-uid', 'bill@gmail.com', [])).toBeNull()
+  })
+
   // Garm PR E: projects.requester_* is display-only denormalization — a match
   // there with no project_members row must NOT grant access.
   it('getProjectRole returns null for a requester_email-only match with no member row', async () => {
