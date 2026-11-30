@@ -62,6 +62,13 @@ export function planAlsoSignsInAs(args: {
   const { members, memberId, address, now } = args
   const target = members.find((m) => m.id === memberId)
   if (!target) return { error: `Member ${memberId} not found on this brief.` }
+  // A removed row is out of the brief; planning a merge onto it would remove
+  // the person's only active row.
+  if (target.removed_at) {
+    return {
+      error: 'This member has been removed. Restore them before changing their second address.',
+    }
+  }
 
   const targetEmail = normalizeEmail(target.email)
   const oldAlias = normalizeEmail(target.also_signs_in_as)

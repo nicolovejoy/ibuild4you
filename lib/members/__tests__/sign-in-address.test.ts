@@ -126,6 +126,19 @@ describe('planAlsoSignsInAs', () => {
     })
   })
 
+  it('refuses a removed target, for a set, a merge and a clear', () => {
+    const members = rows(
+      { id: 'aol', email: 'bill@aol.com', removed_at: '2026-11-01T00:00:00.000Z' },
+      { id: 'gmail', email: 'bill@gmail.com', user_id: 'g1' }
+    )
+    const error = {
+      error: 'This member has been removed. Restore them before changing their second address.',
+    }
+    expect(plan(members, 'aol', 'bill@gmail.com')).toEqual(error)
+    expect(plan(members, 'aol', 'bill@yahoo.com')).toEqual(error)
+    expect(plan(members, 'aol', null)).toEqual(error)
+  })
+
   it('errors when the member is not on the brief', () => {
     expect(plan(rows({ id: 'aol' }), 'nope', 'bill@gmail.com')).toHaveProperty('error')
   })
