@@ -50,7 +50,7 @@ import { isArchivedSession } from '@/lib/sessions/active'
 import { isBuilderSideRole } from '@/lib/roles/member-role'
 import { rowAddresses } from '@/lib/members/sign-in-address'
 import { listProjectEmails } from '@/lib/email-in/store'
-import { emailProjectOf, loadSenderMembers } from '@/lib/email-in/members'
+import { emailAddressesOf, emailProjectOf, loadSenderMembers, withAliasRows } from '@/lib/email-in/members'
 import {
   readProjectEmails,
   readingSize,
@@ -458,9 +458,6 @@ export async function writeNoteForProject(
   const builderEmails = new Set(
     membersSnap.docs.filter((d) => isBuilderSideRole(d.data().role)).flatMap((d) => rowAddresses(d.data()))
   )
-  // The same members as the inbound sender check reads them, names resolved:
-  // code credits each quoted message in an email to one of them, or to no one.
-  const senderMembers = await loadSenderMembers(db, emailProjectOf(projectId, projectSnap.data()))
 
   // Every message on the project, across all sessions, oldest first.
   const sessionsSnap = await db
@@ -499,7 +496,16 @@ export async function writeNoteForProject(
 
   // Chat and email as one stream. `start` compares the same way for both, so
   // an item stamped exactly at notes_through_at is never read twice.
-  const readings = readProjectEmails(await listProjectEmails(db, projectId), senderMembers)
+  // The same members as the inbound sender check reads them, names resolved:
+  // code credits each quoted message in an email to one of them, or to no one.
+  // An address in a quote header that Garm knows as a member's alias counts as
+  // that member (at most ALIAS_LOOKUP_MAX Garm lookups for the whole read).
+  const emails = await listProjectEmails(db, projectId)
+  const senderMembers = await withAliasRows(
+    await loadSenderMembers(db, emailProjectOf(projectId, projectSnap.data())),
+    emailAddressesOf(emails)
+  )
+  const readings = readProjectEmails(emails, senderMembers)
   const stream = mergeStream(all, readings.map(toEmailItem))
   const firstNew = start === null ? 0 : stream.findIndex((item) => item.at > start)
   if (firstNew === -1 || stream.length === 0) throw new Error('write_note_no_messages')

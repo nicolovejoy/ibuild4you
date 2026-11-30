@@ -71,6 +71,27 @@ function stripOpener(text: string): string {
   return text.slice(0, end)
 }
 
+// A whole address is at most 254 characters; a longer group is never tried, so
+// the address pattern never runs on a long adversarial string.
+const MAX_ADDRESS_LENGTH = 254
+
+// The addresses held inside an angle group or an Outlook [mailto:...] form in a
+// text, normalized, in order of appearance (repeats kept). These are the only
+// places an address can prove who wrote a quote (headerAddress), and a group
+// counts only when its content is one valid address end to end, as there.
+export function groupAddresses(text: string): string[] {
+  const groups = [...text.matchAll(ANGLE_GROUP), ...text.matchAll(MAILTO_GROUP)]
+  groups.sort((a, b) => a.index - b.index)
+  const addresses: string[] = []
+  for (const group of groups) {
+    const address = group[1].trim().replace(/^mailto:/i, '').trim()
+    if (address.length > MAX_ADDRESS_LENGTH) continue
+    const whole = wholeAddress(address)
+    if (whole) addresses.push(whole)
+  }
+  return addresses
+}
+
 // The author's address in a From: value or an attribution's middle.
 // Display names are written by whoever sent the original mail, so an address
 // inside one proves nothing. The real address is the LAST angle group or

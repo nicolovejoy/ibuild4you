@@ -7,7 +7,7 @@ import { normalizeEmail } from '@/lib/email/normalize'
 import { fetchReceivedEmail, type ReceivedEmail } from '@/lib/email/resend-received'
 import { projectAddressesIn } from '@/lib/email-in/address'
 import { checkSender, type SenderCheck, type SenderMember } from '@/lib/email-in/sender'
-import { emailProjectOf, loadSenderMembers, type EmailProject } from '@/lib/email-in/members'
+import { emailProjectOf, loadSenderMembers, withAliasRows, type EmailProject } from '@/lib/email-in/members'
 import { EMAIL_TEXT_MAX, recordDrop, storeProjectEmail } from '@/lib/email-in/store'
 
 // =============================================================================
@@ -278,7 +278,10 @@ async function handleProjectEmail(
   storeTime: () => string
 ): Promise<ProjectOutcome> {
   const projectId = project.id
-  const check = checkEmailSender(email, await loadSenderMembers(db, project))
+  // The From address may be a Garm alias of a member's address; checkEmailSender
+  // already requires Resend's parsed address to equal the one in the header.
+  const members = await withAliasRows(await loadSenderMembers(db, project), [email.from])
+  const check = checkEmailSender(email, members)
 
   let outcome: ProjectOutcome
   if (check.ok) {

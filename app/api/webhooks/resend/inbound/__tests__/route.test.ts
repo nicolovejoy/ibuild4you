@@ -162,6 +162,17 @@ vi.mock('@/lib/firebase/admin', () => ({
   getAdminAuth: vi.fn(),
 }))
 
+// --- Garm alias lookup mock --------------------------------------------------
+// The test says which addresses Garm knows as an alias of which; any other
+// address resolves to itself (what resolveCanonicalEmail does).
+const garmAliases: Record<string, string> = {}
+vi.mock('@/lib/garm', () => ({
+  resolveCanonicalEmail: async (email: string) => {
+    const norm = email.trim().toLowerCase()
+    return garmAliases[norm] ?? norm
+  },
+}))
+
 // --- import under test (after mocks) ---------------------------------------
 import { POST } from '../route'
 import { FEEDBACK_INBOX_HOST } from '@/lib/feedback/inbound'
@@ -299,6 +310,7 @@ beforeEach(() => {
     data: () => ({ status: 'closed' }),
   })
   seedTables()
+  for (const k of Object.keys(garmAliases)) delete garmAliases[k]
   // Capture logs: keeps the output clean and lets tests check what is logged.
   logSpies = [
     vi.spyOn(console, 'log').mockImplementation(() => {}),
@@ -567,6 +579,48 @@ describe('POST /api/webhooks/resend/inbound — project email (email-in)', () =>
       { event: 'email_in_dropped', project_id: 'p1', email_id: EMAIL_ID, reason: 'not_member' },
     ])
     expect(loggedText()).not.toMatch(/@/)
+  })
+
+  it('stores an email from an address Garm knows as an alias of an active member', async () => {
+    const alias = 'bill.alt@example.net'
+    garmAliases[alias] = BILL
+    mockFetchJson(fetchedEmail({ from: alias, headers: { from: `"Bill Duris" <${alias}>` } }))
+    const res = await POST(makeRequest(projectEvent({ from: alias })))
+    expect((await res.json()).project_emails).toEqual([{ project_id: 'p1', outcome: 'stored' }])
+    const stored = table('project_emails').get(`${EMAIL_ID}_p1`)
+    // The address actually used is kept; the member row decides name and role.
+    expect(stored?.from_email).toBe(alias)
+    expect(stored?.from_name).toBe('Bill D')
+    expect(stored?.from_role).toBe('maker')
+    expect(table('projects').get('p1')?.email_in_dropped).toBeUndefined()
+  })
+
+  it('an alias of an active member failing DMARC is auth_failed, with the alias address', async () => {
+    const alias = 'bill.alt@example.net'
+    garmAliases[alias] = BILL
+    mockFetchJson(
+      fetchedEmail({
+        from: alias,
+        headers: { from: `"Bill Duris" <${alias}>` },
+        authentication: { spf: 'pass', dkim: 'pass', dmarc: 'fail' },
+      })
+    )
+    const res = await POST(makeRequest(projectEvent({ from: alias })))
+    expect((await res.json()).project_emails).toEqual([{ project_id: 'p1', outcome: 'auth_failed' }])
+    expect(table('project_emails').size).toBe(0)
+    const dropped = table('projects').get('p1')!.email_in_dropped as Doc
+    expect(dropped.auth_failed).toBe(1)
+    expect(dropped.last_auth_failed_from).toBe(alias)
+  })
+
+  it('drops the same email when Garm does not know the address', async () => {
+    const alias = 'bill.alt@example.net'
+    delete garmAliases[alias]
+    mockFetchJson(fetchedEmail({ from: alias, headers: { from: `"Bill Duris" <${alias}>` } }))
+    const res = await POST(makeRequest(projectEvent({ from: alias })))
+    expect((await res.json()).project_emails).toEqual([{ project_id: 'p1', outcome: 'not_member' }])
+    expect(table('project_emails').size).toBe(0)
+    expect((table('projects').get('p1')!.email_in_dropped as Doc).not_member).toBe(1)
   })
 
   it('a member address failing DMARC is dropped: auth_failed counted with the address', async () => {
