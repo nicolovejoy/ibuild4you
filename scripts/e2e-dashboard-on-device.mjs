@@ -57,6 +57,26 @@ try {
   await card.waitFor({ timeout: 20000 })
   await page.waitForTimeout(1500)
 
+  // Age the stored list. useProjects has a 60 s staleTime, and a restored query keeps its
+  // dataUpdatedAt, so a reload now would not refetch and the hold below would never be hit.
+  // The stored shape is PersistedClient { timestamp, buster, clientState: { queries, mutations } },
+  // each query { queryKey, queryHash, state: { data, dataUpdatedAt, ... } }.
+  const aged = await page.evaluate((prefix) => {
+    let changed = 0
+    for (const key of Object.keys(window.localStorage).filter((k) => k.startsWith(prefix))) {
+      const stored = JSON.parse(window.localStorage.getItem(key))
+      for (const q of stored.clientState.queries) {
+        if (q.queryKey[0] === 'projects') {
+          q.state.dataUpdatedAt = Date.now() - 5 * 60 * 1000
+          changed += 1
+        }
+      }
+      window.localStorage.setItem(key, JSON.stringify(stored))
+    }
+    return changed
+  }, KEY_PREFIX)
+  if (aged === 0) fail('no stored projects query to age')
+
   // 2. Hold every later GET of the list for 8 seconds. Sub-paths such as
   // /api/projects/<id> and non-GET calls go straight through.
   let held = 0
