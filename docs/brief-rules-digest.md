@@ -137,7 +137,7 @@ Mark [ ] keep · [ ] change · [ ] drop. Changes become follow-up issues.
   - [ ] keep · [ ] change · [ ] drop
 - **Sibling locked decisions (#142)** — Locked decisions from other briefs sharing the same `github_repo`, max 20, ordered by sibling title; the agent must confirm before treating any as changed. Briefs without a `github_repo` get none. `lib/agent/sibling-decisions.ts:16-39`, `lib/agent/sibling-decisions.ts:48-54`, `lib/api/sibling-decisions.ts:19-29`.
   - [ ] keep · [ ] change · [ ] drop
-- **Prototype feedback (#72)** — Up to 8 recent Loop reports, each cut to 280 characters, resolved ones marked. `lib/agent/prototype-feedback.ts:29-30`.
+- **Prototype feedback (#72)** — Every open Loop report that fits 6,000 characters, newest first, each cut to 500 characters, with its sender (verified, self-reported or not given) and a mark when it arrived since the last conversation. Closed reports are a count only. `lib/agent/prototype-feedback.ts` (`BODY_MAX`, `ITEMS_BUDGET_CHARS`).
   - [ ] keep · [ ] change · [ ] drop
 - **Prototype page captures (#72 B2)** — At most 3 captures, none older than 14 days, outline cut to 2000 characters; told not to invent visuals. `lib/agent/prototype-context.ts:22-26`, `lib/agent/prototype-context.ts:81-85`.
   - [ ] keep · [ ] change · [ ] drop

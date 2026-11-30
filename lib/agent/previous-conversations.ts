@@ -31,6 +31,10 @@ export interface PreviousConversation {
   messageCount: number
   // How the agent left things, or null if the agent never spoke.
   lastAgentMessage: string | null
+  // Stored UTC time of the conversation's last message. Not rendered (the
+  // block stays byte-stable); the prototype-feedback block uses it to mark
+  // reports that arrived since.
+  lastMessageAt?: string | null
 }
 
 // Only the most recent conversations ride along; older ones are already
@@ -82,6 +86,10 @@ export function summarizePreviousConversations(sources: PreviousConversationSour
       dateRange,
       messageCount: messages.length,
       lastAgentMessage: lastAgent ? truncateLastMessage(lastAgent.content) : null,
+      lastMessageAt: messages.reduce<string | null>(
+        (newest, m) => (m.created_at && (newest === null || m.created_at > newest) ? m.created_at : newest),
+        null,
+      ),
     })
   }
   return rows.slice(-MAX_PREVIOUS_CONVERSATIONS)

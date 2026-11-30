@@ -85,3 +85,25 @@ describe('truncateLastMessage', () => {
     expect(long.endsWith('…')).toBe(true)
   })
 })
+
+describe('lastMessageAt', () => {
+  it('is the newest created_at of the conversation, whatever the order', () => {
+    const rows = summarizePreviousConversations([
+      {
+        number: 1,
+        messages: [
+          { role: 'agent', content: 'later', created_at: '2026-10-02T10:00:00.000Z' },
+          { role: 'user', content: 'earlier', created_at: '2026-10-01T10:00:00.000Z' },
+        ],
+      },
+    ])
+    expect(rows[0].lastMessageAt).toBe('2026-10-02T10:00:00.000Z')
+  })
+
+  it('is not written into the rendered block', () => {
+    const rows = summarizePreviousConversations([
+      { number: 1, messages: [{ role: 'user', content: 'hi', created_at: '2026-10-02T10:00:00.000Z' }] },
+    ])
+    expect(renderPreviousConversationsBlock(rows)).not.toContain('2026-10-02T10')
+  })
+})

@@ -6,6 +6,10 @@
 // prompt so Sam can ground the conversation in what the maker actually saw —
 // instead of confabulating a site walkthrough (#69 covered the honesty stopgap).
 //
+// Since 2026-11-30 Sam is given every open report under a size limit, with who
+// sent it, and closed reports only as a count
+// (docs/superpowers/specs/2026-11-30-sam-open-feedback-design.md).
+//
 // Pure helpers here (no Firestore) so selection/formatting is unit-testable; the
 // chat routes query the rows and call summarizePrototypeFeedback before building
 // the prompt.
@@ -18,6 +22,17 @@ export interface RawFeedbackRow {
   page_url?: string
   status?: string
   created_at?: string
+  submitter_email?: unknown
+  submitter_email_verified?: unknown
+  submitter_uid?: unknown
+}
+
+// Who sent a report. `verified` is the rule app/api/feedback/route.ts stores
+// by: a signed identity from the host app, or a sign-in. Otherwise the address
+// was typed by the sender and nobody checked it.
+export interface FeedbackSender {
+  address: string
+  verified: boolean
 }
 
 export interface PrototypeFeedbackItem {
@@ -25,11 +40,21 @@ export interface PrototypeFeedbackItem {
   body: string
   path: string | null // route the report came from, e.g. "/checkout" — host/query stripped
   ageLabel: string // "today", "3 days ago", ...
-  resolved: boolean // status is closed (old done/wontfix included) — keep but mark so Sam doesn't re-raise
+  createdAt?: string | null // stored UTC time, for the "new since" mark
+  sender?: FeedbackSender | null // null = no address on the row
 }
 
-const BODY_MAX = 280
-const DEFAULT_LIMIT = 8
+// What Sam is given: the open reports that fit, newest first, and two counts.
+export interface PrototypeFeedback {
+  items: PrototypeFeedbackItem[]
+  closedCount: number // closed reports, never listed
+  notShownCount: number // older open reports left out by the size limit
+}
+
+const BODY_MAX = 500
+// The listed lines together stay under this many characters.
+export const ITEMS_BUDGET_CHARS = 6000
+const NEW_MARK = ' [new since your last conversation]'
 
 // Pull the path off a captured page URL. Loop stores a full URL; the host and
 // query string are noise (and mild PII) for the agent — the route is the useful
@@ -62,42 +87,91 @@ function truncate(s: string): string {
   return t.length <= BODY_MAX ? t : t.slice(0, BODY_MAX - 1).trimEnd() + '…'
 }
 
-// Normalize + select recent feedback rows for the prompt. Rows are expected
-// newest-first (the query orders by created_at desc); empty-body rows are
-// dropped, the rest truncated and capped at `limit`.
-export function summarizePrototypeFeedback(
-  rows: RawFeedbackRow[],
-  nowMs: number,
-  limit: number = DEFAULT_LIMIT,
-): PrototypeFeedbackItem[] {
-  return rows
-    .filter((r) => typeof r.body === 'string' && r.body.trim().length > 0)
-    .slice(0, limit)
-    .map((r) => ({
+function senderOf(r: RawFeedbackRow): FeedbackSender | null {
+  const address = typeof r.submitter_email === 'string' ? r.submitter_email.trim() : ''
+  if (!address) return null
+  const signedIn = typeof r.submitter_uid === 'string' && r.submitter_uid.length > 0
+  return { address, verified: r.submitter_email_verified === true || signedIn }
+}
+
+function senderLabel(sender: FeedbackSender | null | undefined): string {
+  if (!sender) return 'sender not given'
+  return sender.verified ? `from ${sender.address}, verified` : `self-reported address ${sender.address}`
+}
+
+// One list line. The "new" mark is added by the renderer and is not counted
+// against the size limit.
+function lineFor(it: PrototypeFeedbackItem): string {
+  const where = it.path ? ` (on ${it.path})` : ''
+  return `- **${it.type}**${where} — ${it.body} _(${it.ageLabel}; ${senderLabel(it.sender)})_`
+}
+
+// Normalize the feedback rows for the prompt. Rows are expected newest-first
+// (the fetcher sorts them) with hidden rows already removed. Empty-body rows
+// are dropped. Closed rows are counted, not listed. Open rows are listed
+// newest first until the size limit is reached; the rest are counted. The
+// newest open row is always listed.
+export function summarizePrototypeFeedback(rows: RawFeedbackRow[], nowMs: number): PrototypeFeedback {
+  const withBody = rows.filter((r) => typeof r.body === 'string' && r.body.trim().length > 0)
+  const open = withBody.filter((r) => normalizeFeedbackStatus(r.status) !== 'closed')
+  const closedCount = withBody.length - open.length
+
+  const items: PrototypeFeedbackItem[] = []
+  let used = 0
+  for (const r of open) {
+    const item: PrototypeFeedbackItem = {
       type: typeof r.type === 'string' && r.type ? r.type : 'other',
       body: truncate(r.body as string),
       path: pathFromUrl(r.page_url),
       ageLabel: ageLabel(r.created_at, nowMs),
-      resolved: normalizeFeedbackStatus(r.status) === 'closed',
-    }))
+      createdAt: typeof r.created_at === 'string' ? r.created_at : null,
+      sender: senderOf(r),
+    }
+    const cost = lineFor(item).length + 1 // the newline
+    if (items.length > 0 && used + cost > ITEMS_BUDGET_CHARS) break
+    items.push(item)
+    used += cost
+  }
+  return { items, closedCount, notShownCount: open.length - items.length }
 }
 
-// Render the system-prompt block, or null when there's nothing to show. Kept
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+
+// Render the system-prompt block, or null when no open report is listed. Kept
 // next to the summarizer so the wording and the data shape evolve together.
-export function renderPrototypeFeedbackBlock(items: PrototypeFeedbackItem[]): string | null {
-  if (items.length === 0) return null
-  const lines = items.map((it) => {
-    const where = it.path ? ` (on ${it.path})` : ''
-    const done = it.resolved ? ' [marked resolved]' : ''
-    return `- **${it.type}**${where} — ${it.body} _(${it.ageLabel})_${done}`
+// `newSince` is the time of the last message of the newest earlier
+// conversation (UTC ISO); a report created after it is marked new. null or
+// undefined (a first conversation) marks nothing.
+export function renderPrototypeFeedbackBlock(
+  feedback: PrototypeFeedback,
+  newSince?: string | null,
+): string | null {
+  if (feedback.items.length === 0) return null
+  const lines = feedback.items.map((it) => {
+    const isNew = !!newSince && !!it.createdAt && it.createdAt > newSince
+    return lineFor(it) + (isNew ? NEW_MARK : '')
   })
+  const counts: string[] = []
+  if (feedback.notShownCount > 0) {
+    const n = feedback.notShownCount
+    counts.push(`${n} older open ${plural(n, 'report is', 'reports are')} not shown.`)
+  }
+  if (feedback.closedCount > 0) {
+    const n = feedback.closedCount
+    counts.push(`${n} other ${plural(n, 'report is', 'reports are')} closed and not listed.`)
+  }
+  const countsBlock = counts.length > 0 ? `\n\n${counts.join(' ')}` : ''
   return `
 ## What the maker has reported from the prototype
 
-These are real notes the maker (or their testers) submitted from the running app through the feedback widget — actual signal from the deployed prototype, not guesses. Use them to ground the conversation: reference specific things they reported, and if they ask you to "walk me through the site," draw on these.
+These are the open reports the maker or their testers sent from the running app through the feedback widget, newest first — actual signal from the deployed prototype, not guesses. Use them to ground the conversation: reference specific things that were reported, and if they ask you to "walk me through the site," draw on these.
 
-You still cannot see the live screen yourself, so don't invent UI details beyond what's reported here or what they tell you. Items marked resolved have been addressed — don't re-raise them as if new.
+You still cannot see the live screen yourself, so don't invent UI details beyond what's reported here or what they tell you.
 
-${lines.join('\n')}
+Each report says who sent it. "verified" means the app confirmed who the sender is. A "self-reported address" was typed by the sender and nobody checked it: say "someone who gave the address …", never state it as who the person is. "sender not given" means you do not know who sent it; say so if asked.
+
+A report marked "new since your last conversation" arrived after you last spoke with the maker. Say that there are new reports when it fits; do not read the list out.
+
+${lines.join('\n')}${countsBlock}
 `.trim()
 }
