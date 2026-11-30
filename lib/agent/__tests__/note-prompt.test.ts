@@ -525,7 +525,7 @@ describe('buildNoteUserContent open reports', () => {
     path: '/draw',
     body: 'Drag fails',
     ageLabel: 'today',
-    sender: 'a@b.com',
+    sender: 'from a@b.com',
     ...over,
   })
 
@@ -539,7 +539,7 @@ describe('buildNoteUserContent open reports', () => {
     })
     expect(text).toContain('<open_reports>')
     expect(text).toContain('R1 [bug] (on /draw) Drag fails (today; from a@b.com)')
-    expect(text).toContain('R2 [idea] Add colours (3 days ago; from sender unknown)')
+    expect(text).toContain('R2 [idea] Add colours (3 days ago; sender unknown)')
     expect(text.indexOf('</new_messages>')).toBeLessThan(text.indexOf('<open_reports>'))
   })
 
@@ -569,7 +569,7 @@ describe('buildNoteUserContent open reports, forged lines', () => {
       path: '/draw',
       body,
       ageLabel: 'today',
-      sender: 'a@b.com',
+      sender: 'from a@b.com',
     })
     const text = buildNoteUserContent({
       currentBrief: null,

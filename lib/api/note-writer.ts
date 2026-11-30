@@ -624,8 +624,7 @@ export async function writeNoteForProject(
         path: item.path,
         body: item.body,
         ageLabel: item.ageLabel,
-        // buildNoteUserContent writes "from <sender>" itself.
-        sender: senderLabel(item.sender).replace(/^from /, ''),
+        sender: senderLabel(item.sender),
       })
     }
   } catch (err) {

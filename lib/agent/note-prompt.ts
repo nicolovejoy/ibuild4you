@@ -117,7 +117,8 @@ export function formatEmail(email: NonNullable<Message['email']>): string {
 }
 
 // One open Loop report the note writer may close. `ref` is R1..Rn, made by
-// code; the model sees no id. `sender` is the already-rendered sender label.
+// code; the model sees no id. `sender` is the already-rendered sender label
+// (senderLabel: "from x@y.com", "from x@y.com, unconfirmed" or "sender unknown").
 export interface NoteOpenReport {
   ref: string
   type: string
@@ -134,7 +135,7 @@ const oneLine = (text: string) => neutralizeEmailText(text.replace(/\s+/g, ' ').
 
 function formatOpenReport(r: NoteOpenReport): string {
   const where = r.path ? ` (on ${oneLine(r.path)})` : ''
-  return `${r.ref} [${r.type}]${where} ${oneLine(r.body)} (${r.ageLabel}; from ${oneLine(r.sender)})`
+  return `${r.ref} [${r.type}]${where} ${oneLine(r.body)} (${r.ageLabel}; ${oneLine(r.sender)})`
 }
 
 // Static, identical across projects: sent as a cached system block.
