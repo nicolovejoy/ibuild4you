@@ -116,7 +116,9 @@ export async function PATCH(
     if (selfError) return NextResponse.json({ error: selfError }, { status: 400 })
   }
 
-  if (isAliasBody) return setAlsoSignsInAs(db, members, memberId, body.also_signs_in_as, now)
+  if (isAliasBody) {
+    return setAlsoSignsInAs(db, members, memberId, body.also_signs_in_as, now, loaded.auth.email)
+  }
 
   if (body.removed === false) {
     return apply(db, memberId, targetEmail, planRestoreMember({ members, memberId, now }))
@@ -136,7 +138,8 @@ async function setAlsoSignsInAs(
   members: RosterRow[],
   memberId: string,
   value: unknown,
-  now: string
+  now: string,
+  actorEmail: string
 ) {
   // Only null clears. An empty string or any other type is a mistake, not a clear.
   if (value !== null && (typeof value !== 'string' || !value.trim())) {
@@ -187,8 +190,11 @@ async function setAlsoSignsInAs(
   const batch = db.batch()
   batch.update(db.collection('project_members').doc(memberId), patch)
   if (plan.mergeFrom) {
+    // Removed as a Remove does it (removed_by), plus the row it went into.
     batch.update(db.collection('project_members').doc(plan.mergeFrom), {
       removed_at: now,
+      removed_by: actorEmail,
+      merged_into: memberId,
       updated_at: now,
     })
   }

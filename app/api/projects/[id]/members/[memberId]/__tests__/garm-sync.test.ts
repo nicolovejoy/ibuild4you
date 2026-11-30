@@ -217,8 +217,12 @@ describe('PATCH /api/projects/[id]/members/[memberId] { also_signs_in_as }', () 
       expect.objectContaining({ also_signs_in_as: 'bill@gmail.com', user_id: 'bill-uid' })
     )
     const removed = mockBatchUpdate.mock.calls.find(([ref]) => ref.id === 'm3')
+    // Removed the way a Remove does (removed_by), and pointing at the row it
+    // was merged into.
     expect(removed?.[1]).toEqual({
       removed_at: expect.any(String),
+      removed_by: 'builder@example.com',
+      merged_into: 'm2',
       updated_at: expect.any(String),
     })
     expect(mockBatchCommit).toHaveBeenCalledTimes(1)
