@@ -77,6 +77,12 @@ describe('UnfoldedNotesList', () => {
     expect(screen.getByText('Wants to change locked Stack: Vue (nephew knows it)')).toBeTruthy()
   })
 
+  it('shows each report a note decided', () => {
+    render(<UnfoldedNotesList notes={[{ ...note, reports_decided: [{ feedback_id: 'f1', decision: 'Not worth doing.' }] }]} />)
+    fireEvent.click(screen.getByRole('button', { name: /New since last curation/ }))
+    expect(screen.getByText('Report decided: Not worth doing.')).toBeTruthy()
+  })
+
   it('heads an email-only note Email of', () => {
     render(<UnfoldedNotesList notes={[{ ...note, session_id: null, made_from: 'email' }]} />)
     fireEvent.click(screen.getByRole('button', { name: /New since last curation/ }))

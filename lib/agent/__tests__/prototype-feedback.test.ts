@@ -168,8 +168,27 @@ describe('the sender', () => {
   })
 })
 
+describe('the report id', () => {
+  it('is kept on the summarized item', () => {
+    const { items } = summarizePrototypeFeedback([row({ id: 'a' })], NOW)
+    expect(items[0].id).toBe('a')
+  })
+
+  it('is never rendered into the block', () => {
+    const block = renderPrototypeFeedbackBlock(summarizePrototypeFeedback([row({ id: 'a-secret-id' })], NOW))!
+    expect(block).not.toContain('a-secret-id')
+  })
+})
+
 describe('renderPrototypeFeedbackBlock', () => {
   const summary = (rows: Record<string, unknown>[]) => summarizePrototypeFeedback(rows, NOW)
+
+  it('tells Sam that a decided report is closed after the conversation', () => {
+    const block = renderPrototypeFeedbackBlock(summary([row()]))!
+    expect(block).toContain(
+      'When the maker decides what to do with a report (not worth doing, already fine, or to be fixed), it is closed after this conversation and not shown again. If their answer is unclear, ask what they want done with it. Never say a report is already closed.',
+    )
+  })
 
   it('returns null when there is no open report', () => {
     expect(renderPrototypeFeedbackBlock(summary([]))).toBeNull()
@@ -202,7 +221,8 @@ describe('renderPrototypeFeedbackBlock', () => {
 
   it('leaves both count lines out when there is nothing to count', () => {
     const block = renderPrototypeFeedbackBlock(summary([row()]))!
-    expect(block).not.toContain('not shown')
+    // "not shown again" is in Sam's closing sentence, so match the count line itself.
+    expect(block).not.toContain('older open')
     expect(block).not.toContain('not listed')
   })
 

@@ -140,6 +140,10 @@ describe('isEmptyNote', () => {
     expect(
       isEmptyNote({ ...empty, lock_reversals: [{ topic: 't', proposed: 'p', reason: 'r' }] })
     ).toBe(false)
+    expect(
+      isEmptyNote({ ...empty, reports_decided: [{ feedback_id: 'f1', decision: 'Not worth doing.' }] })
+    ).toBe(false)
+    expect(isEmptyNote({ ...empty, reports_decided: [] })).toBe(true)
   })
 })
 

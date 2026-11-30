@@ -367,6 +367,7 @@ export const copy = {
     noteDecision: (topic: string, decision: string) => `Decision: ${topic}: ${decision}`,
     noteRiskAdded: (text: string, owner?: string) => `Open risk${owner ? ` (${owner})` : ''}: ${text}`,
     noteRiskResolved: (text: string) => `Resolved: ${text}`,
+    noteReportDecided: (decision: string) => `Report decided: ${decision}`,
     noteLockReversal: (topic: string, proposed: string, reason: string) =>
       `Wants to change locked ${topic}: ${proposed} (${reason})`,
     noteThumbsDown: (excerpt: string, reason?: string) =>
