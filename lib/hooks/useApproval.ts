@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/firebase/api-fetch'
+import { PERSIST_MAX_AGE } from '@/lib/query/persist'
 import { useAuth } from './useAuth'
 
 // Whether the signed-in user is approved. Cached in React Query (keyed by
@@ -23,6 +24,7 @@ export function useApproval() {
     },
     enabled: !authLoading && !!user,
     staleTime: 5 * 60 * 1000,
+    gcTime: PERSIST_MAX_AGE, // stored on the device; see lib/query/persist.ts
     retry: false,
   })
 

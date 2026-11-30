@@ -6,6 +6,8 @@ import { QueryClient } from '@tanstack/react-query'
 //   useProjects / useResolveProject: 60s
 //   useMessages: 0         — realtime listener owns freshness
 //   useFileUrl: 30min      — file content doesn't change
+// Three queries (approval, currentUser, projects) are also kept on the device
+// and restored on reload: see lib/query/persist.ts and app/providers.tsx.
 //
 // retry: 1 — kept conservative. During Firestore quota incidents the retry
 // doubles burn; the auth-cache + read-budget work upstream mitigates that.

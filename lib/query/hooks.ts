@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { queryKeys } from './keys'
+import { PERSIST_MAX_AGE } from './persist'
 import { copy } from '@/lib/copy'
 import type { App, AppWithAccess, AppAdmin, ReadKeyStatus, Project, Session, Message, Brief, BriefNote, BriefVersion, PrepStamp, BriefPatchDrop, BriefPatchSummary, SystemRole, ProjectFile, FileFolder, ProjectMemberSummary } from '@/lib/types'
 import type { GarmSyncOutcome } from '@/lib/garm-grants'
@@ -27,6 +28,7 @@ export function useCurrentUser({ enabled = true }: { enabled?: boolean } = {}) {
       return res.json()
     },
     staleTime: 1000 * 60 * 5, // 5 min — roles rarely change
+    gcTime: PERSIST_MAX_AGE, // stored on the device; see lib/query/persist.ts
   })
 }
 
@@ -68,6 +70,7 @@ export function useProjects(options: { enabled?: boolean } = {}) {
     },
     enabled: options.enabled ?? true,
     staleTime: 60 * 1000, // 60s — list-level data
+    gcTime: PERSIST_MAX_AGE, // stored on the device; see lib/query/persist.ts
     // Coming back to the tab refreshes the list once it is over 60s old, so a
     // dashboard left open does not keep showing old times and turns.
     refetchOnWindowFocus: true,
