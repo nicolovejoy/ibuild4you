@@ -121,3 +121,47 @@ describe('makerSpokeAfter', () => {
     expect(makerSpokeAfter([agent(T3)], T2)).toBe(false)
   })
 })
+
+// A maker's email is an answer, like a chat message (the import, Start and the
+// builder's header all ask with the project's last_maker_email_at).
+describe('a maker email as an answer', () => {
+  it('an email after the start of a conversation with no tagged welcome counts', () => {
+    expect(makerAnsweredOpening([agent(T1)], { at: T2, sessionStart: T0 })).toBe(true)
+    expect(makerRepliedSinceReopen([agent(T1)], { at: T2, sessionStart: T0 })).toBe(true)
+  })
+
+  it('an email from before the conversation started does not count', () => {
+    expect(makerAnsweredOpening([agent(T2)], { at: T0, sessionStart: T1 })).toBe(false)
+    expect(makerRepliedSinceReopen([agent(T2)], { at: T0, sessionStart: T1 })).toBe(false)
+  })
+
+  it('an email before a tagged welcome does not count; one after it does', () => {
+    const messages = [agent(T1), agent(T3, 'welcome')]
+    expect(makerAnsweredOpening(messages, { at: T2, sessionStart: T0 })).toBe(false)
+    expect(makerAnsweredOpening(messages, { at: T4, sessionStart: T0 })).toBe(true)
+    expect(makerRepliedSinceReopen(messages, { at: T2, sessionStart: T0 })).toBe(false)
+    expect(makerRepliedSinceReopen(messages, { at: T4, sessionStart: T0 })).toBe(true)
+  })
+
+  it('for the import, an email before the canned greeting does not count; one after it does', () => {
+    const messages = [agent(T2, 'unqueued_greeting')]
+    expect(makerRepliedSinceReopen(messages, { at: T1, sessionStart: T0 })).toBe(false)
+    expect(makerRepliedSinceReopen(messages, { at: T3, sessionStart: T0 })).toBe(true)
+  })
+
+  it('an email at exactly the opening time does not count', () => {
+    expect(makerAnsweredOpening([agent(T1, 'welcome')], { at: T1, sessionStart: T0 })).toBe(false)
+  })
+
+  it('no email, or no known start and no tagged opening: the messages alone decide', () => {
+    expect(makerAnsweredOpening([agent(T1)], { at: null, sessionStart: T0 })).toBe(false)
+    expect(makerAnsweredOpening([agent(T1)], { at: T2 })).toBe(false)
+    expect(makerAnsweredOpening([agent(T1), user(T2)], { at: null, sessionStart: T0 })).toBe(true)
+  })
+
+  it('makerSpokeAfter counts an email after the time, and not one before it', () => {
+    expect(makerSpokeAfter([], T2, T3)).toBe(true)
+    expect(makerSpokeAfter([], T2, T1)).toBe(false)
+    expect(makerSpokeAfter([], T2, null)).toBe(false)
+  })
+})

@@ -135,7 +135,12 @@ export async function POST(request: Request) {
   for (const doc of activeSessions.docs) {
     const msgSnap = await db.collection('messages').where('session_id', '==', doc.id).get()
     const rows = msgSnap.docs.map((d) => d.data() as ReplyCheckMessage)
-    if (!makerAnsweredOpening(rows)) unusedSessionIds.add(doc.id)
+    // A maker who answered by email has used the welcome too.
+    const makerEmail = {
+      at: projectData.last_maker_email_at as string | null | undefined,
+      sessionStart: doc.data().created_at as string | undefined,
+    }
+    if (!makerAnsweredOpening(rows, makerEmail)) unusedSessionIds.add(doc.id)
   }
 
   // Open the conversation with the builder's welcome, word for word: always on

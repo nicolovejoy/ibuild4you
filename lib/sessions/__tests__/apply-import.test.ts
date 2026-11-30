@@ -281,6 +281,35 @@ describe('applyImportToOpenSession', () => {
     expect(writes).toEqual([])
   })
 
+  // A maker's email is an answer, like a chat message (email-only makers).
+  it('a maker email after the conversation started is a reply → maker_replied, no writes', async () => {
+    const { db, writes } = makeDb({
+      sessions: { s1: activeSession },
+      messages: { w0: sam('Old', T1) },
+    })
+    const outcome = await applyImportToOpenSession(db, 'p1', { ...project, last_maker_email_at: T2 }, NOW)
+    expect(outcome).toEqual({ result: 'maker_replied', welcomePosted: false })
+    expect(writes).toEqual([])
+  })
+
+  it('a maker email from before the conversation started is not a reply → applied', async () => {
+    const { db } = makeDb({
+      sessions: { s1: activeSession },
+      messages: { w0: sam('Old', T1) },
+    })
+    const before = '2026-10-09T00:00:00.000Z'
+    expect((await applyImportToOpenSession(db, 'p1', { ...project, last_maker_email_at: before }, NOW)).result).toBe('applied')
+  })
+
+  it('a maker email before an import-posted welcome is not a reply; one after it is', async () => {
+    const data = () => ({
+      sessions: { s1: activeSession },
+      messages: { w1: sam('Older welcome', T3, { kind: 'welcome' }) },
+    })
+    expect((await applyImportToOpenSession(makeDb(data()).db, 'p1', { ...project, last_maker_email_at: T2 }, NOW)).result).toBe('applied')
+    expect((await applyImportToOpenSession(makeDb(data()).db, 'p1', { ...project, last_maker_email_at: T4 }, NOW)).result).toBe('maker_replied')
+  })
+
   it('replaces an unanswered creation welcome instead of adding a second', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: activeSession },

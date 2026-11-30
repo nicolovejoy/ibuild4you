@@ -41,7 +41,8 @@ let mockProjectData: Record<string, unknown> | null = null
 let mockProjectExists = true
 
 // --- Mock active sessions query ---
-let mockActiveSessionDocs: { id: string; ref: { id: string } }[] = []
+// `created_at` is when the active session started (read for the maker-email check).
+let mockActiveSessionDocs: { id: string; ref: { id: string }; created_at?: string }[] = []
 
 // --- Mock messages per session (#214 I1, Project 5): the route reads every
 // message of each active session and asks makerAnsweredOpening about them.
@@ -69,7 +70,11 @@ let mockSessionDocs: { id: string; data: () => Record<string, unknown> }[] = []
 // Build the chainable Firestore mock
 const mockGet = vi.fn()
 const mockOrderBy = vi.fn(() => ({ get: mockGet }))
-const mockWhere2 = vi.fn(() => ({ get: vi.fn(async () => ({ docs: mockActiveSessionDocs })) }))
+const mockWhere2 = vi.fn(() => ({
+  get: vi.fn(async () => ({
+    docs: mockActiveSessionDocs.map((d) => ({ ...d, data: () => ({ status: 'active', created_at: d.created_at }) })),
+  })),
+}))
 const mockWhere = vi.fn(() => ({
   where: mockWhere2,
   orderBy: mockOrderBy,
@@ -333,6 +338,47 @@ describe('POST /api/sessions', () => {
     expect(messagesQueries).toEqual(['s2'])
     const msgSet = batchSets.find((s) => s.data.role === 'agent')
     expect(msgSet?.data.content).toBe('Round two hello')
+  })
+
+  // A maker who answered by email used the welcome, as one who answered in chat did.
+  it('does not replay a welcome the maker answered by email', async () => {
+    mockExistingSessionDocs = [
+      { id: 's1', data: () => ({ status: 'completed', welcome_message: 'Round one hello' }) },
+      { id: 's2', data: () => ({ status: 'active', welcome_message: 'Round two hello' }) },
+    ]
+    mockActiveSessionDocs = [{ id: 's2', ref: { id: 's2' }, created_at: '2026-10-10T07:00:00.000Z' }]
+    mockSessionMessages = {
+      s2: [{ role: 'agent', content: 'Round two hello', created_at: '2026-10-10T08:00:00.000Z' }],
+    }
+    mockProjectData = {
+      ...mockProjectData,
+      welcome_message: 'Round two hello',
+      last_maker_email_at: '2026-10-10T09:00:00.000Z',
+    }
+
+    await POST(makePostRequest({ project_id: 'proj1' }))
+
+    expect(batchSets.find((s) => s.data.role === 'agent')).toBeUndefined()
+  })
+
+  it('still replays the welcome when the maker email is from before that session', async () => {
+    mockExistingSessionDocs = [
+      { id: 's1', data: () => ({ status: 'completed', welcome_message: 'Round one hello' }) },
+      { id: 's2', data: () => ({ status: 'active', welcome_message: 'Round two hello' }) },
+    ]
+    mockActiveSessionDocs = [{ id: 's2', ref: { id: 's2' }, created_at: '2026-10-10T07:00:00.000Z' }]
+    mockSessionMessages = {
+      s2: [{ role: 'agent', content: 'Round two hello', created_at: '2026-10-10T08:00:00.000Z' }],
+    }
+    mockProjectData = {
+      ...mockProjectData,
+      welcome_message: 'Round two hello',
+      last_maker_email_at: '2026-10-09T09:00:00.000Z',
+    }
+
+    await POST(makePostRequest({ project_id: 'proj1' }))
+
+    expect(batchSets.find((s) => s.data.role === 'agent')?.data.content).toBe('Round two hello')
   })
 
   it('does not replay a welcome whose active session the maker spoke in', async () => {
