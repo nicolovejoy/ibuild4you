@@ -21,9 +21,9 @@ Danny handles L6's feedback through Sam. Today Sam is given the 8 newest Loop re
 ### (b) The sender
 
 1. Each line says who sent the report, from the stored row: `submitter_email`, `submitter_email_verified`, `submitter_uid`.
-2. Verified means the row has `submitter_email_verified: true` (a signed identity from the host app) or a `submitter_uid` (a Firebase sign-in), the same rule as `app/api/feedback/route.ts`. The line reads "from ADDRESS, verified".
-3. An address without that reads "self-reported address ADDRESS". Sam is told that nobody checked it and to say "someone who gave the address …", never to state it as who the person is.
-4. No address reads "sender not given".
+2. Verified means the row has `submitter_email_verified: true` (a signed identity from the host app) or a `submitter_uid` (a Firebase sign-in), the same rule as `app/api/feedback/route.ts`. The line reads "from ADDRESS".
+3. An address without that reads "from ADDRESS, unconfirmed": it is the one the report came with (typed by the sender or filled in by the host app) and the app did not check it. Sam refers to it normally and says it is unconfirmed only when it matters who said something, or when the maker asks who sent a report. (Changed 2026-11-30, the day it shipped: the first wording, "self-reported address" and "someone who gave the address …", made Sam sound suspicious of what is almost always the maker's own address.)
+4. No address reads "sender unknown".
 5. Sam is given the address, not a name. Matching an address to a brief member's name is left for later.
 
 L6 testers will show as verified only once l6-music signs users in one by one and sends the signed identity. Until then expect Danny's address or typed ones.
