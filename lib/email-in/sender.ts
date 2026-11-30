@@ -6,6 +6,8 @@ import { isValidEmail, normalizeEmail } from '@/lib/email/normalize'
 
 export interface SenderMember {
   email: string
+  // The row's one second sign-in address (#306). Mail from it counts as the member's.
+  also_signs_in_as?: string
   role: unknown
   display_name?: string
   removed_at?: string | null
@@ -97,7 +99,11 @@ export function memberForAddress(
   address: string,
   members: SenderMember[]
 ): { role: 'maker' | 'builder'; name: string } | null {
-  const rows = members.filter((m) => !m.removed_at && normalizeEmail(m.email) === address)
+  const rows = members.filter(
+    (m) =>
+      !m.removed_at &&
+      (normalizeEmail(m.email) === address || normalizeEmail(m.also_signs_in_as) === address)
+  )
   if (rows.length === 0) return null
   const roles = rows.map((m) => emailRole(m.role))
   if (roles.includes(null)) return null

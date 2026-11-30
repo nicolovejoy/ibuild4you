@@ -49,8 +49,12 @@ export function planAccessTierChange({
 }): LifecyclePlan {
   const target = members.find((m) => m.id === memberId)
   if (!target) return { error: `Member ${memberId} not found on this brief.` }
-  if (!isMemberRole(newRole)) return { error: 'role must be one of: owner, builder, apprentice, maker.' }
-  if (!isActiveMember(target)) return { error: 'This member has been removed. Restore them before changing their access tier.' }
+  if (!isMemberRole(newRole))
+    return { error: 'role must be one of: owner, builder, apprentice, maker.' }
+  if (!isActiveMember(target))
+    return {
+      error: 'This member has been removed. Restore them before changing their access tier.',
+    }
 
   const demotingOwner = target.role === 'owner' && newRole !== 'owner'
   if (demotingOwner && activeOwners(members).length <= 1) {
@@ -108,8 +112,12 @@ export function planRestoreMember({
  * another owner does it. Returns the 400 message, or null when the target is
  * someone else (or either email is empty).
  */
-export function selfEditError(targetEmail: string, actorEmail: string): string | null {
-  if (isSelfRow(targetEmail, actorEmail)) {
+export function selfEditError(
+  targetEmail: string,
+  actorEmail: string,
+  targetAlias?: string | null
+): string | null {
+  if (isSelfRow(targetEmail, actorEmail, targetAlias)) {
     return "You can't change your own access on a brief. Ask another owner or an admin."
   }
   return null

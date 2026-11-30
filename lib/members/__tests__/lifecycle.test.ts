@@ -32,17 +32,30 @@ describe('planAccessTierChange', () => {
   })
 
   it('errors when the target member is not found', () => {
-    const plan = planAccessTierChange({ members: rows({ id: 'a' }), memberId: 'ghost', newRole: 'builder', now: NOW })
+    const plan = planAccessTierChange({
+      members: rows({ id: 'a' }),
+      memberId: 'ghost',
+      newRole: 'builder',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('errors on an invalid role', () => {
-    const plan = planAccessTierChange({ members: rows({ id: 'a' }), memberId: 'a', newRole: 'wizard', now: NOW })
+    const plan = planAccessTierChange({
+      members: rows({ id: 'a' }),
+      memberId: 'a',
+      newRole: 'wizard',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('refuses to change a removed member (restore first)', () => {
-    const members = rows({ id: 'owner1', role: 'owner' }, { id: 'm', role: 'maker', removed_at: NOW })
+    const members = rows(
+      { id: 'owner1', role: 'owner' },
+      { id: 'm', role: 'maker', removed_at: NOW }
+    )
     const plan = planAccessTierChange({ members, memberId: 'm', newRole: 'builder', now: NOW })
     expect(plan).toHaveProperty('error')
   })
@@ -84,12 +97,20 @@ describe('planRemoveMember', () => {
   })
 
   it('errors when the target is not found', () => {
-    const plan = planRemoveMember({ members: rows({ id: 'a' }), memberId: 'ghost', actorEmail: 'op@x.com', now: NOW })
+    const plan = planRemoveMember({
+      members: rows({ id: 'a' }),
+      memberId: 'ghost',
+      actorEmail: 'op@x.com',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('errors when the member is already removed', () => {
-    const members = rows({ id: 'owner1', role: 'owner' }, { id: 'm', role: 'maker', removed_at: NOW })
+    const members = rows(
+      { id: 'owner1', role: 'owner' },
+      { id: 'm', role: 'maker', removed_at: NOW }
+    )
     const plan = planRemoveMember({ members, memberId: 'm', actorEmail: 'op@x.com', now: NOW })
     expect(plan).toHaveProperty('error')
   })
@@ -139,5 +160,12 @@ describe('selfEditError (#245)', () => {
   })
   it('allows when both are empty', () => {
     expect(selfEditError('', '')).toBeNull()
+  })
+  it("refuses when the actor signs in as the row's alias", () => {
+    expect(selfEditError('bill@aol.com', 'Bill@Gmail.com', 'bill@gmail.com')).toBe(MSG)
+  })
+  it('allows another person when the row has an alias', () => {
+    expect(selfEditError('bill@aol.com', 'nico@me.com', 'bill@gmail.com')).toBeNull()
+    expect(selfEditError('bill@aol.com', 'nico@me.com', null)).toBeNull()
   })
 })
