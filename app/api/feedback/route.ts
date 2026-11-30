@@ -5,6 +5,7 @@ import { feedbackRecipients } from '@/lib/feedback/recipients'
 import { checkRateLimit, getClientIp } from '@/lib/api/rate-limit'
 import { RATE_LIMIT_PER_HOUR } from '@/lib/feedback/limits'
 import { buildFeedbackEmail } from '@/lib/feedback/notify-email'
+import { parseGithubRepo } from '@/lib/feedback/github'
 import { verifyIdentityAssertion } from '@/lib/feedback/identity'
 import { normalizeEmail } from '@/lib/email/normalize'
 import { copy } from '@/lib/copy'
@@ -310,6 +311,7 @@ export async function POST(request: Request) {
         appSlug: app.slug,
         feedbackId: docRef.id,
         burstIndex,
+        canMakeIssue: parseGithubRepo(app.github_repo ?? '') !== null,
       })
       await resend.emails.send({
         from: 'iBuild4you <noreply@ibuild4you.com>',

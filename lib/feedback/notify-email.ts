@@ -1,5 +1,7 @@
 import type { FeedbackType } from '@/lib/types'
 import { textToEmailHtml } from '@/lib/email/html'
+import { copy } from '@/lib/copy'
+import { makeIssueLink } from '@/lib/feedback/issue-link'
 
 // =============================================================================
 // Pure builder for the admin feedback-notification email (#143).
@@ -20,6 +22,8 @@ export interface FeedbackEmailInput {
   feedbackId: string
   /** 1 for a lone note; 2+ for repeat notes on the same project within the burst window. */
   burstIndex: number
+  /** True when the app's github_repo parses: the email then offers the one-click Make GitHub issue link. */
+  canMakeIssue: boolean
 }
 
 const SNIPPET_MAX = 60
@@ -64,6 +68,9 @@ export function buildFeedbackEmail(input: FeedbackEmailInput): { subject: string
     '',
     `Page: ${pageUrl || 'n/a'}`,
     `Review: ${REVIEW_BASE}${appSlug}?id=${feedbackId}`,
+    ...(input.canMakeIssue
+      ? [`${copy.adminFeedback.emailMakeIssueLabel}: ${makeIssueLink(appSlug, feedbackId)}`]
+      : []),
     '',
     fromLine,
     '',
