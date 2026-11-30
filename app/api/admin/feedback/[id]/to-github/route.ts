@@ -114,8 +114,18 @@ export async function POST(
   try {
     issue = await createGithubIssue({ repo, token, issue: issuePayload })
   } catch (err) {
+    // A timeout (createGithubIssue cuts the call off at GITHUB_TIMEOUT_MS) does
+    // not tell us GitHub did nothing: it may have made the issue. Keep the
+    // claim, so a retry within the claim window is refused rather than
+    // making a second issue.
+    if (err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')) {
+      return fail(502, copy.adminFeedback.makeIssueTimeout, 'github_failed')
+    }
     const message = err instanceof Error ? err.message : 'GitHub API error'
     try {
+      // The claim is not compared with this call's claimedAt: the GitHub call
+      // is cut off at GITHUB_TIMEOUT_MS, well inside CLAIM_TTL_MS, so a live
+      // call's claim cannot have been taken over by another call.
       await ref.update({ github_issue_claim_at: null })
     } catch {
       console.error('[to-github] claim release failed', { id })
@@ -124,7 +134,21 @@ export async function POST(
   }
 
   const updated_at = new Date().toISOString()
-  await ref.update({ github_issue_url: issue.url, updated_at, github_issue_claim_at: null })
+  // Same reasoning as the release above: the claim is not compared with this
+  // call's claimedAt (GITHUB_TIMEOUT_MS is well inside CLAIM_TTL_MS).
+  // The issue exists now, so losing the URL would leave an orphan issue: try
+  // the store twice, and if both fail still answer with the URL so the
+  // browser goes to the issue.
+  const stored = { github_issue_url: issue.url, updated_at, github_issue_claim_at: null }
+  try {
+    await ref.update(stored)
+  } catch {
+    try {
+      await ref.update(stored)
+    } catch {
+      console.error('[to-github] store failed', { id, url: issue.url })
+    }
+  }
 
   return NextResponse.json({
     ...feedback,

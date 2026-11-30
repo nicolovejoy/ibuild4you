@@ -11,11 +11,13 @@ const mockDocUpdate = vi.fn<(patch: Record<string, unknown>) => Promise<void>>(a
 const mockTxUpdate = vi.fn<(patch: Record<string, unknown>) => void>()
 // The stored row, shared by the plain read, the transaction and ref.update.
 let txRow: Record<string, unknown>
+// When true, the transaction's read finds no row (deleted between read and claim).
+let txGone = false
 let txChain: Promise<unknown> = Promise.resolve()
 function runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
   const run = txChain.then(() =>
     fn({
-      get: async () => ({ exists: true, data: () => ({ ...txRow }) }),
+      get: async () => ({ exists: !txGone, data: () => ({ ...txRow }) }),
       update: (_ref: unknown, patch: Record<string, unknown>) => {
         mockTxUpdate(patch)
         Object.assign(txRow, patch)
@@ -83,6 +85,7 @@ beforeEach(() => {
   mockHasSystemRole.mockReturnValue(true)
   mockRequireFeedbackAccess.mockResolvedValue(null)
   txRow = { ...baseFeedback }
+  txGone = false
   txChain = Promise.resolve()
   mockDocGet.mockImplementation(async () => ({ exists: true, data: () => ({ ...txRow }) }))
   mockDocUpdate.mockImplementation(async (patch) => {
@@ -319,6 +322,91 @@ describe('POST /api/admin/feedback/[id]/to-github', () => {
     expect((await res.json()).github_issue_url).toBe('https://github.com/x/y/issues/5')
     expect(globalThis.fetch).not.toHaveBeenCalled()
     expect(mockTxUpdate).not.toHaveBeenCalled()
+  })
+
+  it('does not release the claim when GitHub times out (an issue may have been made)', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(
+      new DOMException('The operation timed out.', 'TimeoutError')
+    )
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect(await res.json()).toEqual({
+      error: copy.adminFeedback.makeIssueTimeout,
+      code: 'github_failed',
+    })
+    expect(mockDocUpdate).not.toHaveBeenCalled()
+    expect(txRow.github_issue_claim_at).toEqual(expect.any(String))
+  })
+
+  it('treats an AbortError like a timeout and keeps the claim', async () => {
+    vi.mocked(globalThis.fetch).mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect((await res.json()).error).toBe(copy.adminFeedback.makeIssueTimeout)
+    expect(mockDocUpdate).not.toHaveBeenCalled()
+  })
+
+  it('answers 200 with the issue url when the final store fails twice, and logs it', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValue(new Error('firestore down'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe(
+      'https://github.com/nicolovejoy/sample-cafe/issues/7'
+    )
+    expect(mockDocUpdate).toHaveBeenCalledTimes(2)
+    expect(errSpy).toHaveBeenCalledWith('[to-github] store failed', {
+      id: 'fb_1',
+      url: 'https://github.com/nicolovejoy/sample-cafe/issues/7',
+    })
+    errSpy.mockRestore()
+  })
+
+  it('stores the url on the second try when the first store fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValueOnce(new Error('blip'))
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).github_issue_url).toBe(
+      'https://github.com/nicolovejoy/sample-cafe/issues/7'
+    )
+    expect(mockDocUpdate).toHaveBeenCalledTimes(2)
+    expect(txRow.github_issue_url).toBe('https://github.com/nicolovejoy/sample-cafe/issues/7')
+    expect(errSpy).not.toHaveBeenCalled()
+    errSpy.mockRestore()
+  })
+
+  it('still answers 502 and logs when releasing the claim fails', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    mockDocUpdate.mockRejectedValue(new Error('firestore down'))
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(
+      new Response(JSON.stringify({ message: 'Bad credentials' }), { status: 401 })
+    )
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(502)
+    expect((await res.json()).code).toBe('github_failed')
+    expect(errSpy).toHaveBeenCalledWith('[to-github] claim release failed', { id: 'fb_1' })
+    errSpy.mockRestore()
+  })
+
+  it('answers 404 not_found when the row is gone by the time of the claim', async () => {
+    txGone = true
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(404)
+    expect((await res.json()).code).toBe('not_found')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
+  })
+
+  it('answers the mapped status for an issue stored between the read and the claim', async () => {
+    mockDocGet.mockResolvedValueOnce({ exists: true, data: () => ({ ...baseFeedback }) })
+    txRow.status = 'done'
+    txRow.github_issue_url = 'https://github.com/x/y/issues/5'
+    const res = await POST(makeReq(), { params })
+    expect(res.status).toBe(200)
+    const data = await res.json()
+    expect(data.status).toBe('closed')
+    expect(data.github_issue_url).toBe('https://github.com/x/y/issues/5')
+    expect(globalThis.fetch).not.toHaveBeenCalled()
   })
 
   it('two calls at once make one issue', async () => {
