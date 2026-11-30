@@ -16,6 +16,7 @@ const member = (over: Partial<ProjectMemberSummary>): ProjectMemberSummary => ({
   added_by: null,
   created_at: null,
   removed_at: null,
+  also_signs_in_as: null,
   ...over,
 })
 

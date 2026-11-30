@@ -57,16 +57,20 @@ export async function PATCH(request: Request) {
   const roleCheck = requireRole(callerRole, 'builder')
   if (roleCheck) return roleCheck
 
-  // #245: no changing your own brief role — ask another owner.
-  const selfError = selfEditError(email, auth.email)
-  if (selfError) return NextResponse.json({ error: selfError }, { status: 400 })
-
   const memberSnap = await db
     .collection('project_members')
     .where('project_id', '==', projectId)
     .where('email', '==', email)
     .limit(1)
     .get()
+
+  // #245: no changing your own brief role — ask another owner. The row's
+  // second address (#306) counts as the row; with no row there is none to read.
+  const alias = memberSnap.empty
+    ? null
+    : (memberSnap.docs[0].data().also_signs_in_as as string | null | undefined)
+  const selfError = selfEditError(email, auth.email, alias)
+  if (selfError) return NextResponse.json({ error: selfError }, { status: 400 })
 
   if (memberSnap.empty) {
     return NextResponse.json({ error: 'Member not found' }, { status: 404 })

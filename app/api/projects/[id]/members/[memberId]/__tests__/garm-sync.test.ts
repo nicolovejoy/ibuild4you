@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextResponse } from 'next/server'
+import { FieldValue } from 'firebase-admin/firestore'
 import { PATCH, DELETE } from '../route'
 
 // =============================================================================
@@ -17,29 +18,50 @@ vi.mock('@/lib/garm-grants', () => ({
 }))
 
 const mockUpdate = vi.fn(async () => {})
-let rosterDocs: Array<{ id: string; email: string; role: string; removed_at: string | null }> = []
+const mockBatchUpdate = vi.fn()
+const mockBatchCommit = vi.fn(async () => {})
+type RosterDoc = {
+  id: string
+  email: string
+  role: string
+  removed_at: string | null
+  also_signs_in_as?: string | null
+  user_id?: string | null
+}
+let rosterDocs: RosterDoc[] = []
+let authState = {
+  uid: 'builder-uid',
+  email: 'builder@example.com',
+  error: null,
+  systemRoles: [] as string[],
+}
 
 const mockCollection = vi.fn(() => ({
   where: vi.fn(() => ({
     get: vi.fn(async () => ({
       docs: rosterDocs.map((m) => ({
         id: m.id,
-        data: () => ({ email: m.email, role: m.role, removed_at: m.removed_at }),
+        data: () => ({
+          email: m.email,
+          role: m.role,
+          removed_at: m.removed_at,
+          also_signs_in_as: m.also_signs_in_as,
+          user_id: m.user_id,
+        }),
       })),
     })),
   })),
-  doc: vi.fn(() => ({ update: mockUpdate })),
+  doc: vi.fn((id: string) => ({ id, update: mockUpdate })),
 }))
 
 const mockGetProjectRole = vi.fn()
 vi.mock('@/lib/api/firebase-server-helpers', () => ({
-  getAuthenticatedUser: vi.fn(async () => ({
-    uid: 'builder-uid',
-    email: 'builder@example.com',
-    error: null,
-    systemRoles: [],
+  getAuthenticatedUser: vi.fn(async () => authState),
+  hasSystemRole: (auth: { systemRoles: string[] }, role: string) => auth.systemRoles.includes(role),
+  getAdminDb: vi.fn(() => ({
+    collection: mockCollection,
+    batch: () => ({ update: mockBatchUpdate, commit: mockBatchCommit }),
   })),
-  getAdminDb: vi.fn(() => ({ collection: mockCollection })),
   getProjectRole: (...args: unknown[]) => mockGetProjectRole(...args),
   requireRole: (role: string | null, minimum: string) => {
     const levels: Record<string, number> = { maker: 0, apprentice: 1, builder: 2, owner: 3 }
@@ -63,6 +85,15 @@ const params = Promise.resolve({ id: 'p1', memberId: 'm2' })
 describe('PATCH/DELETE /api/projects/[id]/members/[memberId] → scheduleGarmGrantSync', () => {
   beforeEach(() => {
     scheduleGarmGrantSyncMock.mockClear()
+    mockUpdate.mockClear()
+    mockBatchUpdate.mockClear()
+    mockBatchCommit.mockClear()
+    authState = {
+      uid: 'builder-uid',
+      email: 'builder@example.com',
+      error: null,
+      systemRoles: [],
+    }
     mockGetProjectRole.mockResolvedValue('builder')
     rosterDocs = [
       { id: 'm1', email: 'owner@example.com', role: 'owner', removed_at: null },
@@ -95,5 +126,187 @@ describe('PATCH/DELETE /api/projects/[id]/members/[memberId] → scheduleGarmGra
     const res = await PATCH(makeReq('PATCH', { role: 'builder' }), { params })
     expect(res.status).toBe(400)
     expect(scheduleGarmGrantSyncMock).not.toHaveBeenCalled()
+  })
+})
+
+// =============================================================================
+// also_signs_in_as (#306): set, merge, clear.
+// =============================================================================
+
+describe('PATCH /api/projects/[id]/members/[memberId] { also_signs_in_as }', () => {
+  beforeEach(() => {
+    scheduleGarmGrantSyncMock.mockClear()
+    mockUpdate.mockClear()
+    mockBatchUpdate.mockClear()
+    mockBatchCommit.mockClear()
+    authState = {
+      uid: 'builder-uid',
+      email: 'builder@example.com',
+      error: null,
+      systemRoles: [],
+    }
+    mockGetProjectRole.mockResolvedValue('builder')
+    rosterDocs = [
+      { id: 'm1', email: 'builder@example.com', role: 'builder', removed_at: null },
+      { id: 'm2', email: 'bill@aol.com', role: 'maker', removed_at: null },
+    ]
+  })
+
+  it('sets the address', async () => {
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: ' Bill@Gmail.com ' }), { params })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      ok: true,
+      also_signs_in_as: 'bill@gmail.com',
+      merged_member_id: null,
+    })
+    expect(mockBatchUpdate).toHaveBeenCalledTimes(1)
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm2' }),
+      expect.objectContaining({ also_signs_in_as: 'bill@gmail.com' })
+    )
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@aol.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@gmail.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('merges in one batch', async () => {
+    rosterDocs.push({
+      id: 'm3',
+      email: 'bill@gmail.com',
+      role: 'maker',
+      removed_at: null,
+      user_id: 'bill-uid',
+    })
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    expect(res.status).toBe(200)
+    expect((await res.json()).merged_member_id).toBe('m3')
+    expect(mockBatchUpdate).toHaveBeenCalledTimes(2)
+    expect(mockBatchUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'm2' }),
+      expect.objectContaining({ also_signs_in_as: 'bill@gmail.com', user_id: 'bill-uid' })
+    )
+    const removed = mockBatchUpdate.mock.calls.find(([ref]) => ref.id === 'm3')
+    expect(removed?.[1]).toEqual({
+      removed_at: expect.any(String),
+      updated_at: expect.any(String),
+    })
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('syncs only after the batch has committed', async () => {
+    const order: string[] = []
+    mockBatchCommit.mockImplementationOnce(async () => {
+      order.push('commit')
+    })
+    scheduleGarmGrantSyncMock.mockImplementation(() => order.push('sync'))
+    await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    expect(order[0]).toBe('commit')
+    expect(order.slice(1).every((x) => x === 'sync')).toBe(true)
+    scheduleGarmGrantSyncMock.mockReset()
+  })
+
+  it('does not sync when the batch fails', async () => {
+    mockBatchCommit.mockRejectedValueOnce(new Error('boom'))
+    await expect(
+      PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    ).rejects.toThrow('boom')
+    expect(scheduleGarmGrantSyncMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a maker', async () => {
+    mockGetProjectRole.mockResolvedValue('maker')
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    expect(res.status).toBe(403)
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+  })
+
+  it('refuses a builder on their own row', async () => {
+    authState.email = 'bill@aol.com'
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    expect(res.status).toBe(400)
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+  })
+
+  it('refuses a builder signed in with their own second address', async () => {
+    rosterDocs[1].also_signs_in_as = 'bill@gmail.com'
+    authState.email = 'bill@gmail.com'
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+    expect(res.status).toBe(400)
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+  })
+
+  it('allows an admin on their own row', async () => {
+    authState.email = 'bill@aol.com'
+    authState.systemRoles = ['admin']
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com' }), { params })
+    expect(res.status).toBe(200)
+    expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+  })
+
+  it('null clears the field', async () => {
+    rosterDocs[1].also_signs_in_as = 'bill@gmail.com'
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true, also_signs_in_as: null, merged_member_id: null })
+    const [, data] = mockBatchUpdate.mock.calls[0]
+    expect(data.also_signs_in_as).toEqual(FieldValue.delete())
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@aol.com')
+    expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@gmail.com')
+  })
+
+  it('refuses an empty string and non-string values (only null clears)', async () => {
+    for (const value of ['', '   ', 5, false, {}]) {
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: value }), { params })
+      expect(res.status).toBe(400)
+    }
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+  })
+
+  it('refuses a planner error as a 400 and does not sync', async () => {
+    const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@aol.com' }), { params })
+    expect(res.status).toBe(400)
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+    expect(scheduleGarmGrantSyncMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses a body that mixes also_signs_in_as with another change', async () => {
+    const res = await PATCH(
+      makeReq('PATCH', { also_signs_in_as: 'bill@gmail.com', role: 'builder' }),
+      { params }
+    )
+    expect(res.status).toBe(400)
+    expect(mockBatchCommit).not.toHaveBeenCalled()
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('stops a builder signed in with their second address from changing their own tier', async () => {
+    rosterDocs[1] = {
+      id: 'm2',
+      email: 'bill@aol.com',
+      role: 'builder',
+      removed_at: null,
+      also_signs_in_as: 'bill@gmail.com',
+    }
+    authState.email = 'bill@gmail.com'
+    const res = await PATCH(makeReq('PATCH', { role: 'owner' }), { params })
+    expect(res.status).toBe(400)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
+  it('stops a builder signed in with their second address from removing themselves', async () => {
+    rosterDocs[1] = {
+      id: 'm2',
+      email: 'bill@aol.com',
+      role: 'builder',
+      removed_at: null,
+      also_signs_in_as: 'bill@gmail.com',
+    }
+    authState.email = 'bill@gmail.com'
+    const res = await DELETE(makeReq('DELETE'), { params })
+    expect(res.status).toBe(400)
+    expect(mockUpdate).not.toHaveBeenCalled()
   })
 })

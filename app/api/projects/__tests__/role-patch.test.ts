@@ -62,6 +62,21 @@ describe('PATCH /api/projects/role', () => {
     expect(mockUpdate).not.toHaveBeenCalled()
   })
 
+  it('refuses a caller signed in with the row\'s second address (#306)', async () => {
+    mockGet.mockResolvedValue({
+      empty: false,
+      docs: [
+        {
+          ref: { update: mockUpdate },
+          data: () => ({ email: 'bill@aol.com', also_signs_in_as: 'builder@example.com' }),
+        },
+      ],
+    })
+    const res = await PATCH(makeReq({ project_id: 'p1', email: 'bill@aol.com', brief_role: 'contributor' }))
+    expect(res.status).toBe(400)
+    expect(mockUpdate).not.toHaveBeenCalled()
+  })
+
   it('returns 403 when caller is below builder', async () => {
     mockGetProjectRole.mockResolvedValue('maker')
     const res = await PATCH(makeReq({ project_id: 'p1', email: 'tom@x.com', brief_role: 'contributor' }))
