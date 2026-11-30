@@ -127,11 +127,14 @@ export interface NoteOpenReport {
   sender: string
 }
 
-// Testers write the body, the path and the sender, so all three are neutralized
-// like email text. The ref, type and age are code-made.
+// Testers write the body, the path and the sender, so all three are collapsed
+// to one line (a newline could start a forged "R2 [bug] ..." line) and then
+// neutralized like email text. The ref, type and age are code-made.
+const oneLine = (text: string) => neutralizeEmailText(text.replace(/\s+/g, ' ').trim())
+
 function formatOpenReport(r: NoteOpenReport): string {
-  const where = r.path ? ` (on ${neutralizeEmailText(r.path)})` : ''
-  return `${r.ref} [${r.type}]${where} ${neutralizeEmailText(r.body)} (${r.ageLabel}; from ${neutralizeEmailText(r.sender)})`
+  const where = r.path ? ` (on ${oneLine(r.path)})` : ''
+  return `${r.ref} [${r.type}]${where} ${oneLine(r.body)} (${r.ageLabel}; from ${oneLine(r.sender)})`
 }
 
 // Static, identical across projects: sent as a cached system block.
