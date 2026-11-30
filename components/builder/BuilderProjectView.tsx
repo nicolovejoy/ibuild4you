@@ -602,7 +602,12 @@ function BriefTab({
           members: briefTabMembers,
           sessionCount: briefTabSessions?.length ?? 0,
           hasActiveSession: !!briefTabActiveSession,
-          makerRepliedInActive: briefTabActiveMessages ? makerAnsweredOpening(briefTabActiveMessages) : false,
+          makerRepliedInActive: briefTabActiveMessages
+            ? makerAnsweredOpening(briefTabActiveMessages, {
+                at: project.last_maker_email_at,
+                sessionStart: briefTabActiveSession?.created_at,
+              })
+            : false,
         }),
         loaded: !!briefTabSessions && (!briefTabActiveSession || !!briefTabActiveMessages),
         requesterEmail: project.requester_email,
@@ -1366,8 +1371,8 @@ function StatusStrip({
   // window opens by itself only for the import the builder just made, never
   // because the maker answered later while the banner is still up.
   const makerSpokeSinceImport =
-    !!activeMessages && !!justImported?.importedAt && makerSpokeAfter(activeMessages, justImported.importedAt)
-  // Has the maker answered the conversation's opening? An import that posts a
+    !!activeMessages && !!justImported?.importedAt && makerSpokeAfter(activeMessages, justImported.importedAt, project.last_maker_email_at)
+  // Has the maker answered the conversation's opening, in the chat or by email? An import that posts a
   // new welcome re-opens it, so earlier maker messages stop counting (Project 5).
   // While the banner after a paste is up and the server says the import posted
   // a welcome into the open conversation, only a maker message after the import
@@ -1377,7 +1382,9 @@ function StatusStrip({
   const welcomeJustPosted = !!justImported?.welcomePosted && !!activeSession
   const makerAnswered = welcomeJustPosted
     ? makerSpokeSinceImport
-    : activeMessages ? makerAnsweredOpening(activeMessages) : false
+    : activeMessages
+      ? makerAnsweredOpening(activeMessages, { at: project.last_maker_email_at, sessionStart: activeSession?.created_at })
+      : false
   // The badge reads the project's last-message time, which still says the maker
   // spoke after an import re-opened their conversation. With the messages in
   // hand, say it is the maker's turn there.

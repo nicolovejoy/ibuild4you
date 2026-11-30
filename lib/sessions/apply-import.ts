@@ -16,7 +16,7 @@ export type ImportOutcome = {
 
 // A builder imports a later payload (payload_pasted_at stamped) while a
 // conversation is already open. The import re-opens the conversation when the
-// maker has not spoken since its last opening (an import-posted welcome or the
+// maker has not spoken or emailed since its last opening (an import-posted welcome or the
 // canned greeting; see maker-replied.ts). Then: drop the stale canned greeting,
 // re-snapshot the new config onto the session, clear the "maker is waiting"
 // flags, and post the new welcome if it is new for this round (#214). A new
@@ -48,7 +48,14 @@ export async function applyImportToOpenSession(
     const messages = msgSnap.docs
     const greetings = messages.filter((d) => d.data().kind === 'unqueued_greeting')
     const replyRows = messages.map((d) => d.data() as ReplyCheckMessage)
-    if (makerRepliedSinceReopen(replyRows)) return { result: 'maker_replied', welcomePosted: false }
+    // A maker's email counts as a reply too. The time comes from the project
+    // document the caller read just before this transaction, so an email that
+    // lands in between is not seen by this import.
+    const makerEmail = {
+      at: project.last_maker_email_at as string | null | undefined,
+      sessionStart: active.data().created_at as string | undefined,
+    }
+    if (makerRepliedSinceReopen(replyRows, makerEmail)) return { result: 'maker_replied', welcomePosted: false }
 
     // The welcome the session already opened with (its snapshot, read before we
     // overwrite it) counts as used, so re-importing an unchanged welcome is a no-op.
