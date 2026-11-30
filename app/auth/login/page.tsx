@@ -49,7 +49,11 @@ export default function LoginPage() {
     setRedirectTo(redirect)
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) router.push(redirect)
+      // replace, not push: with push, Back from GitHub lands on this login
+      // page, whose listener sends the visitor forward again to the link with
+      // make=issue, and so back to GitHub. replace leaves only the stripped
+      // inbox entry in history.
+      if (user) router.replace(redirect)
     })
     return () => unsubscribe()
   }, [router])

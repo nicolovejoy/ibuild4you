@@ -1,7 +1,7 @@
 import type { FeedbackType } from '@/lib/types'
 import { textToEmailHtml } from '@/lib/email/html'
 import { copy } from '@/lib/copy'
-import { makeIssueLink } from '@/lib/feedback/issue-link'
+import { makeIssueLink, REVIEW_BASE } from '@/lib/feedback/issue-link'
 
 // =============================================================================
 // Pure builder for the admin feedback-notification email (#143).
@@ -27,7 +27,6 @@ export interface FeedbackEmailInput {
 }
 
 const SNIPPET_MAX = 60
-const REVIEW_BASE = 'https://ibuild4you.com/admin/apps/'
 
 /** English ordinal: 1→1st, 2→2nd, 3→3rd, 4→4th, 11→11th, 21→21st. */
 function ordinal(n: number): string {

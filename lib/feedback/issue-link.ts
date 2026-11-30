@@ -1,5 +1,5 @@
 import { copy } from '@/lib/copy'
-import type { Feedback } from '@/lib/types'
+import type { Feedback, ToGithubErrorCode } from '@/lib/types'
 
 // =============================================================================
 // The "Make GitHub issue" link in the new-feedback email (#281 PR 2), and the
@@ -14,7 +14,7 @@ import type { Feedback } from '@/lib/types'
 export const MAKE_ISSUE_PARAM = 'make'
 export const MAKE_ISSUE_VALUE = 'issue'
 
-const REVIEW_BASE = 'https://ibuild4you.com/admin/apps/'
+export const REVIEW_BASE = 'https://ibuild4you.com/admin/apps/'
 
 /** The link in the email. Slug and id are not URL-encoded, as the Review link is not. */
 export function makeIssueLink(appSlug: string, feedbackId: string): string {
@@ -44,7 +44,8 @@ export type MakeIssueOutcome =
 /** Reads the status and JSON body of POST /api/admin/feedback/[id]/to-github. */
 export function makeIssueOutcome(status: number, body: unknown): MakeIssueOutcome {
   const data = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>
-  const code = typeof data.code === 'string' ? data.code : null
+  // Typed, so tsc catches a renamed code on the route.
+  const code = (typeof data.code === 'string' ? data.code : null) as ToGithubErrorCode | null
 
   if (status === 200) {
     const url = data.github_issue_url
@@ -54,11 +55,14 @@ export function makeIssueOutcome(status: number, body: unknown): MakeIssueOutcom
     return { kind: 'failed', message: copy.adminFeedback.makeIssueNoUrl }
   }
   if (status === 401 || status === 403) return { kind: 'forbidden' }
-  if (status === 404 && (code === 'not_found' || code === 'unknown_app')) return { kind: 'not_found' }
+  // 404 unknown_app is not "the item is gone": it falls through to failed.
+  if (status === 404 && code === 'not_found') return { kind: 'not_found' }
   if (status === 400 && (code === 'no_repo' || code === 'bad_repo')) return { kind: 'no_repo' }
   if (status === 409 && code === 'in_progress') return { kind: 'busy' }
 
   const message =
-    typeof data.error === 'string' && data.error ? data.error : copy.adminFeedback.makeIssueHttp(status)
+    typeof data.error === 'string' && data.error
+      ? data.error
+      : copy.adminFeedback.makeIssueHttp(status)
   return { kind: 'failed', message }
 }

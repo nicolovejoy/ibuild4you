@@ -213,3 +213,17 @@ describe('FeedbackInbox make=issue', () => {
     expect(apiFetch.mock.calls.some((c) => String(c[0]).endsWith('/to-github'))).toBe(false)
   })
 })
+
+describe('FeedbackInbox convert error', () => {
+  it('a Convert error is not shown once the row has an issue link', async () => {
+    lists = [[row('a')], [row('a', { github_issue_url: 'https://github.com/o/r/issues/3' })]]
+    render(<FeedbackInbox />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Convert to GitHub issue' }))
+    expect(await screen.findByText('App has no github_repo set')).toBeTruthy()
+    // A refetch now brings the row back with an issue (made elsewhere).
+    const filter = screen.getByRole('combobox', { name: copy.adminFeedback.statusFilter })
+    fireEvent.change(filter, { target: { value: 'open' } })
+    expect(await screen.findByText('Open GitHub issue')).toBeTruthy()
+    expect(screen.queryByText('App has no github_repo set')).toBeNull()
+  })
+})

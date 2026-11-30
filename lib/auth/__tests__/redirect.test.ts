@@ -22,6 +22,7 @@ describe('safeRedirectPath', () => {
     ['no leading slash', 'admin/apps/x'],
     ['a control character', '/a\nb'],
     ['a DEL character', '/a\u007fb'],
+    ['a tab before a second slash', '/\t/evil.example'],
     ['a path over 2048 characters', '/' + 'a'.repeat(2048)],
   ])('rejects %s', (_label, raw) => {
     expect(safeRedirectPath(raw)).toBe('/dashboard')

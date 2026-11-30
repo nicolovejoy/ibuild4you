@@ -12,7 +12,9 @@ describe('makeIssueLink', () => {
 
 describe('withoutMakeIssue', () => {
   it('removes make from the end of the query', () => {
-    expect(withoutMakeIssue('https://x.test/admin/apps/a?id=1&make=issue')).toBe('/admin/apps/a?id=1')
+    expect(withoutMakeIssue('https://x.test/admin/apps/a?id=1&make=issue')).toBe(
+      '/admin/apps/a?id=1'
+    )
   })
 
   it('keeps the other query parameters and the hash', () => {
@@ -57,9 +59,39 @@ describe('makeIssueOutcome', () => {
     expect(makeIssueOutcome(403, null)).toEqual({ kind: 'forbidden' })
   })
 
-  it('is not_found on 404 not_found and unknown_app', () => {
+  it('is not_found on 404 not_found only', () => {
     expect(makeIssueOutcome(404, { error: 'x', code: 'not_found' })).toEqual({ kind: 'not_found' })
-    expect(makeIssueOutcome(404, { error: 'x', code: 'unknown_app' })).toEqual({ kind: 'not_found' })
+  })
+
+  it('does not say the item is gone on 404 unknown_app: it fails with the server text', () => {
+    expect(makeIssueOutcome(404, { error: 'Unknown app', code: 'unknown_app' })).toEqual({
+      kind: 'failed',
+      message: 'Unknown app',
+    })
+  })
+
+  it('fails on a 400, 404 or 409 with an unexpected or missing code', () => {
+    expect(makeIssueOutcome(400, { error: 'Bad thing', code: 'weird' })).toEqual({
+      kind: 'failed',
+      message: 'Bad thing',
+    })
+    expect(makeIssueOutcome(404, { error: 'Nope' })).toEqual({ kind: 'failed', message: 'Nope' })
+    expect(makeIssueOutcome(409, { error: 'Conflict', code: 'other' })).toEqual({
+      kind: 'failed',
+      message: 'Conflict',
+    })
+    expect(makeIssueOutcome(400, null)).toEqual({
+      kind: 'failed',
+      message: copy.adminFeedback.makeIssueHttp(400),
+    })
+    expect(makeIssueOutcome(404, {})).toEqual({
+      kind: 'failed',
+      message: copy.adminFeedback.makeIssueHttp(404),
+    })
+    expect(makeIssueOutcome(409, null)).toEqual({
+      kind: 'failed',
+      message: copy.adminFeedback.makeIssueHttp(409),
+    })
   })
 
   it('is no_repo on 400 no_repo and bad_repo', () => {
@@ -79,7 +111,10 @@ describe('makeIssueOutcome', () => {
 
   it('fails with the server message when no token is configured', () => {
     expect(
-      makeIssueOutcome(500, { error: 'GITHUB_TOKEN is not configured on the server', code: 'no_token' })
+      makeIssueOutcome(500, {
+        error: 'GITHUB_TOKEN is not configured on the server',
+        code: 'no_token',
+      })
     ).toEqual({ kind: 'failed', message: 'GITHUB_TOKEN is not configured on the server' })
   })
 

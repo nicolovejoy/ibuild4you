@@ -30,8 +30,12 @@ export default function AppAdminPage() {
     // Keeps `?id=` (the Review link) and `make=issue` (the Make GitHub issue
     // link) through sign-in. Read from window here, not useSearchParams, which
     // would need its own Suspense boundary on this page.
+    // replace, not push: with push, Back from GitHub lands on the login page,
+    // whose listener sends the visitor forward again to the link with
+    // make=issue, and so back to GitHub. replace leaves only the stripped
+    // inbox entry in history.
     if (!authLoading && !isAuthenticated) {
-      router.push(loginHref(window.location.pathname + window.location.search))
+      router.replace(loginHref(window.location.pathname + window.location.search))
     }
   }, [authLoading, isAuthenticated, router])
 

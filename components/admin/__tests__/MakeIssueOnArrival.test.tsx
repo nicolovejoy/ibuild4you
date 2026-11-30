@@ -70,12 +70,63 @@ describe('MakeIssueOnArrival', () => {
     render(<MakeIssueOnArrival feedbackId="fb-remount" onUpdated={vi.fn()} navigate={navigate} />)
     expect(await screen.findByText(copy.adminFeedback.makeIssueDone)).toBeTruthy()
     expect(apiFetch).toHaveBeenCalledTimes(1)
+    // Intended: the stored outcome sends the second mount on again (the first
+    // navigation has normally already left the page). Still one POST.
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2))
+    expect(apiFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('after a successful Try again, a remount shows the retry outcome, not the stored failure', async () => {
+    apiFetch
+      .mockResolvedValueOnce(res(502, { error: 'GitHub: Bad credentials', code: 'github_failed' }))
+      .mockResolvedValueOnce(res(200, { id: 'fb-retry-remount', github_issue_url: ISSUE }))
+    const navigate = vi.fn()
+    const first = render(
+      <MakeIssueOnArrival feedbackId="fb-retry-remount" onUpdated={vi.fn()} navigate={navigate} />
+    )
+    await screen.findByRole('alert')
+    fireEvent.click(screen.getByRole('button', { name: copy.adminFeedback.makeIssueRetry }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith(ISSUE))
+    first.unmount()
+    render(
+      <MakeIssueOnArrival feedbackId="fb-retry-remount" onUpdated={vi.fn()} navigate={navigate} />
+    )
+    expect(await screen.findByText(copy.adminFeedback.makeIssueDone)).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('not found: says the item is gone, offers no Try again', async () => {
+    apiFetch.mockResolvedValue(res(404, { error: 'Not found', code: 'not_found' }))
+    const navigate = vi.fn()
+    render(<MakeIssueOnArrival feedbackId="fb-gone" onUpdated={vi.fn()} navigate={navigate} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(copy.adminFeedback.makeIssueNotFound)
+    expect(screen.queryByRole('button', { name: copy.adminFeedback.makeIssueRetry })).toBeNull()
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('busy retries run out: ends on the busy alert with Try again', async () => {
+    // 10 retries after the first call, so 11 POSTs in all.
+    apiFetch.mockResolvedValue(res(409, { error: 'busy', code: 'in_progress' }))
+    const navigate = vi.fn()
+    render(
+      <MakeIssueOnArrival
+        feedbackId="fb-busy-out"
+        onUpdated={vi.fn()}
+        navigate={navigate}
+        busyDelayMs={0}
+      />
+    )
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(copy.adminFeedback.makeIssueBusy)
+    expect(screen.getByRole('button', { name: copy.adminFeedback.makeIssueRetry })).toBeTruthy()
+    expect(apiFetch).toHaveBeenCalledTimes(11)
+    expect(navigate).not.toHaveBeenCalled()
   })
 
   it('no repo: says so, offers no Try again, does not navigate', async () => {
-    apiFetch.mockResolvedValue(
-      res(400, { error: 'App has no github_repo set', code: 'no_repo' })
-    )
+    apiFetch.mockResolvedValue(res(400, { error: 'App has no github_repo set', code: 'no_repo' }))
     const navigate = vi.fn()
     render(<MakeIssueOnArrival feedbackId="fb-norepo" onUpdated={vi.fn()} navigate={navigate} />)
     const alert = await screen.findByRole('alert')

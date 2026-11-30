@@ -3,7 +3,11 @@
 import { useEffect, useState } from 'react'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { copy } from '@/lib/copy'
-import { makeIssueOutcome, withoutMakeIssue, type MakeIssueOutcome } from '@/lib/feedback/issue-link'
+import {
+  makeIssueOutcome,
+  withoutMakeIssue,
+  type MakeIssueOutcome,
+} from '@/lib/feedback/issue-link'
 import type { Feedback } from '@/lib/types'
 
 // =============================================================================
@@ -113,7 +117,11 @@ export function MakeIssueOnArrival({
 
   const retry = () => {
     setOutcome(null)
-    requestMakeIssue(feedbackId, { busyDelayMs }).then(setOutcome)
+    // Store the retry's promise, so a remount shows the retry's outcome and
+    // not the failure stored by the first call.
+    const p = requestMakeIssue(feedbackId, { busyDelayMs })
+    started.set(feedbackId, p)
+    p.then(setOutcome)
   }
 
   const retryButton = (

@@ -502,7 +502,8 @@ function FeedbackRow({
             {convertingGh ? 'Creating…' : 'Convert to GitHub issue'}
           </button>
         )}
-        {ghErr && <span className="text-xs text-red-500">{ghErr}</span>}
+        {/* A Convert error is stale once the row has an issue link (e.g. made elsewhere). */}
+        {ghErr && !item.github_issue_url && <span className="text-xs text-red-500">{ghErr}</span>}
       </div>
       {err && <p className="text-xs text-red-500">{err}</p>}
       <RepliesThread feedbackId={item.id} />
