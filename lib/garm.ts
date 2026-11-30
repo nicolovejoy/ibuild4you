@@ -46,9 +46,15 @@ const TIMEOUT_MS = 2_000
 // instance recycling make eviction unnecessary here.
 const cache = new Map<string, { at: number; result: CheckResult }>()
 
-/** Test-only: clear the in-memory cache between cases. */
+// Separate cache for resolveAliasQuietly. Key: the normalized address. Holds the
+// resolved address (canonical, or the input itself when it is not an alias) and
+// only for 200 answers, with the same TTL as the check cache.
+const aliasCache = new Map<string, { at: number; resolved: string }>()
+
+/** Test-only: clear the in-memory caches between cases. */
 export function _resetGarmCache(): void {
   cache.clear()
+  aliasCache.clear()
 }
 
 // Interpret a 200 response defensively: allowed only when literally `true`;
@@ -161,6 +167,65 @@ export async function resolveCanonicalEmail(email: string): Promise<string> {
   } catch {
     // garmCheck never throws by contract, but this runs on every authenticated
     // request — belt and suspenders.
+    return norm
+  }
+}
+
+/**
+ * Resolve an email to its canonical principal WITHOUT recording a denial.
+ *
+ * Why this exists: resolveCanonicalEmail rides the /gnipahellir check, and Garm
+ * writes a permanent `denials` row holding the address for every DENIED check
+ * (it shows up in a daily digest). An address read out of inbound email belongs
+ * to someone who is not signing in, often a stranger, and must not land there.
+ * GET /gnipahellir/grants answers the same alias question and writes nothing.
+ * Use this one for addresses of people who are not signing in; keep
+ * resolveCanonicalEmail for signed-in requests.
+ *
+ * Garm answers `{ grants: [...] }`, plus a top-level `canonical_email` only when
+ * the address is an alias whose canonical address holds a grant on this project.
+ *
+ * Fails OPEN to the normalized input, like resolveCanonicalEmail, and never
+ * throws: a Garm outage means no alias is recognised, nothing is granted. Only a
+ * 200 is cached (60s); a failure is not, so a blip does not stick. Never logs
+ * the address.
+ */
+export async function resolveAliasQuietly(email: string): Promise<string> {
+  const norm = normalizeEmail(email)
+  if (!norm) return norm
+  const url = process.env.GARM_URL
+  const key = process.env.GARM_KEY
+  if (!url || !key) return norm
+
+  const hit = aliasCache.get(norm)
+  if (hit && Date.now() - hit.at < TTL_MS) return hit.resolved
+
+  try {
+    const res = await fetch(`${url}/gnipahellir/grants?email=${encodeURIComponent(norm)}`, {
+      headers: { authorization: `Bearer ${key}` },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+    if (!res.ok) {
+      console.warn(`[garm] quiet alias lookup returned ${res.status} (using the address as given)`)
+      return norm
+    }
+    const data = (await res.json()) as { canonical_email?: unknown } | null
+    // Same posture as interpret(): only a string that still looks like an email
+    // after normalization is believed; anything else means "not an alias".
+    let resolved = norm
+    if (typeof data?.canonical_email === 'string') {
+      const canonical = normalizeEmail(data.canonical_email)
+      if (canonical.includes('@')) resolved = canonical
+    }
+    aliasCache.set(norm, { at: Date.now(), resolved })
+    return resolved
+  } catch (err) {
+    // Network failure, timeout or a body that is not JSON. Not cached.
+    console.warn(
+      '[garm] quiet alias lookup failed (using the address as given):',
+      err instanceof Error ? err.message : err
+    )
     return norm
   }
 }

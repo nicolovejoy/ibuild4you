@@ -90,7 +90,7 @@ let garmFetchFails = false
 /** When set, the listing returns this body instead of a well-formed `{ grants }`. */
 let garmListingBody: unknown = undefined
 /** Emails whose upsert POST should fail, and how. */
-let failPostFor: Record<string, 'status' | 'reject'> = {}
+let failPostFor: Record<string, 'status' | 'reject' | 'alias'> = {}
 
 const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
   const url = String(input)
@@ -103,6 +103,8 @@ const fetchMock = vi.fn(async (input: unknown, init?: RequestInit) => {
       throw new Error(`connect ECONNREFUSED while granting ${email}`)
     }
     if (failure === 'status') return new Response('nope', { status: 500 })
+    // Garm's one 409: the address is an active alias, so it takes no grant.
+    if (failure === 'alias') return new Response('alias', { status: 409 })
     return new Response(JSON.stringify({ ok: true }), { status: 200 })
   }
   // Default (no method) is the GET of active grants.
@@ -398,6 +400,26 @@ describe('GET /api/cron/garm-reconcile', () => {
     // doc, so this is where the counts-and-booleans-only rule actually gets
     // tested rather than passing trivially against a null error.
     expect(JSON.stringify(lastLogDoc())).not.toContain('@')
+  })
+
+  it('counts a 409 heal as alias_skipped: not healed, no error, rest of the batch still healed', async () => {
+    mockMembers = [member('a@example.com', 'maker'), member('b@example.com', 'maker')]
+    mockApproved = [approved('a@example.com'), approved('b@example.com')]
+    garmGrants = [{ email: 'admin@example.com', role: 'owner' }]
+    failPostFor = { 'a@example.com': 'alias' }
+
+    const res = await GET(makeReq())
+    const body = await res.json()
+
+    expect(postedGrants().map((g) => g.email)).toEqual(['a@example.com', 'b@example.com'])
+    expect(body).toMatchObject({ missing_count: 2, healed_count: 1, alias_skipped: 1, error: null })
+    expect(lastLogDoc()).toMatchObject({ healed_count: 1, alias_skipped: 1, error: null })
+    expect(JSON.stringify(lastLogDoc())).not.toContain('@')
+  })
+
+  it('reports alias_skipped: 0 on a run with no alias addresses', async () => {
+    const res = await GET(makeReq())
+    expect((await res.json()).alias_skipped).toBe(0)
   })
 
   it('redacts an address out of a heal failure before it reaches the log', async () => {

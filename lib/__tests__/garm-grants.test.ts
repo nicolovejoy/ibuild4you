@@ -262,6 +262,34 @@ describe('syncGarmGrantForEmail', () => {
     await expect(syncGarmGrantForEmail('sam@example.com')).resolves.toBe('synced')
   })
 
+  // Garm answers 409 for exactly one case: the address is an active alias, and
+  // a check for it is computed on the canonical address, so it needs no grant.
+  it('resolves "skipped" (no warning, no address logged) when Garm answers 409 for an alias', async () => {
+    const { getAdminDb } = await import('@/lib/api/firebase-server-helpers')
+    vi.mocked(getAdminDb).mockReturnValue(
+      mockDb({ members: [{ role: 'maker' }], approved: true }) as never
+    )
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 409 })))
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+
+    await expect(syncGarmGrantForEmail('pat.alt@example.org')).resolves.toBe('skipped')
+    expect(warnSpy).not.toHaveBeenCalled()
+    expect(logSpy).toHaveBeenCalledWith('[garm-dual-write] address is a Garm alias; no grant written')
+    expect(JSON.stringify([...warnSpy.mock.calls, ...logSpy.mock.calls])).not.toContain('pat.alt')
+  })
+
+  it('still resolves "failed" for another non-ok status such as 400', async () => {
+    const { getAdminDb } = await import('@/lib/api/firebase-server-helpers')
+    vi.mocked(getAdminDb).mockReturnValue(
+      mockDb({ members: [{ role: 'maker' }], approved: true }) as never
+    )
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 400 })))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    await expect(syncGarmGrantForEmail('sam@example.com')).resolves.toBe('failed')
+  })
+
   it('resolves "failed" (and does not throw) when Garm returns 500', async () => {
     const { getAdminDb } = await import('@/lib/api/firebase-server-helpers')
     vi.mocked(getAdminDb).mockReturnValue(

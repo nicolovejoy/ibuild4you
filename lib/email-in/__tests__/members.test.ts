@@ -9,8 +9,12 @@ vi.mock('@/lib/api/firebase-server-helpers', () => ({
 // Garm's alias lookup: the test says which addresses are aliases of which.
 const ALIASES: Record<string, string> = {}
 const mockResolve = vi.fn(async (email: string) => ALIASES[email.trim().toLowerCase()] ?? email.trim().toLowerCase())
+// The check-endpoint resolver writes a denial row for every miss, so email-in
+// must never call it: the mock fails loudly and a test asserts it stays unused.
+const mockCheckResolve = vi.fn(async (email: string) => email)
 vi.mock('@/lib/garm', () => ({
-  resolveCanonicalEmail: (email: string) => mockResolve(email),
+  resolveAliasQuietly: (email: string) => mockResolve(email),
+  resolveCanonicalEmail: (email: string) => mockCheckResolve(email),
 }))
 
 import {
@@ -61,6 +65,7 @@ const PAT: SenderMember = { email: 'pat@example.com', role: 'maker', display_nam
 describe('withAliasRows', () => {
   beforeEach(() => {
     mockResolve.mockClear()
+    mockCheckResolve.mockClear()
     for (const k of Object.keys(ALIASES)) delete ALIASES[k]
   })
 
@@ -83,6 +88,12 @@ describe('withAliasRows', () => {
     const result = await withAliasRows([row], ['pat.alt@example.org'])
     expect(result[1].email).toBe('pat.alt@example.org')
     expect(result[1].also_signs_in_as).toBeUndefined()
+  })
+
+  it('uses the quiet lookup and never the check-endpoint resolver', async () => {
+    await withAliasRows([PAT], ['stranger@example.net'])
+    expect(mockResolve).toHaveBeenCalledOnce()
+    expect(mockCheckResolve).not.toHaveBeenCalled()
   })
 
   it('adds nothing for an address Garm does not know as an alias', async () => {

@@ -164,10 +164,10 @@ vi.mock('@/lib/firebase/admin', () => ({
 
 // --- Garm alias lookup mock --------------------------------------------------
 // The test says which addresses Garm knows as an alias of which; any other
-// address resolves to itself (what resolveCanonicalEmail does).
+// address resolves to itself (what resolveAliasQuietly does).
 const garmAliases: Record<string, string> = {}
 vi.mock('@/lib/garm', () => ({
-  resolveCanonicalEmail: async (email: string) => {
+  resolveAliasQuietly: async (email: string) => {
     const norm = email.trim().toLowerCase()
     return garmAliases[norm] ?? norm
   },

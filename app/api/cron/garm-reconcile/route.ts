@@ -119,12 +119,14 @@ async function fetchActiveGrants(url: string, key: string): Promise<Map<string, 
   return active
 }
 
+// Garm answers 409 for exactly one case: the address is an active alias, so it
+// needs no grant of its own (a check for it is computed on the canonical one).
 async function upsertGrant(
   url: string,
   key: string,
   email: string,
   role: GarmGrantRole
-): Promise<void> {
+): Promise<'written' | 'alias'> {
   const res = await fetch(`${url}/api/grants`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
@@ -136,7 +138,9 @@ async function upsertGrant(
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
+  if (res.status === 409) return 'alias'
   if (!res.ok) throw new Error(`POST /api/grants ${res.status}`)
+  return 'written'
 }
 
 /**
@@ -177,6 +181,7 @@ export async function GET(request: Request) {
   let extraCount = 0
   let healedCount = 0
   let invalidCount = 0
+  let aliasSkipped = 0
   let capped = false
   let repeatMissing = false
   let skippedDualWriteOff = false
@@ -287,8 +292,13 @@ export async function GET(request: Request) {
       } else {
         for (const heal of heals) {
           try {
-            await upsertGrant(garmUrl, garmKey, heal.email, heal.role)
-            healedCount++
+            // An alias address answers 409: not healed, not an error. It will
+            // read as missing every hour, so it is counted on its own line.
+            if ((await upsertGrant(garmUrl, garmKey, heal.email, heal.role)) === 'alias') {
+              aliasSkipped++
+            } else {
+              healedCount++
+            }
           } catch (err) {
             // One failed heal must not abort the rest of the batch.
             const message = describeError(err)
@@ -331,6 +341,7 @@ export async function GET(request: Request) {
     mismatch_count: mismatchCount,
     extra_count: extraCount,
     healed_count: healedCount,
+    alias_skipped: aliasSkipped,
     capped,
     repeat_missing: repeatMissing,
     skipped_dual_write_off: skippedDualWriteOff,
