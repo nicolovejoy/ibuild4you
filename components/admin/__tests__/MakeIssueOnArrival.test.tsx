@@ -157,6 +157,17 @@ describe('MakeIssueOnArrival', () => {
     expect(apiFetch).toHaveBeenCalledTimes(2)
   })
 
+  it('GitHub timeout: does not say no issue was made', async () => {
+    apiFetch.mockResolvedValueOnce(
+      res(502, { error: copy.adminFeedback.makeIssueTimeout, code: 'github_failed' })
+    )
+    render(<MakeIssueOnArrival feedbackId="fb-timeout" onUpdated={vi.fn()} navigate={vi.fn()} />)
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain(copy.adminFeedback.makeIssueTimeout)
+    expect(alert.textContent).not.toContain('No issue was made')
+    expect(screen.getByRole('button', { name: copy.adminFeedback.makeIssueRetry })).toBeTruthy()
+  })
+
   it('busy: retries, then goes to the issue the other window made', async () => {
     apiFetch
       .mockResolvedValueOnce(res(409, { error: 'in progress', code: 'in_progress' }))

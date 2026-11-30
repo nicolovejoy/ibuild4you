@@ -30,7 +30,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 /**
  * One POST that makes the issue (or returns the one that exists), mapped to an
- * outcome. While another window holds the item (409), waits and posts again, up
+ * outcome. While another call holds the item (409), waits and posts again, up
  * to `busyRetries` more times. Never throws.
  */
 export async function requestMakeIssue(
@@ -179,7 +179,11 @@ export function MakeIssueOnArrival({
     case 'failed':
       return (
         <div role="alert" className={alertClass}>
-          {copy.adminFeedback.makeIssueFailed(outcome.message)}
+          {/* After a GitHub timeout an issue may exist, so the text must not
+              open with "No issue was made." */}
+          {outcome.message === copy.adminFeedback.makeIssueTimeout
+            ? outcome.message
+            : copy.adminFeedback.makeIssueFailed(outcome.message)}
           {retryButton}
         </div>
       )
