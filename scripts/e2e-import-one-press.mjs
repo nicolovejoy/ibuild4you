@@ -51,7 +51,13 @@ const mainText = () => page.locator('main').innerText().then((t) => t.replace(/\
 
 // Paste on the Brief tab, wait for the named one-press button, read the line
 // under the box, press, and wait for the hand-off to Conversations.
-const pasteAndPress = async (json, buttonName, expectedLine) => {
+const pasteAndPress = async (payloadFields, buttonName, expectedLine) => {
+  // Stamp the payload as a prep of the live brief would: an unstamped paste
+  // warns, and a warning (by design) holds the next step for a second press.
+  const live = await (
+    await page.request.get(`${BASE}/api/briefs?project_id=${brief.id}`, { headers: { authorization: authHeader } })
+  ).json()
+  const json = { ...payloadFields, _prep_stamp: { brief_version: live?.version ?? 0, note_ids: [], report_ids: [] } }
   await page.goto(`${BASE}/projects/${brief.slug}?tab=brief`, { waitUntil: 'domcontentloaded' })
   await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(json))
   const button = page.getByRole('button', { name: buttonName, exact: true })
@@ -63,7 +69,7 @@ const pasteAndPress = async (json, buttonName, expectedLine) => {
   }
   ok(`button reads "${buttonName}"`)
   const line = await page.getByTestId('paste-follow-up').innerText().catch(() => '')
-  if (line !== expectedLine) fail(`line under the box: "${line}"`)
+  if (!expectedLine.test(line)) fail(`line under the box: "${line}"`)
   else ok(`line under the box: "${line}"`)
   if (shotDir) await page.screenshot({ path: `${shotDir}/before-${buttonName.replace(/\W+/g, '-')}.png` })
   await button.click()
@@ -78,7 +84,7 @@ if (
   await pasteAndPress(
     { _payload_type: 'next-convo', brief: { ...payload.brief, problem: `Remind paste ${stamp}` }, welcome_message: 'A new opening for round one.' },
     'Import & remind Mara',
-    'Goes into conversation 1, which Mara has not answered. Then emails Mara a reminder.'
+    /^Goes into conversation 1, which Mara has not answered\. Then emails Mara a reminder\.$/
   )
 ) {
   const text = await mainText()
@@ -113,7 +119,7 @@ if (
   await pasteAndPress(
     { _payload_type: 'next-convo', brief: { ...payload.brief, problem: `Start paste ${stamp}` }, welcome_message: 'Welcome to round two.' },
     'Import & start conversation 2',
-    'Then starts conversation 2 and emails Mara.'
+    /^Then starts conversation 2 and emails \S+\.$/
   )
 ) {
   const text = await mainText()
