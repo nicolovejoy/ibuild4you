@@ -135,6 +135,22 @@ describe('fetchPrototypeFeedback', () => {
     expect(out.items.map((i) => i.body)).toEqual(['old open note'])
     expect(out.closedCount).toBe(10)
   })
+  it('carries the Firestore doc id on each item', async () => {
+    const db = makeDb(
+      { byside: app },
+      {
+        feedback: {
+          'doc-a': fb('first note', '2026-10-28T10:00:00Z', 'byside'),
+          'doc-b': fb('second note', '2026-10-27T10:00:00Z', 'old-brief-slug'),
+        },
+      }
+    )
+    const out = await fetchPrototypeFeedback(db, 'brief-doc-1', 'old-brief-slug', NOW)
+    expect(out.items.map((i) => [i.body, i.id])).toEqual([
+      ['first note', 'doc-a'],
+      ['second note', 'doc-b'],
+    ])
+  })
   it('carries the sender from the stored row', async () => {
     const db = makeDb(
       { byside: app },

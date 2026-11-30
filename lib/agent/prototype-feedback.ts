@@ -17,6 +17,7 @@
 import { normalizeFeedbackStatus } from '@/lib/feedback/status'
 
 export interface RawFeedbackRow {
+  id?: string // Firestore doc id, set by the fetcher
   type?: string
   body?: string
   page_url?: string
@@ -36,6 +37,7 @@ export interface FeedbackSender {
 }
 
 export interface PrototypeFeedbackItem {
+  id?: string // Firestore doc id; carried for the note writer, never rendered into a prompt
   type: string
   body: string
   path: string | null // route the report came from, e.g. "/checkout" — host/query stripped
@@ -94,7 +96,7 @@ function senderOf(r: RawFeedbackRow): FeedbackSender | null {
   return { address, verified: r.submitter_email_verified === true || signedIn }
 }
 
-function senderLabel(sender: FeedbackSender | null | undefined): string {
+export function senderLabel(sender: FeedbackSender | null | undefined): string {
   if (!sender) return 'sender unknown'
   return sender.verified ? `from ${sender.address}` : `from ${sender.address}, unconfirmed`
 }
@@ -120,6 +122,7 @@ export function summarizePrototypeFeedback(rows: RawFeedbackRow[], nowMs: number
   let used = 0
   for (const r of open) {
     const item: PrototypeFeedbackItem = {
+      id: typeof r.id === 'string' ? r.id : undefined,
       type: typeof r.type === 'string' && r.type ? r.type : 'other',
       body: truncate(r.body as string),
       path: pathFromUrl(r.page_url),
@@ -171,6 +174,8 @@ You still cannot see the live screen yourself, so don't invent UI details beyond
 Each report says who sent it. An address marked "unconfirmed" is the one the report came with; the app did not check it. Refer to it normally ("the report from …"). Only when it matters who said something, or the maker asks who sent a report, say the address is unconfirmed. "sender unknown" means the report came with no address; say so if asked.
 
 A report marked "new since your last conversation" arrived after you last spoke with the maker. Say that there are new reports when it fits; do not read the list out.
+
+When the maker decides what to do with a report (not worth doing, already fine, or to be fixed), it is closed after this conversation and not shown again. If their answer is unclear, ask what they want done with it. Never say a report is already closed.
 
 ${lines.join('\n')}${countsBlock}
 `.trim()

@@ -39,7 +39,7 @@ export async function fetchPrototypeFeedback(
   // Merge, dedupe by doc id, newest first.
   const byId = new Map<string, Record<string, unknown>>()
   for (const snap of snaps) {
-    for (const d of snap.docs) byId.set(d.id, d.data() as Record<string, unknown>)
+    for (const d of snap.docs) byId.set(d.id, { ...(d.data() as Record<string, unknown>), id: d.id })
   }
   // Archived rows (#232), and rows still stored as spam before the #281
   // backfill archives them, are dropped in memory after the fetch: they are
