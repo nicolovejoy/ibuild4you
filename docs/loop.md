@@ -122,10 +122,14 @@ GitHub. Opening the link again goes to the same issue. Who may use it: the same
 people who may press **Convert to GitHub issue** (system admins, and the app's
 Garm owners and collaborators). The route claims the item for 60 s
 (`github_issue_claim_at`) before calling GitHub, so two tabs or a double click
-make one issue; the second caller gets 409 and the page retries until the
-first is done. If the repo is missing, the item is gone, the visitor lacks
-access or GitHub fails, the page says so above the inbox and the item is still
-there to retry.
+make one issue; the second caller gets 409, and the page retries for about 20
+seconds, then offers Try again. If the repo is missing, the item is gone or GitHub
+fails, the page says so above the inbox and the item is still there to retry. A
+visitor with no access to the app is sent to the dashboard and nothing is made;
+one who can see the app but may not make issues (a Garm viewer) sees a message
+saying so. The GitHub call is cut off after 20 seconds; if that happens the item
+stays claimed for the rest of the 60 seconds, because GitHub may have made the
+issue.
 
 ## Who can see an app's feedback
 

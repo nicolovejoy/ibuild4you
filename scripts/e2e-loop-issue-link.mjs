@@ -9,10 +9,12 @@
 // item gets a fake github_issue_url (https://github.com/nicolovejoy/e2e-no-such-repo/issues/1)
 // for step 4. The item is deleted in a finally block. GitHub is never contacted:
 // step 4 answers any github.com request with a stub page (page.route).
-// The script refuses to run on an app that has a github_repo.
+// The script refuses to run on an app that has a github_repo, and on an answer
+// that does not name the app (it must not trust a missing github_repo then).
 //
 // The Bearer token and the bypass token are never printed. Errors are cut to
-// their first line so headers never reach the output.
+// their first line, and any x-vercel-protection-bypass value in them is
+// replaced with REDACTED, so headers and tokens never reach the output.
 //
 // Usage: node scripts/e2e-loop-issue-link.mjs   (E2E_BASE overrides the target,
 //        E2E_APP the app slug, E2E_SHOTS the screenshot folder)
@@ -30,6 +32,9 @@
 //    and the item stays on screen.
 // 5. A second click on an item that already has an issue goes to that issue
 //    (GitHub is stubbed by `page.route`, so it is never contacted).
+// 6. The console holds no errors beyond the expected ones: the login page's 401,
+//    the no-repo 400, and on preview the Admins panel's 503 (preview has no
+//    Garm Loop key by rule, so GET /api/admin/apps/<slug>/admins answers 503).
 //
 // What it cannot prove, and what covers it instead:
 // 1. The email itself: preview sets FEEDBACK_NOTIFY_SUPPRESS=on, so no
@@ -70,7 +75,8 @@ const check = (label, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'}: ${label}${detail ? ` (${detail})` : ''}`)
   if (!ok) failed = true
 }
-const firstLine = (e) => String(e?.message ?? e).split('\n')[0]
+const redact = (text) => text.replace(/x-vercel-protection-bypass=[^&\s"]+/g, 'x-vercel-protection-bypass=REDACTED')
+const firstLine = (e) => redact(String(e?.message ?? e).split('\n')[0])
 const shot = (page, name) => page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true })
 
 let browser
@@ -111,7 +117,13 @@ try {
   if (app.status !== 200) {
     throw new Error(`GET /api/admin/apps/${SLUG} answered ${app.status}; pick an existing app with E2E_APP`)
   }
-  if (app.body?.app?.github_repo) {
+  // Fail closed: only an answer that names the app can show that it has no repo.
+  if (!app.body?.app?.id) {
+    console.error(`STOP: GET /api/admin/apps/${SLUG} did not return the app, so its github_repo cannot be checked. Nothing was created.`)
+    await browser.close().catch(() => {})
+    process.exit(1)
+  }
+  if (app.body.app.github_repo) {
     console.error(
       `STOP: ${SLUG} has a github_repo, so this script could make a real issue if preview had a GITHUB_TOKEN. Use an app without one (E2E_APP).`
     )
@@ -192,14 +204,27 @@ try {
   check('2d an alert shows the no-repo text', (await alert.count()) > 0)
   const search = await page.evaluate(() => window.location.search)
   check('2e make=issue is gone from the address bar', search === `?id=${fbId}`, search)
-  check('2f the item is still on the page', (await page.getByText(body).count()) > 0)
+  const itemShown = await page
+    .getByText(body)
+    .first()
+    .waitFor({ state: 'visible', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('2f the item is still on the page', itemShown)
   await shot(page, '2-signed-in-no-repo')
 
   // 3. Reload: make=issue is gone, so nothing is posted and no alert shows.
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(4000)
   check('3a reload: still 1 to-github POST', toGithubPosts === 1, `${toGithubPosts} POSTs`)
-  check('3a reload: no alert box', (await page.getByRole('alert').filter({ hasText: NO_REPO_TEXT }).count()) === 0)
+  check('3b reload: no alert box', (await page.getByRole('alert').filter({ hasText: NO_REPO_TEXT }).count()) === 0)
+  const itemShownAfterReload = await page
+    .getByText(body)
+    .first()
+    .waitFor({ state: 'visible', timeout: 10_000 })
+    .then(() => true)
+    .catch(() => false)
+  check('3c reload: the item body text is visible', itemShownAfterReload)
   await shot(page, '3-reload')
 
   // 4. A second click goes to the existing issue. GitHub is stubbed, never contacted.
@@ -227,16 +252,29 @@ try {
   await shot(page, '4-second-click-stub')
 
   // 5. Console. The login page's 401 on /api/users/me and the no-repo 400 are
-  //    expected, and the browser logs both as console errors.
-  const expected = (u) => u === '401 GET /api/users/me' || u === `400 POST ${toGithubPath}`
+  //    expected, and the browser logs both as console errors. So is the Admins
+  //    panel's 503: preview has no Garm Loop key by rule, so
+  //    GET /api/admin/apps/<slug>/admins answers 503 there. A console line
+  //    carries no URL ("... the server responded with a status of 503 ()"), so a
+  //    503 console line is allowed only when every 503 response seen was on that
+  //    path (and at least one was).
+  const adminsPath = `503 GET /api/admin/apps/${SLUG}/admins`
+  const expected = (u) =>
+    u === '401 GET /api/users/me' || u === `400 POST ${toGithubPath}` || u === adminsPath
   const unexpected = failedResponses.filter((u) => !expected(u))
-  const otherConsole = consoleErrors.filter((e) => !/status of (401|400)/.test(e))
+  const all503 = failedResponses.filter((u) => u.startsWith('503 '))
+  const only503OnAdmins = all503.length > 0 && all503.every((u) => u === adminsPath)
+  const otherConsole = consoleErrors.filter((e) => {
+    if (/status of (401|400)/.test(e)) return false
+    if (/status of 503/.test(e)) return !only503OnAdmins
+    return true
+  })
   check(
-    '5 no pageerror and no console error beyond the expected 401 and no-repo 400',
+    '5 no pageerror and no console error beyond the expected 401, no-repo 400 and preview Admins 503',
     otherConsole.length === 0 && unexpected.length === 0,
     `console errors: ${consoleErrors.length}, failed responses: ${failedResponses.join(', ') || 'none'}`
   )
-  for (const e of consoleErrors) console.log(`  console error: ${e.slice(0, 300)}`)
+  for (const e of consoleErrors) console.log(`  console error: ${redact(e).slice(0, 300)}`)
 } catch (e) {
   check('script ran to completion', false, firstLine(e))
 } finally {
