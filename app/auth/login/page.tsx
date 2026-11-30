@@ -11,6 +11,7 @@ import {
 import { requestPasswordReset } from '@/lib/auth/request-reset'
 import { auth } from '@/lib/firebase/client'
 import { authErrorMessage } from '@/lib/auth/password'
+import { safeRedirectPath } from '@/lib/auth/redirect'
 import { useLocale, useMakerCopy } from '@/components/locale-context'
 import { useRouter } from 'next/navigation'
 import { StatusMessage } from '@/components/ui/StatusMessage'
@@ -44,11 +45,11 @@ export default function LoginPage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    const redirect = params.get('redirectTo')
-    if (redirect) setRedirectTo(redirect)
+    const redirect = safeRedirectPath(params.get('redirectTo'))
+    setRedirectTo(redirect)
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) router.push(redirect || '/dashboard')
+      if (user) router.push(redirect)
     })
     return () => unsubscribe()
   }, [router])
