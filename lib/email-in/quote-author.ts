@@ -36,7 +36,7 @@ const MAX_HEADER_LENGTH = 2000
 // An address-shaped token: starts with a letter or digit, so a quote mark
 // before it is left out, and ends at the domain's last label, so a full stop
 // after it is left out.
-const ADDRESS = /[A-Za-z0-9][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+/g
+export const ADDRESS = /[A-Za-z0-9][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+/g
 const WHOLE_ADDRESS = new RegExp(`^${ADDRESS.source}$`)
 // Where the address part starts: an angle group or a [mailto:...] form.
 const GROUP_START = /<|\[mailto:/i

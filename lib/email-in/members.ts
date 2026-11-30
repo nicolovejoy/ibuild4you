@@ -1,7 +1,10 @@
 import type { Firestore } from 'firebase-admin/firestore'
 import { getUserDisplayName } from '@/lib/api/firebase-server-helpers'
 import { formatDisplayName } from '@/lib/copy'
-import { normalizeEmail } from '@/lib/email/normalize'
+import { isValidEmail, normalizeEmail } from '@/lib/email/normalize'
+import { resolveCanonicalEmail } from '@/lib/garm'
+import type { ProjectEmail } from '@/lib/types'
+import { ADDRESS } from './quote-author'
 import type { SenderMember } from './sender'
 
 // The project's member rows with display names resolved, as checkSender and
@@ -80,4 +83,65 @@ export async function loadSenderMembers(
       }
     })
   )
+}
+
+// Garm lookups are one network call each, so a read asks about this many
+// unknown addresses at most; the rest stay non-members.
+export const ALIAS_LOOKUP_MAX = 5
+
+// A longer word cannot hold an address (254 is the longest one). Words are cut
+// at whitespace before the address pattern runs, so one very long word in an
+// email cannot make the pattern slow.
+const MAX_WORD_LENGTH = 320
+
+// The address-shaped tokens in a text, normalized and de-duplicated, in order
+// of first appearance.
+export function addressesIn(text: string): string[] {
+  const found = new Set<string>()
+  for (const word of text.split(/\s+/)) {
+    if (word.length > MAX_WORD_LENGTH || !word.includes('@')) continue
+    // matchAll copies the /g pattern, so its state is not shared.
+    for (const match of word.matchAll(ADDRESS)) found.add(normalizeEmail(match[0]))
+  }
+  return [...found]
+}
+
+// The addresses in the text of these emails: where the quote headers that the
+// reading credits to a member are.
+export function emailAddressesOf(emails: ProjectEmail[]): string[] {
+  return addressesIn(emails.map((e) => e.text).join('\n'))
+}
+
+// Adds a copy of a member's row under each address that Garm knows as an alias
+// of that member, so the sender check and the quote reading (which only match
+// addresses against rows) treat the alias as the member. An address that any row
+// already holds is not asked about, so a removed member's own address stays
+// removed. An alias of a removed member adds nothing. Garm being down means no
+// rows are added (resolveCanonicalEmail gives the address back unchanged).
+export async function withAliasRows(
+  members: SenderMember[],
+  addresses: string[]
+): Promise<SenderMember[]> {
+  const held = new Set(
+    members.flatMap((m) => [normalizeEmail(m.email), normalizeEmail(m.also_signs_in_as)])
+  )
+  const unknown = [
+    ...new Set(addresses.filter(isValidEmail).map(normalizeEmail)),
+  ]
+    .filter((address) => !held.has(address))
+    .slice(0, ALIAS_LOOKUP_MAX)
+  if (unknown.length === 0) return members
+
+  const canonicals = await Promise.all(unknown.map((address) => resolveCanonicalEmail(address)))
+  const added: SenderMember[] = []
+  unknown.forEach((address, i) => {
+    const canonical = canonicals[i]
+    if (canonical === address) return
+    for (const m of members) {
+      if (m.removed_at) continue
+      if (normalizeEmail(m.email) !== canonical && normalizeEmail(m.also_signs_in_as) !== canonical) continue
+      added.push({ ...m, email: address, also_signs_in_as: undefined })
+    }
+  })
+  return added.length > 0 ? [...members, ...added] : members
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, getProjectRole, requireRole } from '@/lib/api/firebase-server-helpers'
 import { listProjectEmails } from '@/lib/email-in/store'
-import { emailProjectOf, loadSenderMembers } from '@/lib/email-in/members'
+import { emailAddressesOf, emailProjectOf, loadSenderMembers, withAliasRows } from '@/lib/email-in/members'
 import { readProjectEmails } from '@/lib/email-in/reading'
 
 // Ids are Firestore document ids and short; anything longer is not one.
@@ -54,8 +54,12 @@ export async function GET(request: Request) {
   if (index < 0) {
     return NextResponse.json({ error: 'Email not found' }, { status: 404 })
   }
-  const members = await loadSenderMembers(db, emailProjectOf(projectId, projectDoc.data()))
-  const readings = readProjectEmails(emails.slice(0, index + 1), members)
+  const read = emails.slice(0, index + 1)
+  const members = await withAliasRows(
+    await loadSenderMembers(db, emailProjectOf(projectId, projectDoc.data())),
+    emailAddressesOf(read)
+  )
+  const readings = readProjectEmails(read, members)
   const reading = readings[readings.length - 1]
 
   const { email } = reading
