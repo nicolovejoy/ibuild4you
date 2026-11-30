@@ -25,6 +25,7 @@ import type {
   BriefNote,
   BriefNoteSource,
   BriefNoteLockReversal,
+  BriefNoteReportDecided,
   BriefNoteThumbsDown,
   ProjectEmail,
 } from '@/lib/types'
@@ -40,10 +41,14 @@ import {
   buildNoteUserContent,
   formatEmail,
   type Message as NoteTurn,
+  type NoteOpenReport,
 } from '@/lib/agent/note-prompt'
+import { senderLabel } from '@/lib/agent/prototype-feedback'
 import { logAnthropicCall } from '@/lib/observability/anthropic'
 import { addNote, isEmptyNote, listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { upsertBrief } from '@/lib/api/briefs'
+import { closeDecidedReports } from '@/lib/api/close-reports'
+import { fetchPrototypeFeedback } from '@/lib/api/prototype-feedback'
 import { contestFor, normalizeDecisionText, topicKey } from '@/lib/api/brief-merge'
 import { normalizeResolvedRisks, normalizeRisks } from '@/lib/brief/risks'
 import { isArchivedSession } from '@/lib/sessions/active'
@@ -77,7 +82,9 @@ export const EMPTY_BRIEF: BriefContent = {
 
 // Tools are part of the cached prefix (tools → system), so changing this
 // schema invalidates the system-prompt cache. Don't tweak casually. (The one
-// cache write from adding nothing_new was accepted for #276.)
+// cache write from adding nothing_new was accepted for #276; the one from
+// adding reports_decided, together with the new system prompt text, for the
+// note writer closing reports.)
 const WRITE_NOTE_TOOL = {
   name: 'write_note',
   description:
@@ -127,8 +134,26 @@ const WRITE_NOTE_TOOL = {
           required: ['topic', 'proposed', 'reason'],
         },
       },
+      // Open reports the maker decided on, by the R1..Rn ref the prompt gave.
+      // Code maps the ref back to the report; the model never sees an id.
+      reports_decided: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { ref: { type: 'string' }, decision: { type: 'string' } },
+          required: ['ref', 'decision'],
+        },
+      },
     },
-    required: ['text', 'nothing_new', 'decisions', 'risks_added', 'risks_resolved', 'lock_reversals'],
+    required: [
+      'text',
+      'nothing_new',
+      'decisions',
+      'risks_added',
+      'risks_resolved',
+      'lock_reversals',
+      'reports_decided',
+    ],
   },
 }
 
@@ -360,7 +385,18 @@ const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim() 
 // reversal contests the live brief without a paste, so it needs the maker's own
 // words, never an email or a Builder line alone. Such reversals are cleared
 // here, before the nothing_new check, so they do not count as structured content.
-function coerceNote(raw: Record<string, unknown>, canReverseLocks: boolean) {
+// `canDecideReports` is the same rule for reports_decided: closing a report
+// needs the maker's own words (a maker chat turn or a maker email), never a
+// Builder line or outside-project email alone. `refToId` maps the R1..Rn refs
+// the prompt showed to feedback ids; an unknown ref, an empty decision and a
+// repeated ref are dropped.
+function coerceNote(
+  raw: Record<string, unknown>,
+  canReverseLocks: boolean,
+  canDecideReports: boolean,
+  refToId: Map<string, string>,
+  projectId: string
+) {
   const decisions = Array.isArray(raw.decisions)
     ? raw.decisions
         .filter(
@@ -383,6 +419,23 @@ function coerceNote(raw: Record<string, unknown>, canReverseLocks: boolean) {
           reason: r.reason.trim(),
         }))
     : []
+  const reports_decided: BriefNoteReportDecided[] = []
+  if (canDecideReports && Array.isArray(raw.reports_decided)) {
+    const seen = new Set<string>()
+    for (const r of raw.reports_decided as Array<Record<string, unknown> | null>) {
+      if (!r || typeof r.ref !== 'string') continue
+      const ref = r.ref.trim()
+      const feedbackId = refToId.get(ref)
+      if (!feedbackId) {
+        // The ref only, never the decision text.
+        console.log(JSON.stringify({ event: 'brief.note_report_ref_unknown', project_id: projectId, ref }))
+        continue
+      }
+      if (!nonEmpty(r.decision) || seen.has(feedbackId)) continue
+      seen.add(feedbackId)
+      reports_decided.push({ feedback_id: feedbackId, decision: r.decision.trim() })
+    }
+  }
   const risks_added = normalizeRisks(raw.risks_added)
   const risks_resolved = normalizeResolvedRisks(raw.risks_resolved)
   // nothing_new can only drop text, never structured content: a wrong `true`
@@ -391,7 +444,8 @@ function coerceNote(raw: Record<string, unknown>, canReverseLocks: boolean) {
     decisions.length > 0 ||
     risks_added.length > 0 ||
     risks_resolved.length > 0 ||
-    lock_reversals.length > 0
+    lock_reversals.length > 0 ||
+    reports_decided.length > 0
   const dropText = raw.nothing_new === true && !structured
   return {
     text: !dropText && typeof raw.text === 'string' ? raw.text.trim() : '',
@@ -399,6 +453,7 @@ function coerceNote(raw: Record<string, unknown>, canReverseLocks: boolean) {
     risks_added,
     risks_resolved,
     lock_reversals,
+    reports_decided,
   }
 }
 
@@ -546,6 +601,45 @@ export async function writeNoteForProject(
   // retries the same window.
   const notesSinceCuration = briefDoc ? await listUnfoldedNotes(db, briefDoc.id) : []
 
+  // The open Loop reports the maker may have decided on, as R1..Rn. The model
+  // sees the refs only; refToId is how code gets the ids back. The read is
+  // bonus context: a failure is logged and the note goes ahead with no
+  // reports, so nothing can close from it.
+  const openReports: NoteOpenReport[] = []
+  const refToId = new Map<string, string>()
+  try {
+    const feedback = await fetchPrototypeFeedback(
+      db,
+      projectId,
+      projectSnap.data()?.slug as string | undefined,
+      Date.now()
+    )
+    for (const item of feedback.items) {
+      if (!item.id) continue
+      const ref = `R${openReports.length + 1}`
+      refToId.set(ref, item.id)
+      openReports.push({
+        ref,
+        type: item.type,
+        path: item.path,
+        body: item.body,
+        ageLabel: item.ageLabel,
+        // buildNoteUserContent writes "from <sender>" itself.
+        sender: senderLabel(item.sender).replace(/^from /, ''),
+      })
+    }
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'brief.note_reports_read_failed',
+        project_id: projectId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    )
+    openReports.length = 0
+    refToId.clear()
+  }
+
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
   const callStart = Date.now()
   const response = await client.messages.create({
@@ -569,6 +663,7 @@ export async function writeNoteForProject(
                 .filter(hasText)
                 .map((item) => toTurn(item.kind === 'email' ? cutEmail(item, EMAIL_CONTEXT_CHAR_LIMIT) : item)),
               newMessages: window.filter(hasText).map(toTurn),
+              openReports,
             }),
           },
         ],
@@ -607,7 +702,13 @@ export async function writeNoteForProject(
     ...coerceNote(
       (toolUse.input ?? {}) as Record<string, unknown>,
       // Lock reversals need the maker's own chat turn (see coerceNote).
-      newMessages.some((m) => m.role === 'user' && !m.builder)
+      newMessages.some((m) => m.role === 'user' && !m.builder),
+      // Closing a report needs the maker's words: a chat turn or an email
+      // from the maker (see coerceNote).
+      newMessages.some((m) => m.role === 'user' && !m.builder) ||
+        newEmails.some((item) => item.email.from_role === 'maker' && hasText(item)),
+      refToId,
+      projectId
     ),
     ...(thumbsDown.length > 0 && { thumbs_down: thumbsDown }),
   }
@@ -618,6 +719,7 @@ export async function writeNoteForProject(
   // is best-effort: if it threw after the note was saved, a retry would write
   // a second note over the same messages.
   let noteId: string | null = null
+  let noteBriefId: string | null = null
   if (!isEmptyNote(body)) {
     // Notes need a parent brief doc.
     const briefId = briefDoc
@@ -627,11 +729,14 @@ export async function writeNoteForProject(
     const emailsWithText = newEmails.filter(hasText)
     const hasEmail = emailsWithText.length > 0
     const madeFrom: BriefNoteSource = hasChat && hasEmail ? 'both' : hasEmail ? 'email' : 'chat'
+    // The key is left off the stored note when no report was decided.
+    const { reports_decided: decided, ...bodyRest } = body
     const note: Omit<BriefNote, 'id'> = {
       session_id: sessionId,
       created_at: new Date().toISOString(),
       folded_at: null,
-      ...body,
+      ...bodyRest,
+      ...(decided.length > 0 && { reports_decided: decided }),
       // Stamped by code from the window, never by the model. An email with no
       // text left does not count as email, the same rule as email_sources.
       made_from: madeFrom,
@@ -646,6 +751,7 @@ export async function writeNoteForProject(
       }),
     }
     noteId = await addNote(db, briefId, note)
+    noteBriefId = briefId
   } else {
     // Nothing worth a note. The cursor below still moves, so the stretch is
     // not read again. Ids and counts only, never text.
@@ -653,6 +759,28 @@ export async function writeNoteForProject(
   }
 
   await projectRef.update({ notes_through_at: through })
+
+  // Close the reports the maker decided on. After the window has advanced and
+  // best-effort, like the contest below: a retry would write a second note.
+  // Ids and counts only in the logs, never report or decision text.
+  if (body.reports_decided.length > 0 && noteId) {
+    try {
+      const { closed, skipped } = await closeDecidedReports(db, body.reports_decided, {
+        briefId: noteBriefId!,
+        noteId,
+        now: new Date(),
+      })
+      console.log(
+        JSON.stringify({ event: 'brief.note_reports_closed', project_id: projectId, note_id: noteId, closed, skipped })
+      )
+    } catch (err) {
+      console.error('write_note_report_close_failed', {
+        project_id: projectId,
+        note_id: noteId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
 
   if (body.lock_reversals.length > 0) {
     try {

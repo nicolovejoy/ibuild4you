@@ -68,7 +68,10 @@ export async function foldNotes(
 }
 
 export function isEmptyNote(
-  n: Pick<BriefNote, 'text' | 'decisions' | 'risks_added' | 'risks_resolved' | 'lock_reversals' | 'thumbs_down'>
+  n: Pick<
+    BriefNote,
+    'text' | 'decisions' | 'risks_added' | 'risks_resolved' | 'lock_reversals' | 'thumbs_down' | 'reports_decided'
+  >
 ): boolean {
   return (
     (n.thumbs_down?.length ?? 0) === 0 &&
@@ -76,7 +79,8 @@ export function isEmptyNote(
     n.decisions.length === 0 &&
     n.risks_added.length === 0 &&
     n.risks_resolved.length === 0 &&
-    n.lock_reversals.length === 0
+    n.lock_reversals.length === 0 &&
+    (n.reports_decided?.length ?? 0) === 0
   )
 }
 

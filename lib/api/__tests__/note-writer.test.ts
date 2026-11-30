@@ -87,7 +87,15 @@ function collRef(path: string) {
   }
 }
 
-const db = { collection: (name: string) => collRef(name) } as unknown as FirebaseFirestore.Firestore
+// The close of a decided report runs in a transaction; the fake runs it in place.
+const db = {
+  collection: (name: string) => collRef(name),
+  runTransaction: async (fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      get: (ref: { get: () => Promise<unknown> }) => ref.get(),
+      update: (ref: { update: (p: Data) => Promise<void> }, patch: Data) => ref.update(patch),
+    }),
+} as unknown as FirebaseFirestore.Firestore
 
 const emptyBrief = {
   problem: '',
@@ -1910,6 +1918,203 @@ describe('writeNoteForProject', () => {
       expect(notes()[0]).not.toHaveProperty('email_ids')
       expect(notes()[0]).not.toHaveProperty('email_sources')
       expect(notes()[0]).not.toHaveProperty('email_truncated')
+    })
+  })
+
+  // The open Loop reports the maker may have decided on (the note writer closes
+  // them). The model sees R1..Rn only; code maps refs back to ids.
+  describe('reports decided', () => {
+    const noStructure = { text: '', nothing_new: true, decisions: [], risks_added: [], risks_resolved: [], lock_reversals: [] }
+
+    function seedReport(id: string, created_at: string, extra: Data = {}) {
+      coll('feedback').set(id, {
+        project_id: 'cafe',
+        type: 'idea',
+        body: `Report ${id}`.replace('fb-', 'no. '),
+        status: 'open',
+        created_at,
+        ...extra,
+      })
+    }
+    function seedMakerChat() {
+      seedProject({ slug: 'cafe', notes_through_at: '2026-11-30T09:00:00.000Z' })
+      seedBrief(emptyBrief, '2026-09-01T00:00:00Z')
+      seedSession('s1', '2026-11-30T00:00:00.000Z')
+      seedMessage('m1', 's1', '2026-11-30T10:00:00.000Z', 'Skip the dark mode one, not worth it.')
+    }
+
+    it('lists the open reports of the project slug as R1.. and leaves out closed and archived ones', async () => {
+      seedMakerChat()
+      seedReport('fb-1', '2026-11-20T00:00:00.000Z')
+      seedReport('fb-2', '2026-11-25T00:00:00.000Z')
+      seedReport('fb-3', '2026-11-26T00:00:00.000Z', { status: 'closed' })
+      seedReport('fb-4', '2026-11-27T00:00:00.000Z', { archived_at: '2026-11-28T00:00:00.000Z' })
+      mockMessagesCreate.mockResolvedValue(noteResponse(someNote))
+
+      await writeNoteForProject(db, 'p1')
+
+      const open = userText(lastCall()).split('<open_reports>')[1]
+      expect(open).toContain('R1 [idea] Report no. 2')
+      expect(open).toContain('R2 [idea] Report no. 1')
+      expect(open).not.toContain('Report no. 3')
+      expect(open).not.toContain('Report no. 4')
+      // The model never sees an id.
+      expect(userText(lastCall())).not.toContain('fb-')
+    })
+
+    it('stores a decided report, closes the row with the note id and moves notes_through_at', async () => {
+      seedMakerChat()
+      seedReport('f1', '2026-11-20T00:00:00.000Z', { internal_notes: 'seen' })
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({ ...noStructure, reports_decided: [{ ref: 'R1', decision: 'Not worth doing.' }] })
+      )
+
+      const res = await writeNoteForProject(db, 'p1')
+
+      expect(res.note_id).toBeTruthy()
+      expect(notes()[0].reports_decided).toEqual([{ feedback_id: 'f1', decision: 'Not worth doing.' }])
+      const row = coll('feedback').get('f1')!
+      expect(row.status).toBe('closed')
+      expect(String(row.internal_notes)).toMatch(/^seen\nClosed from the conversation of \d{4}-\d{2}-\d{2}: Not worth doing\.$/)
+      expect(row.closed_by).toEqual({ kind: 'note', brief_id: 'b1', note_id: res.note_id })
+      expect(coll('projects').get('p1')!.notes_through_at).toBe('2026-11-30T10:00:00.000Z')
+    })
+
+    it('drops an unknown ref, a repeated ref and an empty decision', async () => {
+      seedMakerChat()
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      seedReport('f2', '2026-11-19T00:00:00.000Z')
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({
+          ...noStructure,
+          reports_decided: [
+            { ref: 'R1', decision: 'Not worth doing.' },
+            { ref: 'R9', decision: 'Secret decision text.' },
+            { ref: 'R1', decision: 'Changed my mind.' },
+            { ref: 'R2', decision: '   ' },
+          ],
+        })
+      )
+
+      await writeNoteForProject(db, 'p1')
+
+      expect(notes()[0].reports_decided).toEqual([{ feedback_id: 'f1', decision: 'Not worth doing.' }])
+      expect(coll('feedback').get('f2')!.status).toBe('open')
+      const lines = log.mock.calls.map((c) => String(c[0])).filter((l) => l.includes('brief.note_report_ref_unknown'))
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toContain('R9')
+      expect(lines[0]).not.toContain('Secret decision text')
+      log.mockRestore()
+    })
+
+    it('drops reports_decided from a window with only Builder words', async () => {
+      seedProject({ slug: 'cafe', notes_through_at: '2026-11-30T09:00:00.000Z' })
+      seedBrief(emptyBrief, '2026-09-01T00:00:00Z')
+      coll('project_members').set('mem2', { project_id: 'p1', email: 'nico@example.com', role: 'owner' })
+      seedSession('s1', '2026-11-30T00:00:00.000Z')
+      coll('messages').set('m1', {
+        session_id: 's1', created_at: '2026-11-30T10:00:00.000Z', role: 'user',
+        content: 'Close the dark mode one.', sender_email: 'nico@example.com',
+      })
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({ ...noStructure, reports_decided: [{ ref: 'R1', decision: 'Close it.' }] })
+      )
+
+      await writeNoteForProject(db, 'p1')
+
+      expect(notes()).toHaveLength(0)
+      expect(coll('feedback').get('f1')!.status).toBe('open')
+    })
+
+    it('counts a maker email as the maker words that can decide', async () => {
+      seedProject({ slug: 'cafe', notes_through_at: '2026-11-30T09:00:00.000Z' })
+      seedBrief(emptyBrief, '2026-09-01T00:00:00Z')
+      coll('project_emails').set('e1_p1', {
+        project_id: 'p1', from_email: 'bill@example.com', from_name: 'Bill Duris', from_role: 'maker',
+        received_at: '2026-11-30T10:00:00.000Z', sent_at: null, subject: 'Re: the shop',
+        message_id: '<e1@mail>', text: 'Please drop the dark mode idea.', truncated: false, attachments: [],
+      })
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({ ...noStructure, reports_decided: [{ ref: 'R1', decision: 'Dropped.' }] })
+      )
+
+      await writeNoteForProject(db, 'p1')
+
+      expect(notes()[0].reports_decided).toEqual([{ feedback_id: 'f1', decision: 'Dropped.' }])
+      expect(coll('feedback').get('f1')!.status).toBe('closed')
+    })
+
+    it('still writes the note when the feedback read fails, with None for open reports', async () => {
+      seedMakerChat()
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const realCollection = db.collection.bind(db)
+      const spy = vi.spyOn(db, 'collection').mockImplementation(((name: string) => {
+        if (name === 'feedback') throw new Error('feedback read down')
+        return realCollection(name)
+      }) as typeof db.collection)
+      mockMessagesCreate.mockResolvedValue(noteResponse(someNote))
+
+      await writeNoteForProject(db, 'p1')
+
+      spy.mockRestore()
+      expect(userText(lastCall())).toMatch(/<open_reports>\nNone\n<\/open_reports>/)
+      expect(notes()).toHaveLength(1)
+      expect(coll('feedback').get('f1')!.status).toBe('open')
+      expect(err.mock.calls.some((c) => String(c[0]).includes('brief.note_reports_read_failed'))).toBe(true)
+      err.mockRestore()
+    })
+
+    it('keeps the note and the cursor when closing the reports throws', async () => {
+      seedMakerChat()
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const realTx = db.runTransaction
+      db.runTransaction = (async () => {
+        throw new Error('transaction down')
+      }) as typeof db.runTransaction
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({ ...noStructure, reports_decided: [{ ref: 'R1', decision: 'Not worth doing.' }] })
+      )
+
+      const res = await writeNoteForProject(db, 'p1')
+
+      db.runTransaction = realTx
+      expect(res.note_id).toBeTruthy()
+      expect(notes()).toHaveLength(1)
+      expect(coll('projects').get('p1')!.notes_through_at).toBe('2026-11-30T10:00:00.000Z')
+      expect(err.mock.calls.some((c) => c[0] === 'write_note_report_close_failed')).toBe(true)
+      err.mockRestore()
+    })
+
+    it('logs how many reports were closed and skipped, without any text', async () => {
+      seedMakerChat()
+      seedReport('f1', '2026-11-20T00:00:00.000Z')
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      mockMessagesCreate.mockResolvedValue(
+        noteResponse({ ...noStructure, reports_decided: [{ ref: 'R1', decision: 'Hidden words here.' }] })
+      )
+
+      const res = await writeNoteForProject(db, 'p1')
+
+      const line = log.mock.calls.map((c) => String(c[0])).find((l) => l.includes('brief.note_reports_closed'))!
+      expect(JSON.parse(line)).toMatchObject({
+        event: 'brief.note_reports_closed', project_id: 'p1', note_id: res.note_id, closed: 1, skipped: 0,
+      })
+      expect(line).not.toContain('Hidden words here')
+      log.mockRestore()
+    })
+
+    it('leaves reports_decided off a note that decided none', async () => {
+      seedMakerChat()
+      mockMessagesCreate.mockResolvedValue(noteResponse({ ...someNote, reports_decided: [] }))
+
+      await writeNoteForProject(db, 'p1')
+
+      expect(notes()[0]).not.toHaveProperty('reports_decided')
     })
   })
 })
