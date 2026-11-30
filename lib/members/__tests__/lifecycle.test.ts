@@ -32,17 +32,30 @@ describe('planAccessTierChange', () => {
   })
 
   it('errors when the target member is not found', () => {
-    const plan = planAccessTierChange({ members: rows({ id: 'a' }), memberId: 'ghost', newRole: 'builder', now: NOW })
+    const plan = planAccessTierChange({
+      members: rows({ id: 'a' }),
+      memberId: 'ghost',
+      newRole: 'builder',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('errors on an invalid role', () => {
-    const plan = planAccessTierChange({ members: rows({ id: 'a' }), memberId: 'a', newRole: 'wizard', now: NOW })
+    const plan = planAccessTierChange({
+      members: rows({ id: 'a' }),
+      memberId: 'a',
+      newRole: 'wizard',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('refuses to change a removed member (restore first)', () => {
-    const members = rows({ id: 'owner1', role: 'owner' }, { id: 'm', role: 'maker', removed_at: NOW })
+    const members = rows(
+      { id: 'owner1', role: 'owner' },
+      { id: 'm', role: 'maker', removed_at: NOW }
+    )
     const plan = planAccessTierChange({ members, memberId: 'm', newRole: 'builder', now: NOW })
     expect(plan).toHaveProperty('error')
   })
@@ -84,12 +97,20 @@ describe('planRemoveMember', () => {
   })
 
   it('errors when the target is not found', () => {
-    const plan = planRemoveMember({ members: rows({ id: 'a' }), memberId: 'ghost', actorEmail: 'op@x.com', now: NOW })
+    const plan = planRemoveMember({
+      members: rows({ id: 'a' }),
+      memberId: 'ghost',
+      actorEmail: 'op@x.com',
+      now: NOW,
+    })
     expect(plan).toHaveProperty('error')
   })
 
   it('errors when the member is already removed', () => {
-    const members = rows({ id: 'owner1', role: 'owner' }, { id: 'm', role: 'maker', removed_at: NOW })
+    const members = rows(
+      { id: 'owner1', role: 'owner' },
+      { id: 'm', role: 'maker', removed_at: NOW }
+    )
     const plan = planRemoveMember({ members, memberId: 'm', actorEmail: 'op@x.com', now: NOW })
     expect(plan).toHaveProperty('error')
   })
@@ -124,6 +145,52 @@ describe('planRestoreMember', () => {
     const plan = planRestoreMember({ members, memberId: 'm', now: NOW })
     expect(plan).toHaveProperty('error')
   })
+
+  // #306: a row merged away by "also signs in as" is removed; restoring it
+  // would bring back the duplicate the merge took away.
+  it("refuses a row whose email is now another active row's second address", () => {
+    const members = rows(
+      { id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com' },
+      { id: 'gmail', email: 'bill@gmail.com', removed_at: '2026-06-01T00:00:00.000Z' }
+    )
+    expect(planRestoreMember({ members, memberId: 'gmail', now: NOW })).toEqual({
+      error:
+        'bill@gmail.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+    })
+  })
+
+  it("refuses a row whose second address is another active row's email", () => {
+    const members = rows(
+      { id: 'yahoo', email: 'bill@yahoo.com' },
+      {
+        id: 'aol',
+        email: 'bill@aol.com',
+        also_signs_in_as: 'Bill@Yahoo.com',
+        removed_at: '2026-06-01T00:00:00.000Z',
+      }
+    )
+    expect(planRestoreMember({ members, memberId: 'aol', now: NOW })).toEqual({
+      error:
+        'bill@yahoo.com is now a second sign-in address on another member of this brief. Remove it there first, then restore.',
+    })
+  })
+
+  it('still restores when no active row holds its addresses', () => {
+    const members = rows(
+      { id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@yahoo.com' },
+      // Another removed row with the same address does not block.
+      { id: 'old', email: 'bill@gmail.com', removed_at: '2026-05-01T00:00:00.000Z' },
+      {
+        id: 'gmail',
+        email: 'bill@gmail.com',
+        also_signs_in_as: 'bill@work.com',
+        removed_at: '2026-06-01T00:00:00.000Z',
+      }
+    )
+    expect(planRestoreMember({ members, memberId: 'gmail', now: NOW })).toEqual({
+      patch: { removed_at: null, removed_by: null, updated_at: NOW },
+    })
+  })
 })
 
 describe('selfEditError (#245)', () => {
@@ -139,5 +206,12 @@ describe('selfEditError (#245)', () => {
   })
   it('allows when both are empty', () => {
     expect(selfEditError('', '')).toBeNull()
+  })
+  it("refuses when the actor signs in as the row's alias", () => {
+    expect(selfEditError('bill@aol.com', 'Bill@Gmail.com', 'bill@gmail.com')).toBe(MSG)
+  })
+  it('allows another person when the row has an alias', () => {
+    expect(selfEditError('bill@aol.com', 'nico@me.com', 'bill@gmail.com')).toBeNull()
+    expect(selfEditError('bill@aol.com', 'nico@me.com', null)).toBeNull()
   })
 })

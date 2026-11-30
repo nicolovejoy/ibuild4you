@@ -14,12 +14,15 @@
 import type { MemberRole } from '@/lib/types'
 import { isMemberRole } from '@/lib/roles/member-role'
 import { isSelfRow } from '@/lib/members/self'
+import { activeRowHoldingAddress } from '@/lib/members/sign-in-address'
+import { normalizeEmail } from '@/lib/email/normalize'
 
 export interface MemberRow {
   id: string
   email: string
   role: MemberRole
   removed_at?: string | null
+  also_signs_in_as?: string | null // the row's second sign-in address (#306)
 }
 
 export type LifecyclePlan = { patch: Record<string, unknown> } | { error: string }
@@ -49,8 +52,12 @@ export function planAccessTierChange({
 }): LifecyclePlan {
   const target = members.find((m) => m.id === memberId)
   if (!target) return { error: `Member ${memberId} not found on this brief.` }
-  if (!isMemberRole(newRole)) return { error: 'role must be one of: owner, builder, apprentice, maker.' }
-  if (!isActiveMember(target)) return { error: 'This member has been removed. Restore them before changing their access tier.' }
+  if (!isMemberRole(newRole))
+    return { error: 'role must be one of: owner, builder, apprentice, maker.' }
+  if (!isActiveMember(target))
+    return {
+      error: 'This member has been removed. Restore them before changing their access tier.',
+    }
 
   const demotingOwner = target.role === 'owner' && newRole !== 'owner'
   if (demotingOwner && activeOwners(members).length <= 1) {
@@ -86,7 +93,12 @@ export function planRemoveMember({
   return { patch: { removed_at: now, removed_by: actorEmail, updated_at: now } }
 }
 
-/** Reverse a move-out: clear removed_at/removed_by. Errors if not currently removed. */
+/**
+ * Reverse a move-out: clear removed_at/removed_by. Errors if not currently
+ * removed, or when one of the row's addresses now belongs to another active
+ * row (#306: a row merged away by "also signs in as" would come back as the
+ * duplicate the merge removed).
+ */
 export function planRestoreMember({
   members,
   memberId,
@@ -100,6 +112,14 @@ export function planRestoreMember({
   if (!target) return { error: `Member ${memberId} not found on this brief.` }
   if (isActiveMember(target)) return { error: 'This member is already active.' }
 
+  for (const address of [target.email, target.also_signs_in_as]) {
+    if (activeRowHoldingAddress(members, address, memberId)) {
+      return {
+        error: `${normalizeEmail(address)} is now a second sign-in address on another member of this brief. Remove it there first, then restore.`,
+      }
+    }
+  }
+
   return { patch: { removed_at: null, removed_by: null, updated_at: now } }
 }
 
@@ -108,8 +128,12 @@ export function planRestoreMember({
  * another owner does it. Returns the 400 message, or null when the target is
  * someone else (or either email is empty).
  */
-export function selfEditError(targetEmail: string, actorEmail: string): string | null {
-  if (isSelfRow(targetEmail, actorEmail)) {
+export function selfEditError(
+  targetEmail: string,
+  actorEmail: string,
+  targetAlias?: string | null
+): string | null {
+  if (isSelfRow(targetEmail, actorEmail, targetAlias)) {
     return "You can't change your own access on a brief. Ask another owner or an admin."
   }
   return null

@@ -286,6 +286,39 @@ export function useSetMemberRole(projectId: string | undefined) {
   })
 }
 
+// Set or clear a member's second sign-in address (#306). null clears it. When
+// the address already has its own row of the same tier, the server merges that
+// row into this one and returns its id.
+export function useSetAlsoSignsInAs(projectId: string | undefined) {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    // No retry (the app default is one). Every refusal is final, and the save
+    // is not safe to repeat: after a merge, a retry would meet the removed row.
+    retry: false,
+    mutationFn: async ({ memberId, address }: { memberId: string; address: string | null }) => {
+      const res = await apiFetch(`/api/projects/${projectId}/members/${memberId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ also_signs_in_as: address }),
+      })
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to update the second address')
+      }
+      return res.json() as Promise<{
+        ok: boolean
+        also_signs_in_as: string | null
+        merged_member_id: string | null
+      }>
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.members(projectId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.resolveProject(projectId) })
+    },
+  })
+}
+
 // Move a member out of a brief (#106 P2) — non-destructive (sets removed_at).
 // The last owner can't be removed; the API guards it and surfaces the reason.
 export function useRemoveMember(projectId: string | undefined) {

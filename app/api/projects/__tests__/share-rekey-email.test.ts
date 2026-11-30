@@ -10,9 +10,14 @@ const approvedSet = vi.fn()
 const projectGet = vi.fn()
 const membersGet = vi.fn()
 
-// project_members chainable query: .where().where().limit().get()
+// project_members chainable query: .where().where().limit().get() finds the
+// originator's row; .where(project).get() reads the whole roster (#306).
 const membersLimit = vi.fn(() => ({ get: membersGet }))
-const membersWhere = vi.fn(() => ({ where: membersWhere, limit: membersLimit }))
+let rosterRows: Record<string, unknown>[] = []
+const rosterGet = vi.fn(async () => ({
+  docs: rosterRows.map((r) => ({ id: r.id as string, data: () => r })),
+}))
+const membersWhere = vi.fn(() => ({ where: membersWhere, limit: membersLimit, get: rosterGet }))
 
 const mockCollection = vi.fn((name: string) => {
   if (name === 'projects') {
@@ -70,8 +75,87 @@ describe('PATCH /api/projects/share — re-key requester email (#12)', () => {
     })
     membersGet.mockResolvedValue({
       empty: false,
-      docs: [{ ref: { update: memberUpdate }, data: () => ({ email: 'typo@old.com' }) }],
+      docs: [{ id: 'maker-row', ref: { update: memberUpdate }, data: () => ({ email: 'typo@old.com' }) }],
     })
+    rosterRows = []
+  })
+
+  // #306: one address per person. Nothing is written when a check refuses.
+  function expectNothingWritten() {
+    expect(approvedSet).not.toHaveBeenCalled()
+    expect(memberUpdate).not.toHaveBeenCalled()
+    expect(projectUpdate).not.toHaveBeenCalled()
+  }
+
+  it("refuses the caller's own main address when they are signed in with their second address", async () => {
+    rosterRows = [
+      { id: 'b1', email: 'nico@me.com', role: 'builder', also_signs_in_as: 'builder@example.com', removed_at: null },
+    ]
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'Nico@Me.com' }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("You can't set the maker's email to your own.")
+    expectNothingWritten()
+  })
+
+  it("refuses the caller's own second address", async () => {
+    rosterRows = [
+      { id: 'b1', email: 'builder@example.com', role: 'builder', also_signs_in_as: 'builder@gmail.com', removed_at: null },
+    ]
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'builder@gmail.com' }))
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toBe("You can't set the maker's email to your own.")
+    expectNothingWritten()
+  })
+
+  it("refuses the maker row's own second address (409)", async () => {
+    membersGet.mockResolvedValue({
+      empty: false,
+      docs: [
+        {
+          id: 'maker-row',
+          ref: { update: memberUpdate },
+          data: () => ({ email: 'typo@old.com', also_signs_in_as: 'bill@gmail.com' }),
+        },
+      ],
+    })
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'Bill@Gmail.com' }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toBe(
+      "bill@gmail.com is already this member's second sign-in address. Remove it under People first, then change the email."
+    )
+    expectNothingWritten()
+  })
+
+  it("refuses another active row's main address (409)", async () => {
+    rosterRows = [
+      { id: 'maker-row', email: 'typo@old.com', role: 'maker', removed_at: null },
+      { id: 'tom', email: 'tom@example.com', role: 'maker', removed_at: null },
+    ]
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'tom@example.com' }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toBe('tom@example.com already belongs to another member on this brief.')
+    expectNothingWritten()
+  })
+
+  it("refuses another active row's second address (409)", async () => {
+    rosterRows = [
+      { id: 'maker-row', email: 'typo@old.com', role: 'maker', removed_at: null },
+      { id: 'tom', email: 'tom@example.com', role: 'maker', also_signs_in_as: 'tom@gmail.com', removed_at: null },
+    ]
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'tom@gmail.com' }))
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toBe('tom@gmail.com already belongs to another member on this brief.')
+    expectNothingWritten()
+  })
+
+  it('re-keys when only a removed row holds the address', async () => {
+    rosterRows = [
+      { id: 'maker-row', email: 'typo@old.com', role: 'maker', removed_at: null },
+      { id: 'old', email: 'fixed@new.com', role: 'maker', removed_at: '2026-11-01T00:00:00.000Z' },
+    ]
+    const res = await PATCH(patchReq({ project_id: 'proj1', new_email: 'fixed@new.com' }))
+    expect(res.status).toBe(200)
+    expect(memberUpdate).toHaveBeenCalledWith(expect.objectContaining({ email: 'fixed@new.com' }))
   })
 
   it('returns 400 when new_email is missing (passcode reset path retired — PR D)', async () => {

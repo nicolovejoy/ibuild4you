@@ -36,6 +36,8 @@ function membersWhereChain() {
   return {
     // POST reads every matching row (.get()); the PATCH re-key still uses limit(1).
     where: () => ({ get, limit: () => ({ get }) }),
+    // The PATCH re-key also reads the whole roster (.where(project).get(), #306).
+    get,
   }
 }
 

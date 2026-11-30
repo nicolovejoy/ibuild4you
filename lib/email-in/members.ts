@@ -67,8 +67,12 @@ export async function loadSenderMembers(
       // Any truthy removed_at counts as removed, whatever its type.
       const removed_at = d.removed_at ? String(d.removed_at) : null
       const uid = typeof d.user_id === 'string' ? d.user_id : ''
+      // The row's second address (#306), when it has one.
+      const also_signs_in_as =
+        typeof d.also_signs_in_as === 'string' && d.also_signs_in_as ? d.also_signs_in_as : undefined
       return {
         email,
+        also_signs_in_as,
         role: d.role,
         removed_at,
         display_name:

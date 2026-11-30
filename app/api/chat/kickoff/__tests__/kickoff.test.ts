@@ -420,6 +420,32 @@ describe('POST /api/chat/kickoff', () => {
     )
   })
 
+  // #306: a builder signed in with their row's second address is still a builder.
+  it("labels a builder note sent from the builder row's second address", async () => {
+    setup({
+      messages: [
+        msg('user', 3 * HOUR, { sender_email: 'nico@gmail.com', sender_display_name: 'Nico', content: 'Ask about pickup' }),
+        msg('agent', 3 * HOUR),
+      ],
+      lastMakerMessageAt: iso(3 * HOUR),
+      project: { payload_pasted_at: iso(HOUR) },
+    })
+    queryResults.project_members = [
+      {
+        id: 'pm1',
+        data: () => ({ email: 'nico@x.com', also_signs_in_as: 'nico@gmail.com', role: 'owner', brief_role: 'reviewer' }),
+      },
+      { id: 'pm2', data: () => ({ email: 'sam@x.com', role: 'maker', brief_role: 'originator' }) },
+    ]
+    await drain(await POST(makeRequest({ session_id: 'sess-1' })))
+    const sent = capturedStreamArgs?.messages || []
+    expect(sent.map((m) => String(m.content))).toContain('Nico: Ask about pickup')
+    const { buildSystemPromptParts } = await import('@/lib/agent/system-prompt')
+    expect(vi.mocked(buildSystemPromptParts)).toHaveBeenCalledWith(
+      expect.objectContaining({ participants: [{ name: 'Nico', brief_role: 'reviewer', builder: true }] })
+    )
+  })
+
   // #254: builder-side turns are not maker activity.
   it('greets when a tagged builder note is the last message after a maker break', async () => {
     setup({

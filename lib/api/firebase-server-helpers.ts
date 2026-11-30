@@ -4,7 +4,7 @@ import { ADMIN_EMAILS, isAdminEmail } from '@/lib/constants'
 import type { BriefRole, MemberRole, SystemRole } from '@/lib/types'
 import { getCachedUser, setCachedUser } from './auth-cache'
 import { isActiveMember } from '@/lib/members/lifecycle'
-import { findViewerMemberRows } from '@/lib/members/find'
+import { findMemberRowsByAddress, findViewerMemberRows } from '@/lib/members/find'
 import { normalizeEmail } from '@/lib/email/normalize'
 import { garmCheck, resolveCanonicalEmail, GARM_PROJECT } from '@/lib/garm'
 
@@ -100,14 +100,9 @@ export async function getProjectRole(
     return role
   }
 
-  // Also check by email (for users who haven't claimed yet — user_id may differ)
-  const emailSnap = await db
-    .collection('project_members')
-    .where('project_id', '==', projectId)
-    .where('email', '==', email)
-    .get()
-
-  const activeByEmail = emailSnap.docs.find((d) => isActiveMember(d.data()))
+  // Also check by address (for users who haven't claimed yet — user_id may
+  // differ): the row's email, or its second address (#306).
+  const { active: activeByEmail } = await findMemberRowsByAddress(db, projectId, email)
   if (activeByEmail) {
     const role = activeByEmail.data().role as MemberRole
     ctx?.roleCache.set(projectId, role)

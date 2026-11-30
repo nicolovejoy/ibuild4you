@@ -58,7 +58,7 @@ One line per collection. Fields, limits and history are in `docs/data-model.md`;
 
 - **users** — identity, auto-populated from Google sign-in
 - **approved_emails** — per-email approval. Not the sign-in gate (Garm is), but an input to the Garm grant
-- **project_members** — roles owner, builder, apprentice, maker. Nobody can edit their own row
+- **project_members** — roles owner, builder, apprentice, maker. Nobody can edit their own row. A row may carry one second sign-in address, `also_signs_in_as`
 - **projects** — one per maker engagement: agent config, requester, tracking fields, `maker_waiting_since`, `thumbs_down_count`
 - **sessions** — one conversation between maker and agent; snapshots agent config at creation
 - **messages** — role (user/agent), timestamp, optional `file_ids`, `kind`, and the maker's `rating`

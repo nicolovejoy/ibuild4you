@@ -167,12 +167,15 @@ export async function syncGarmGrantForEmail(rawEmail: string): Promise<GarmSyncO
     const isAdmin = ADMIN_EMAILS.includes(email)
     const db = getAdminDb()
 
-    const [memberSnap, approvedDoc] = await Promise.all([
+    // A row counts for the address when it is the row's email or its second
+    // address (also_signs_in_as, #306): the person signs in with either.
+    const [memberSnap, aliasSnap, approvedDoc] = await Promise.all([
       db.collection('project_members').where('email', '==', email).get(),
+      db.collection('project_members').where('also_signs_in_as', '==', email).get(),
       db.collection('approved_emails').doc(email).get(),
     ])
 
-    const members: MemberRowForSync[] = memberSnap.docs.map((d) => ({
+    const members: MemberRowForSync[] = [...memberSnap.docs, ...aliasSnap.docs].map((d) => ({
       role: d.data().role as string,
       removed_at: (d.data().removed_at as string | null | undefined) ?? null,
     }))

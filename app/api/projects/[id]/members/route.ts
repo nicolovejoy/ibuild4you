@@ -53,6 +53,7 @@ export async function GET(
           added_by: (d.added_by as string | undefined) ?? null,
           created_at: (d.created_at as string | undefined) ?? null,
           removed_at: (d.removed_at as string | null | undefined) ?? null,
+          also_signs_in_as: (d.also_signs_in_as as string | null | undefined) ?? null,
         }
       })
     )

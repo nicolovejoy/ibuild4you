@@ -99,6 +99,8 @@ afterEach(() => {
 
 function mockDb({
   members = [] as Array<{ role: string; removed_at?: string | null }>,
+  // Rows that hold the address only as also_signs_in_as (#306)
+  aliasMembers = [] as Array<{ role: string; removed_at?: string | null }>,
   approved = false,
   revokedAt = null as string | null,
 }) {
@@ -106,9 +108,12 @@ function mockDb({
     collection: vi.fn((name: string) => {
       if (name === 'project_members') {
         return {
-          where: vi.fn().mockReturnThis(),
-          get: vi.fn(async () => ({
-            docs: members.map((m) => ({ data: () => m })),
+          where: vi.fn((field: string) => ({
+            get: async () => ({
+              docs: (field === 'also_signs_in_as' ? aliasMembers : members).map((m) => ({
+                data: () => m,
+              })),
+            }),
           })),
         }
       }
@@ -148,6 +153,39 @@ describe('syncGarmGrantForEmail', () => {
       role: 'viewer',
       actor: 'ibuild4you-dual-write',
     })
+  })
+
+  // #306: a person who signs in with their second address has no row under it.
+  it('garm sync upserts a grant for an address held only as an alias', async () => {
+    const { getAdminDb } = await import('@/lib/api/firebase-server-helpers')
+    vi.mocked(getAdminDb).mockReturnValue(
+      mockDb({ aliasMembers: [{ role: 'builder' }], approved: false }) as never
+    )
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await syncGarmGrantForEmail('Bill@Gmail.com')
+
+    const [, opts] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(opts.method).toBe('POST')
+    expect(JSON.parse(opts.body as string)).toMatchObject({
+      email: 'bill@gmail.com',
+      role: 'collaborator',
+    })
+  })
+
+  it('does not count a removed row held through the alias', async () => {
+    const { getAdminDb } = await import('@/lib/api/firebase-server-helpers')
+    vi.mocked(getAdminDb).mockReturnValue(
+      mockDb({ aliasMembers: [{ role: 'builder', removed_at: '2026-01-01' }], approved: false }) as never
+    )
+    const fetchMock = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await syncGarmGrantForEmail('bill@gmail.com')
+
+    const [, opts] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(opts.method).toBe('DELETE')
   })
 
   it('revokes the grant when the last membership is removed (DELETE /api/grants)', async () => {

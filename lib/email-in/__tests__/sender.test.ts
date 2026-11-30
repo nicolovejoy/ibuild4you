@@ -382,6 +382,43 @@ describe('checkSender', () => {
 })
 
 describe('memberForAddress', () => {
+  it('matches also_signs_in_as and names the row', () => {
+    const rows = [
+      {
+        email: 'bduris@aol.com',
+        also_signs_in_as: 'bill@gmail.com',
+        role: 'maker',
+        display_name: 'Bill Duris',
+      },
+    ]
+    expect(memberForAddress('bill@gmail.com', rows)).toEqual({ role: 'maker', name: 'Bill Duris' })
+    expect(memberForAddress('bduris@aol.com', rows)).toEqual({ role: 'maker', name: 'Bill Duris' })
+  })
+
+  it('does not match the alias of a removed row', () => {
+    const rows = [
+      { email: 'a@x.com', also_signs_in_as: 'b@x.com', role: 'maker', removed_at: '2026-11-01' },
+    ]
+    expect(memberForAddress('b@x.com', rows)).toBeNull()
+  })
+
+  it('checkSender keeps from_email as the address the mail came from', () => {
+    const rows = [
+      {
+        email: 'bduris@aol.com',
+        also_signs_in_as: 'bill@gmail.com',
+        role: 'maker',
+        display_name: 'Bill Duris',
+      },
+    ]
+    expect(checkSender({ from: 'Bill <Bill@Gmail.com>', dmarc: 'pass', members: rows })).toEqual({
+      ok: true,
+      from_email: 'bill@gmail.com',
+      from_name: 'Bill Duris',
+      from_role: 'maker',
+    })
+  })
+
   it('gives the role and display name of an active maker row', () => {
     expect(memberForAddress('bduris@aol.com', members)).toEqual({
       role: 'maker',

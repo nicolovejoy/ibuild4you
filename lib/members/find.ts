@@ -7,6 +7,7 @@
 // apart, for callers that need to say "this person was removed".
 
 import { isActiveMember } from '@/lib/members/lifecycle'
+import { normalizeEmail } from '@/lib/email/normalize'
 
 type MemberDoc = FirebaseFirestore.QueryDocumentSnapshot
 
@@ -15,11 +16,11 @@ export interface MemberRows {
   removed: MemberDoc | undefined // a removed row, when there is one
 }
 
-/** The project's membership rows matching one field (user_id or email). */
+/** The project's membership rows matching one field (user_id, email or also_signs_in_as). */
 export async function findMemberRows(
   db: FirebaseFirestore.Firestore,
   projectId: string,
-  field: 'user_id' | 'email',
+  field: 'user_id' | 'email' | 'also_signs_in_as',
   value: string
 ): Promise<MemberRows> {
   const snap = await db
@@ -34,8 +35,33 @@ export async function findMemberRows(
 }
 
 /**
- * The viewer's own rows on a project: by uid first, then by email (a member who
- * has not claimed yet has no user_id). An active row found either way wins over
+ * The project's rows that an address belongs to: the row whose `email` is the
+ * address, or whose `also_signs_in_as` is (#306). A member who signs in with
+ * their second address has no row under it. Two equality queries, merged:
+ * the active row from either wins, and a removed row (by either field) never
+ * gives access.
+ */
+export async function findMemberRowsByAddress(
+  db: FirebaseFirestore.Firestore,
+  projectId: string,
+  address: string
+): Promise<MemberRows> {
+  const normalized = normalizeEmail(address)
+  // An empty address belongs to no row.
+  if (!normalized) return { active: undefined, removed: undefined }
+  const [byEmail, byAlias] = await Promise.all([
+    findMemberRows(db, projectId, 'email', normalized),
+    findMemberRows(db, projectId, 'also_signs_in_as', normalized),
+  ])
+  return {
+    active: byEmail.active ?? byAlias.active,
+    removed: byEmail.removed ?? byAlias.removed,
+  }
+}
+
+/**
+ * The viewer's own rows on a project: by uid first, then by address: their email or
+ * second address (a member who has not claimed yet has no user_id). An active row found either way wins over
  * a removed row found the other way.
  */
 export async function findViewerMemberRows(
@@ -46,6 +72,6 @@ export async function findViewerMemberRows(
 ): Promise<MemberRows> {
   const byUid = await findMemberRows(db, projectId, 'user_id', userId)
   if (byUid.active) return byUid
-  const byEmail = await findMemberRows(db, projectId, 'email', email)
+  const byEmail = await findMemberRowsByAddress(db, projectId, email)
   return { active: byEmail.active, removed: byUid.removed ?? byEmail.removed }
 }

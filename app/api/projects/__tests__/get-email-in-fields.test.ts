@@ -251,6 +251,50 @@ describe('GET /api/projects (the list): removed members', () => {
   })
 })
 
+// #306: a member who signs in with their second address (also_signs_in_as) has
+// no row under it. The list finds the row by that field, with the row's role.
+describe('GET /api/projects (the list): the second address', () => {
+  const REMOVED = '2026-11-01T00:00:00.000Z'
+
+  it('lists a brief for an alias sign-in', async () => {
+    auth.email = 'bill@gmail.com'
+    members = [
+      { project_id: 'p1', user_id: '', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com', role: 'maker' },
+    ]
+    const list = (await get()) as Doc[]
+    expect(list).toHaveLength(1)
+    expect(list[0].id).toBe('p1')
+    expect(list[0].viewer_role).toBe('maker')
+    expect(hasNone(list[0])).toBe(true)
+  })
+
+  it('leaves out a brief whose row was removed, even when the alias matches', async () => {
+    auth.email = 'bill@gmail.com'
+    members = [
+      {
+        project_id: 'p1',
+        user_id: '',
+        email: 'bill@aol.com',
+        also_signs_in_as: 'bill@gmail.com',
+        role: 'maker',
+        removed_at: REMOVED,
+      },
+    ]
+    expect(await get()).toEqual([])
+  })
+
+  it('gives a system admin the role of the row they hold by alias', async () => {
+    auth.systemRoles = ['admin']
+    auth.email = 'nico@gmail.com'
+    members = [
+      { project_id: 'p1', user_id: '', email: 'nico@me.com', also_signs_in_as: 'nico@gmail.com', role: 'maker' },
+    ]
+    const list = (await get()) as Doc[]
+    expect(list.find((p) => p.id === 'p1')!.viewer_role).toBe('maker')
+    expect(list.find((p) => p.id === 'p2')!.viewer_role).toBe('admin')
+  })
+})
+
 describe('GET /api/projects: the addresses of the last reminder', () => {
   for (const role of ['maker', 'apprentice']) {
     it(`leaves last_nudged_to out for role ${role} and keeps the time`, async () => {

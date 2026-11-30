@@ -627,6 +627,15 @@ export const copy = {
       summaryNone: 'No one yet',
       empty: 'No one yet. Invite the person this brief is for, and you get a link to send them.',
       invite: 'Invite someone',
+      // A member's one second sign-in address (#306), set from the People list.
+      alsoSignsInAs: 'Also signs in as',
+      addSignInAddress: 'Add sign-in address',
+      removeSignInAddress: 'Remove',
+      signInAddressLabel: 'Second sign-in address',
+      saveSignInAddress: 'Save',
+      cancelSignInAddress: 'Cancel',
+      mergeConfirm: (alias: string, name: string) =>
+        `${alias} has its own row on this brief. Saving removes that row; ${name} keeps access through this one.`,
     },
     sam: {
       heading: 'Sam',

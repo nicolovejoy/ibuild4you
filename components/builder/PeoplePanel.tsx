@@ -2,10 +2,13 @@
 
 import { useState } from 'react'
 import { Check, Copy, Plus, RotateCw, Trash2 } from 'lucide-react'
+import { Modal } from '@/components/ui/Modal'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { StatusMessage } from '@/components/ui/StatusMessage'
 import {
+  useCurrentUser,
   useProjectMembers,
+  useSetAlsoSignsInAs,
   useSetBriefRole,
   useSetMemberRole,
   useRemoveMember,
@@ -15,6 +18,7 @@ import { copy } from '@/lib/copy'
 import { briefRoleLabel, briefRoleShort } from '@/lib/roles/display'
 import { MEMBER_ROLES, memberRoleLabel } from '@/lib/roles/member-role'
 import { useAuth } from '@/lib/hooks/useAuth'
+import { normalizeEmail } from '@/lib/email/normalize'
 import { isSelfRow } from '@/lib/members/self'
 import { getProjectShareLink } from '@/lib/url'
 import type { Project } from '@/lib/types'
@@ -34,10 +38,71 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const [pendingTierId, setPendingTierId] = useState<string | null>(null)
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
+  // The second-address control (#306): the row whose input is open, the row
+  // whose last save or clear is shown (its refusal), what is typed, and the
+  // address waiting on the merge confirm. The two rows are apart so that
+  // Remove on one row never moves another row's open input to it.
+  const setAlias = useSetAlsoSignsInAs(project.id)
+  const [aliasRowId, setAliasRowId] = useState<string | null>(null)
+  const [aliasSentRowId, setAliasSentRowId] = useState<string | null>(null)
+  const [aliasInputOpen, setAliasInputOpen] = useState(false)
+  const [aliasDraft, setAliasDraft] = useState('')
+  const [mergeAddress, setMergeAddress] = useState<string | null>(null)
   const { user } = useAuth()
+  const { data: currentUser } = useCurrentUser()
+  const isSystemAdmin = currentUser?.system_roles?.includes('admin') ?? false
 
   const active = members?.filter((m) => !m.removed_at) ?? []
   const removed = members?.filter((m) => m.removed_at) ?? []
+
+  const openAliasInput = (memberId: string) => {
+    setAliasRowId(memberId)
+    setAliasSentRowId(null)
+    setAliasInputOpen(true)
+    setAliasDraft('')
+    setAlias.reset()
+  }
+
+  const closeAliasInput = () => {
+    setAliasInputOpen(false)
+    setAliasRowId(null)
+    setAliasSentRowId(null)
+    setAliasDraft('')
+    setMergeAddress(null)
+    setAlias.reset()
+  }
+
+  // Send the address (or null to clear). The server decides; a refusal stays
+  // in setAlias.error and shows on the row it was sent for. Success closes the
+  // input only when it is that row's; another row's open input is left alone.
+  const sendAlias = async (memberId: string, address: string | null) => {
+    setAliasSentRowId(memberId)
+    try {
+      await setAlias.mutateAsync({ memberId, address })
+      if (aliasInputOpen && aliasRowId === memberId) {
+        closeAliasInput()
+      } else {
+        setAliasSentRowId(null)
+      }
+    } catch {
+      // Shown from setAlias.error; the input stays open with what was typed.
+    } finally {
+      setMergeAddress(null)
+    }
+  }
+
+  // Save: when the address is another active row's own email, the server will
+  // merge that row into this one, so ask first.
+  const saveAlias = (memberId: string) => {
+    const address = normalizeEmail(aliasDraft)
+    if (!address) return
+    const otherRow = active.find((m) => m.id !== memberId && normalizeEmail(m.email) === address)
+    if (otherRow) {
+      setMergeAddress(address)
+      return
+    }
+    void sendAlias(memberId, address)
+  }
 
   return (
     <div>
@@ -66,7 +131,11 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
           const isConsole = m.role === 'owner' || m.role === 'builder'
           const confirming = confirmRemoveId === m.id
           // #245: your own row is read-only; the server refuses self-edits too.
-          const isSelf = isSelfRow(m.email, user?.email)
+          const isSelf = isSelfRow(m.email, user?.email, m.also_signs_in_as)
+          // The second address (#306) is editable on any row you may edit, and
+          // on your own only as a system admin (the server applies the same rule).
+          const canEditAlias = !isSelf || isSystemAdmin
+          const editingAlias = aliasInputOpen && aliasRowId === m.id
           return (
             <li key={m.id} className="py-2">
               <div className="flex items-center justify-between gap-3">
@@ -80,6 +149,31 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
                     )}
                   </p>
                   <p className="text-xs text-brand-ink-soft truncate">{m.email}</p>
+                  {m.also_signs_in_as && (
+                    // Only the address truncates; the button stays clickable.
+                    <div className="flex items-center gap-2 min-w-0 text-xs text-brand-ink-soft">
+                      <span className="truncate">
+                        {copy.settings.people.alsoSignsInAs} {m.also_signs_in_as}
+                      </span>
+                      {canEditAlias && (
+                        <button
+                          onClick={() => void sendAlias(m.id, null)}
+                          disabled={setAlias.isPending}
+                          className="shrink-0 text-brand-navy hover:underline disabled:opacity-50"
+                        >
+                          {copy.settings.people.removeSignInAddress}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {!m.also_signs_in_as && canEditAlias && !editingAlias && (
+                    <button
+                      onClick={() => openAliasInput(m.id)}
+                      className="text-xs text-brand-navy hover:underline"
+                    >
+                      {copy.settings.people.addSignInAddress}
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {/* Access tier (permission level) — editable for every member but you. */}
@@ -153,6 +247,70 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
                   )}
                 </div>
               </div>
+
+              {editingAlias && (
+                <div className="mt-2">
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="email"
+                      aria-label={copy.settings.people.signInAddressLabel}
+                      value={aliasDraft}
+                      onChange={(e) => setAliasDraft(e.target.value)}
+                      className="flex-1 min-w-0 px-2 py-1 border border-brand-line-strong rounded-md text-xs focus:outline-none focus:ring-1 focus:ring-brand-navy"
+                    />
+                    <button
+                      onClick={() => saveAlias(m.id)}
+                      disabled={setAlias.isPending || !normalizeEmail(aliasDraft)}
+                      className="text-xs font-medium text-white bg-brand-navy rounded px-2 py-1 disabled:opacity-50"
+                    >
+                      {copy.settings.people.saveSignInAddress}
+                    </button>
+                    <button
+                      onClick={closeAliasInput}
+                      className="text-xs text-brand-ink-soft hover:underline px-1"
+                    >
+                      {copy.settings.people.cancelSignInAddress}
+                    </button>
+                  </div>
+                  {setAlias.error && aliasSentRowId === m.id && (
+                    <p role="alert" className="mt-1 text-xs text-red-700">
+                      {(setAlias.error as Error).message}
+                    </p>
+                  )}
+                  <Modal
+                    isOpen={mergeAddress !== null}
+                    onClose={() => setMergeAddress(null)}
+                    title={copy.settings.people.alsoSignsInAs}
+                    size="sm"
+                  >
+                    <p className="text-sm text-brand-charcoal mb-4">
+                      {copy.settings.people.mergeConfirm(mergeAddress ?? '', m.display_name)}
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <button
+                        onClick={() => setMergeAddress(null)}
+                        className="text-xs text-brand-ink-soft hover:underline px-1"
+                      >
+                        {copy.settings.people.cancelSignInAddress}
+                      </button>
+                      <button
+                        onClick={() => void sendAlias(m.id, mergeAddress)}
+                        disabled={setAlias.isPending}
+                        className="text-xs font-medium text-white bg-brand-navy rounded px-2 py-1 disabled:opacity-50"
+                      >
+                        {copy.settings.people.saveSignInAddress}
+                      </button>
+                    </div>
+                  </Modal>
+                </div>
+              )}
+
+              {/* A cleared address that the server refused shows here, since no input is open. */}
+              {!editingAlias && setAlias.error && aliasSentRowId === m.id && (
+                <p role="alert" className="mt-1 text-xs text-red-700">
+                  {(setAlias.error as Error).message}
+                </p>
+              )}
 
               {confirming && (
                 <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-red-50 border border-red-200 p-2">

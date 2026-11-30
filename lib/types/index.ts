@@ -26,6 +26,7 @@ export interface ProjectMemberSummary {
   added_by: string | null
   created_at: string | null
   removed_at: string | null // when this member was moved out of the brief (#106); null = active
+  also_signs_in_as: string | null // the row's one second address (#306); null = none
 }
 
 // System-level roles — platform-wide capabilities (not project-scoped)

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, hasSystemRole } from '@/lib/api/firebase-server-helpers'
 import { normalizeEmail } from '@/lib/email/normalize'
-import { findMemberRows } from '@/lib/members/find'
+import { findMemberRowsByAddress } from '@/lib/members/find'
 
 // POST /api/projects/claim — claim a project that was shared with you
 export async function POST(request: Request) {
@@ -33,9 +33,9 @@ export async function POST(request: Request) {
   // token boundary, but this is an authz decision, so don't depend on that.
   const email = normalizeEmail(auth.email)
 
-  // Check membership by email. Only an active row counts: a removed member
+  // Check membership by email or second address (#306). Only an active row counts: a removed member
   // (removed_at set) can no longer claim (#295).
-  const { active: memberDoc } = await findMemberRows(db, project_id, 'email', email)
+  const { active: memberDoc } = await findMemberRowsByAddress(db, project_id, email)
 
   if (!memberDoc) {
     return NextResponse.json({ error: 'This project was not shared with you' }, { status: 403 })
