@@ -22,6 +22,8 @@ import {
 } from '../members'
 import { memberForAddress, type SenderMember } from '../sender'
 import type { ProjectEmail } from '@/lib/types'
+import { FEEDBACK_INBOX_HOST } from '@/lib/feedback/inbound'
+import { readProjectEmails } from '../reading'
 
 function fakeDb(rows: Record<string, unknown>[]) {
   return {
@@ -138,18 +140,37 @@ describe('withAliasRows', () => {
 })
 
 describe('addressesIn', () => {
-  it('finds addresses in angle brackets, mailto forms and bare text, once each, in order', () => {
+  it('finds addresses in angle groups and mailto forms, once each, in order of appearance', () => {
     const text = [
       'On Mon, Pat Q <Pat.Alt@Example.org> wrote:',
       'From: Lee [mailto:lee@example.net]',
-      'write to sam@example.com or <pat.alt@example.org>.',
+      'Cc: Sam <sam@example.com>, <pat.alt@example.org>',
     ].join('\n')
     expect(addressesIn(text)).toEqual(['pat.alt@example.org', 'lee@example.net', 'sam@example.com'])
   })
 
-  it('returns nothing for a text without addresses, and copes with one very long word', () => {
-    expect(addressesIn('no addresses here')).toEqual([])
+  it('leaves out a bare token, which can never prove who wrote a quote', () => {
+    expect(addressesIn('write to sam@example.com or "pat@example.org" please')).toEqual([])
+  })
+
+  it('leaves out a group that is not one whole address, and the inbox address of the brief', () => {
+    expect(addressesIn('<a@example.org, b@example.org> <"x@example.org"@evil.example>')).toEqual([])
+    expect(addressesIn(`Cc: <capture-ab12@${FEEDBACK_INBOX_HOST}> <Real@Example.org>`)).toEqual([
+      'real@example.org',
+    ])
+  })
+
+  it('reads groups with no spaces around them', () => {
+    expect(addressesIn('From:<long name><pat@example.org>Sent:')).toEqual(['pat@example.org'])
+  })
+
+  it('is quick on very long input', () => {
+    const start = Date.now()
     expect(addressesIn('a'.repeat(50_000))).toEqual([])
+    expect(addressesIn('<' + 'a'.repeat(50_000))).toEqual([])
+    expect(addressesIn('[mailto:'.repeat(6_000))).toEqual([])
+    expect(addressesIn('<' + 'a'.repeat(50_000) + '@' + 'b'.repeat(50_000) + '>')).toEqual([])
+    expect(Date.now() - start).toBeLessThan(1000)
   })
 })
 
@@ -157,8 +178,66 @@ describe('emailAddressesOf', () => {
   it('collects the addresses in the text of the emails, de-duplicated', () => {
     const emails = [
       { text: 'Quote: <a@example.org>' },
-      { text: 'again a@example.org and b@example.org' },
+      { text: 'again <a@example.org> and [mailto:b@example.org]' },
     ] as ProjectEmail[]
     expect(emailAddressesOf(emails)).toEqual(['a@example.org', 'b@example.org'])
+  })
+})
+
+describe('withAliasRows and the quote reading', () => {
+  beforeEach(() => {
+    mockResolve.mockClear()
+    for (const k of Object.keys(ALIASES)) delete ALIASES[k]
+  })
+
+  const ALIAS = 'pat.alt@example.org'
+
+  function emailQuoting(header: string): ProjectEmail {
+    return {
+      id: 'e1',
+      project_id: 'p1',
+      from_email: 'lee@example.net',
+      from_name: 'Lee',
+      from_role: 'builder',
+      received_at: '2026-11-22T18:00:00.000Z',
+      sent_at: null,
+      subject: 'Start screen',
+      message_id: '<m1@example.com>',
+      text: ['Thanks.', '', header, '> I would like the start button to be green.'].join('\n'),
+      truncated: false,
+      attachments: [],
+    }
+  }
+
+  it('credits a quote whose header has the alias in an angle group to the member', async () => {
+    ALIASES[ALIAS] = 'pat@example.com'
+    const email = emailQuoting(`On Nov 22, 2026, at 10:40 AM, Pat Q <${ALIAS}> wrote:`)
+    const members = await withAliasRows([PAT], emailAddressesOf([email]))
+    const [reading] = readProjectEmails([email], members)
+    expect(reading.quotes[0]).toMatchObject({ author: 'member', label: 'Maker (Pat)' })
+  })
+
+  it('credits an owner row as a builder', async () => {
+    ALIASES[ALIAS] = 'pat@example.com'
+    const email = emailQuoting(`On Nov 22, 2026, at 10:40 AM, Pat Q <${ALIAS}> wrote:`)
+    const members = await withAliasRows([{ ...PAT, role: 'owner' }], emailAddressesOf([email]))
+    const [reading] = readProjectEmails([email], members)
+    expect(reading.quotes[0]).toMatchObject({ author: 'member', label: 'Builder (Pat)' })
+  })
+
+  it('still reads the alias as an outsider when it is only a bare token in the header', async () => {
+    ALIASES[ALIAS] = 'pat@example.com'
+    const email = emailQuoting(`On Nov 22, 2026, at 10:40 AM, Pat Q ${ALIAS} wrote:`)
+    const members = await withAliasRows([PAT], emailAddressesOf([email]))
+    expect(mockResolve).not.toHaveBeenCalledWith(ALIAS)
+    const [reading] = readProjectEmails([email], members)
+    expect(reading.quotes[0].author).toBe('outsider')
+  })
+
+  it('adds a row no one can match when the canonical row has an unknown role', async () => {
+    ALIASES[ALIAS] = 'pat@example.com'
+    const result = await withAliasRows([{ ...PAT, role: 'legacy' }], [ALIAS])
+    expect(result).toHaveLength(2)
+    expect(memberForAddress(ALIAS, result)).toBeNull()
   })
 })

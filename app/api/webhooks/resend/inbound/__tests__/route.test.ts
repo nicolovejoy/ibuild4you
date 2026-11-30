@@ -595,6 +595,24 @@ describe('POST /api/webhooks/resend/inbound — project email (email-in)', () =>
     expect(table('projects').get('p1')?.email_in_dropped).toBeUndefined()
   })
 
+  it('an alias of an active member failing DMARC is auth_failed, with the alias address', async () => {
+    const alias = 'bill.alt@example.net'
+    garmAliases[alias] = BILL
+    mockFetchJson(
+      fetchedEmail({
+        from: alias,
+        headers: { from: `"Bill Duris" <${alias}>` },
+        authentication: { spf: 'pass', dkim: 'pass', dmarc: 'fail' },
+      })
+    )
+    const res = await POST(makeRequest(projectEvent({ from: alias })))
+    expect((await res.json()).project_emails).toEqual([{ project_id: 'p1', outcome: 'auth_failed' }])
+    expect(table('project_emails').size).toBe(0)
+    const dropped = table('projects').get('p1')!.email_in_dropped as Doc
+    expect(dropped.auth_failed).toBe(1)
+    expect(dropped.last_auth_failed_from).toBe(alias)
+  })
+
   it('drops the same email when Garm does not know the address', async () => {
     const alias = 'bill.alt@example.net'
     delete garmAliases[alias]

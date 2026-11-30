@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, getProjectRole, requireRole } from '@/lib/api/firebase-server-helpers'
 import { mintEmailInAddress, randomTail } from '@/lib/email-in/address'
 import { listProjectEmails } from '@/lib/email-in/store'
-import { emailAddressesOf, emailProjectOf, loadSenderMembers, withAliasRows } from '@/lib/email-in/members'
+import { emailProjectOf, loadSenderMembers } from '@/lib/email-in/members'
 import { emailPreview, readProjectEmails } from '@/lib/email-in/reading'
 
 const MAX_MINT_ATTEMPTS = 5
@@ -56,13 +56,7 @@ export async function GET(request: Request) {
   // typed in the reading the message route serves, and what counts as typed and
   // new depends on the emails before, so every email of the project is read.
   const emails = await listProjectEmails(db, projectId)
-  const members =
-    emails.length > 0
-      ? await withAliasRows(
-          await loadSenderMembers(db, emailProjectOf(projectId, projectDoc.data())),
-          emailAddressesOf(emails)
-        )
-      : []
+  const members = emails.length > 0 ? await loadSenderMembers(db, emailProjectOf(projectId, projectDoc.data())) : []
   const recent = readProjectEmails(emails, members)
     .slice(-RECENT_EMAILS)
     .reverse()

@@ -36,7 +36,7 @@ const MAX_HEADER_LENGTH = 2000
 // An address-shaped token: starts with a letter or digit, so a quote mark
 // before it is left out, and ends at the domain's last label, so a full stop
 // after it is left out.
-export const ADDRESS = /[A-Za-z0-9][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+/g
+const ADDRESS = /[A-Za-z0-9][A-Za-z0-9._%+'-]*@[A-Za-z0-9.-]+\.[A-Za-z0-9-]+/g
 const WHOLE_ADDRESS = new RegExp(`^${ADDRESS.source}$`)
 // Where the address part starts: an angle group or a [mailto:...] form.
 const GROUP_START = /<|\[mailto:/i
@@ -69,6 +69,27 @@ function stripOpener(text: string): string {
   if (text.slice(0, end).toLowerCase().endsWith('mailto:')) end -= 'mailto:'.length
   while (end > 0 && isOpenerChar(text[end - 1])) end--
   return text.slice(0, end)
+}
+
+// A whole address is at most 254 characters; a longer group is never tried, so
+// the address pattern never runs on a long adversarial string.
+const MAX_ADDRESS_LENGTH = 254
+
+// The addresses held inside an angle group or an Outlook [mailto:...] form in a
+// text, normalized, in order of appearance (repeats kept). These are the only
+// places an address can prove who wrote a quote (headerAddress), and a group
+// counts only when its content is one valid address end to end, as there.
+export function groupAddresses(text: string): string[] {
+  const groups = [...text.matchAll(ANGLE_GROUP), ...text.matchAll(MAILTO_GROUP)]
+  groups.sort((a, b) => a.index - b.index)
+  const addresses: string[] = []
+  for (const group of groups) {
+    const address = group[1].trim().replace(/^mailto:/i, '').trim()
+    if (address.length > MAX_ADDRESS_LENGTH) continue
+    const whole = wholeAddress(address)
+    if (whole) addresses.push(whole)
+  }
+  return addresses
 }
 
 // The author's address in a From: value or an attribution's middle.

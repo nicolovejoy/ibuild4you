@@ -4,7 +4,8 @@ import { formatDisplayName } from '@/lib/copy'
 import { isValidEmail, normalizeEmail } from '@/lib/email/normalize'
 import { resolveCanonicalEmail } from '@/lib/garm'
 import type { ProjectEmail } from '@/lib/types'
-import { ADDRESS } from './quote-author'
+import { FEEDBACK_INBOX_HOST } from '@/lib/feedback/inbound'
+import { groupAddresses } from './quote-author'
 import type { SenderMember } from './sender'
 
 // The project's member rows with display names resolved, as checkSender and
@@ -89,21 +90,14 @@ export async function loadSenderMembers(
 // unknown addresses at most; the rest stay non-members.
 export const ALIAS_LOOKUP_MAX = 5
 
-// A longer word cannot hold an address (254 is the longest one). Words are cut
-// at whitespace before the address pattern runs, so one very long word in an
-// email cannot make the pattern slow.
-const MAX_WORD_LENGTH = 320
-
-// The address-shaped tokens in a text, normalized and de-duplicated, in order
-// of first appearance.
+// The addresses in a text that could prove who wrote a quote: the ones inside
+// an angle group or a [mailto:...] form (a bare token never proves anything, so
+// asking Garm about it would waste a lookup). Normalized, de-duplicated, in order
+// of first appearance. The brief's own address at the inbox domain is never a
+// person, so it is left out.
 export function addressesIn(text: string): string[] {
-  const found = new Set<string>()
-  for (const word of text.split(/\s+/)) {
-    if (word.length > MAX_WORD_LENGTH || !word.includes('@')) continue
-    // matchAll copies the /g pattern, so its state is not shared.
-    for (const match of word.matchAll(ADDRESS)) found.add(normalizeEmail(match[0]))
-  }
-  return [...found]
+  const inboxSuffix = `@${FEEDBACK_INBOX_HOST.toLowerCase()}`
+  return [...new Set(groupAddresses(text))].filter((address) => !address.endsWith(inboxSuffix))
 }
 
 // The addresses in the text of these emails: where the quote headers that the
@@ -116,7 +110,9 @@ export function emailAddressesOf(emails: ProjectEmail[]): string[] {
 // of that member, so the sender check and the quote reading (which only match
 // addresses against rows) treat the alias as the member. An address that any row
 // already holds is not asked about, so a removed member's own address stays
-// removed. An alias of a removed member adds nothing. Garm being down means no
+// removed. An alias of a removed member adds nothing. One direction only: this
+// resolves alias to canonical, so a row whose own email is an alias is not
+// matched by mail from the canonical address or from another alias. Garm being down means no
 // rows are added (resolveCanonicalEmail gives the address back unchanged).
 export async function withAliasRows(
   members: SenderMember[],
