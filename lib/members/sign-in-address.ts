@@ -20,8 +20,9 @@ export interface AliasMemberRow {
 export type AliasPlan =
   | { error: string }
   | {
-      // The target row's update. `also_signs_in_as: DELETE_MARKER` means
-      // "delete the field"; the route maps it to FieldValue.delete().
+      // The target row's update. `also_signs_in_as: DELETE_MARKER` (or
+      // `user_id: DELETE_MARKER`) means "delete the field"; the route maps it
+      // to FieldValue.delete().
       patch: Record<string, unknown>
       // The other row (same person, same tier) to mark removed in the same batch.
       mergeFrom: string | null
@@ -71,14 +72,21 @@ function unique(addresses: string[]): string[] {
  * email is the address, with no alias of its own and the same role. That row
  * is the same person's duplicate; it is returned as `mergeFrom` for the route
  * to remove, and its user_id moves to the target when the target has none.
+ *
+ * Remove means the old address loses access: `claimedByOldAlias` (looked up
+ * by the route) says the account in the row's user_id is the old second
+ * address's. Then a clear or a replace deletes user_id too, so that account
+ * no longer reaches the row; on a merge, the merged row's user_id takes its
+ * place when it has one.
  */
 export function planAlsoSignsInAs(args: {
   members: AliasMemberRow[]
   memberId: string
   address: string | null
   now: string
+  claimedByOldAlias?: boolean
 }): AliasPlan {
-  const { members, memberId, address, now } = args
+  const { members, memberId, address, now, claimedByOldAlias = false } = args
   const target = members.find((m) => m.id === memberId)
   if (!target) return { error: `Member ${memberId} not found on this brief.` }
   // A removed row is out of the brief; planning a merge onto it would remove
@@ -93,8 +101,10 @@ export function planAlsoSignsInAs(args: {
   const oldAlias = normalizeEmail(target.also_signs_in_as)
 
   if (address === null) {
+    const patch: Record<string, unknown> = { also_signs_in_as: DELETE_MARKER, updated_at: now }
+    if (claimedByOldAlias && oldAlias) patch.user_id = DELETE_MARKER
     return {
-      patch: { also_signs_in_as: DELETE_MARKER, updated_at: now },
+      patch,
       mergeFrom: null,
       syncEmails: unique([targetEmail, oldAlias]),
     }
@@ -130,7 +140,11 @@ export function planAlsoSignsInAs(args: {
   }
 
   const patch: Record<string, unknown> = { also_signs_in_as: alias, updated_at: now }
-  if (mergeRow && !target.user_id && mergeRow.user_id) patch.user_id = mergeRow.user_id
+  // The target's own claim is released when it came through the address being replaced.
+  const releasesClaim = claimedByOldAlias && !!oldAlias && oldAlias !== alias
+  const targetHasClaim = !!target.user_id && !releasesClaim
+  if (mergeRow && !targetHasClaim && mergeRow.user_id) patch.user_id = mergeRow.user_id
+  else if (releasesClaim) patch.user_id = DELETE_MARKER
 
   return {
     patch,

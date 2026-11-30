@@ -54,6 +54,12 @@ const mockCollection = vi.fn(() => ({
   doc: vi.fn((id: string) => ({ id, update: mockUpdate })),
 }))
 
+// Firebase Admin Auth, for the account a clear may release (F5).
+const mockGetUser = vi.fn()
+vi.mock('@/lib/firebase/admin', () => ({
+  getAdminAuth: () => ({ getUser: (...args: unknown[]) => mockGetUser(...args) }),
+}))
+
 const mockGetProjectRole = vi.fn()
 vi.mock('@/lib/api/firebase-server-helpers', () => ({
   getAuthenticatedUser: vi.fn(async () => authState),
@@ -278,6 +284,71 @@ describe('PATCH /api/projects/[id]/members/[memberId] { also_signs_in_as }', () 
     expect(data.also_signs_in_as).toEqual(FieldValue.delete())
     expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@aol.com')
     expect(scheduleGarmGrantSyncMock).toHaveBeenCalledWith('bill@gmail.com')
+  })
+
+  // F5: Remove means the old address loses access.
+  describe('the account that claimed the row through the old address', () => {
+    beforeEach(() => {
+      mockGetUser.mockReset()
+      rosterDocs[1].also_signs_in_as = 'bill@gmail.com'
+      rosterDocs[1].user_id = 'claimer-uid'
+    })
+
+    it('a clear releases it when its email is the old address', async () => {
+      mockGetUser.mockResolvedValue({ uid: 'claimer-uid', email: 'Bill@Gmail.com' })
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+      expect(res.status).toBe(200)
+      expect(mockGetUser).toHaveBeenCalledWith('claimer-uid')
+      expect(mockBatchUpdate).toHaveBeenCalledTimes(1)
+      const [ref, data] = mockBatchUpdate.mock.calls[0]
+      expect(ref.id).toBe('m2')
+      expect(data.also_signs_in_as).toEqual(FieldValue.delete())
+      expect(data.user_id).toEqual(FieldValue.delete())
+      expect(mockBatchCommit).toHaveBeenCalledTimes(1)
+    })
+
+    it('a replace releases it too', async () => {
+      mockGetUser.mockResolvedValue({ uid: 'claimer-uid', email: 'bill@gmail.com' })
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: 'bill@yahoo.com' }), { params })
+      expect(res.status).toBe(200)
+      const [, data] = mockBatchUpdate.mock.calls[0]
+      expect(data.also_signs_in_as).toBe('bill@yahoo.com')
+      expect(data.user_id).toEqual(FieldValue.delete())
+    })
+
+    it('keeps user_id when the account is the main address', async () => {
+      mockGetUser.mockResolvedValue({ uid: 'claimer-uid', email: 'bill@aol.com' })
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+      expect(res.status).toBe(200)
+      const [, data] = mockBatchUpdate.mock.calls[0]
+      expect('user_id' in data).toBe(false)
+    })
+
+    it('keeps user_id when the account no longer exists', async () => {
+      mockGetUser.mockRejectedValue(Object.assign(new Error('no user'), { code: 'auth/user-not-found' }))
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+      expect(res.status).toBe(200)
+      const [, data] = mockBatchUpdate.mock.calls[0]
+      expect('user_id' in data).toBe(false)
+    })
+
+    it('answers 500 and writes nothing when the lookup fails otherwise', async () => {
+      mockGetUser.mockRejectedValue(Object.assign(new Error('auth down'), { code: 'auth/internal-error' }))
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+      errorSpy.mockRestore()
+      expect(res.status).toBe(500)
+      expect(mockBatchUpdate).not.toHaveBeenCalled()
+      expect(mockBatchCommit).not.toHaveBeenCalled()
+      expect(scheduleGarmGrantSyncMock).not.toHaveBeenCalled()
+    })
+
+    it('does not look up a row with no user_id', async () => {
+      rosterDocs[1].user_id = null
+      const res = await PATCH(makeReq('PATCH', { also_signs_in_as: null }), { params })
+      expect(res.status).toBe(200)
+      expect(mockGetUser).not.toHaveBeenCalled()
+    })
   })
 
   it('refuses an empty string and non-string values (only null clears)', async () => {

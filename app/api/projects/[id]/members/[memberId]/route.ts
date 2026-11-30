@@ -17,6 +17,8 @@ import {
   type LifecyclePlan,
 } from '@/lib/members/lifecycle'
 import { planAlsoSignsInAs, DELETE_MARKER, type AliasMemberRow } from '@/lib/members/sign-in-address'
+import { getAdminAuth } from '@/lib/firebase/admin'
+import { normalizeEmail } from '@/lib/email/normalize'
 import type { MemberRole } from '@/lib/types'
 import { scheduleGarmGrantSync } from '@/lib/garm-grants'
 
@@ -144,12 +146,43 @@ async function setAlsoSignsInAs(
     )
   }
 
-  const plan = planAlsoSignsInAs({ members, memberId, address: value as string | null, now })
+  // Remove means the old address loses access. When this save clears or
+  // replaces the row's second address and the row is claimed, look up the
+  // account: if it is the old address's, the planner releases the claim too.
+  // A lookup that fails (other than "no such user") stops the save before any
+  // write, so a Remove never reports success while leaving access in place.
+  const target = members.find((m) => m.id === memberId)
+  const oldAlias = normalizeEmail(target?.also_signs_in_as)
+  const newAlias = value === null ? null : normalizeEmail(value as string)
+  let claimedByOldAlias = false
+  if (target?.user_id && !target.removed_at && oldAlias && newAlias !== oldAlias) {
+    try {
+      const account = await getAdminAuth().getUser(target.user_id)
+      claimedByOldAlias = normalizeEmail(account.email) === oldAlias
+    } catch (err) {
+      if ((err as { code?: string } | null)?.code !== 'auth/user-not-found') {
+        console.error('[members] also_signs_in_as_account_lookup_failed', err)
+        return NextResponse.json(
+          { error: 'Could not check which account uses the old address. Nothing was changed; try again.' },
+          { status: 500 }
+        )
+      }
+    }
+  }
+
+  const plan = planAlsoSignsInAs({
+    members,
+    memberId,
+    address: value as string | null,
+    now,
+    claimedByOldAlias,
+  })
   if ('error' in plan) return NextResponse.json({ error: plan.error }, { status: 400 })
 
   const patch = { ...plan.patch }
   const cleared = patch.also_signs_in_as === DELETE_MARKER
   if (cleared) patch.also_signs_in_as = FieldValue.delete()
+  if (patch.user_id === DELETE_MARKER) patch.user_id = FieldValue.delete()
 
   const batch = db.batch()
   batch.update(db.collection('project_members').doc(memberId), patch)

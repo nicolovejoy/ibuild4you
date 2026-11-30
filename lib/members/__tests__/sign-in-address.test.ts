@@ -13,8 +13,13 @@ function rows(...members: Array<Partial<AliasMemberRow> & { id: string }>): Alia
   return members.map((m) => ({ email: `${m.id}@x.com`, role: 'maker', removed_at: null, ...m }))
 }
 
-function plan(members: AliasMemberRow[], memberId: string, address: string | null) {
-  return planAlsoSignsInAs({ members, memberId, address, now: NOW })
+function plan(
+  members: AliasMemberRow[],
+  memberId: string,
+  address: string | null,
+  claimedByOldAlias?: boolean
+) {
+  return planAlsoSignsInAs({ members, memberId, address, now: NOW, claimedByOldAlias })
 }
 
 describe('rowMatchesAddress', () => {
@@ -205,5 +210,45 @@ describe('planAlsoSignsInAs', () => {
       'bill@gmail.com',
       'bill@yahoo.com',
     ])
+  })
+
+  // F5: Remove means the old address loses access. When the account that
+  // claimed the row did so through the old second address, the claim goes too.
+  describe('releasing the account that claimed through the old address', () => {
+    const claimed = () =>
+      rows({ id: 'aol', email: 'bill@aol.com', also_signs_in_as: 'bill@gmail.com', user_id: 'gmail-uid' })
+
+    it('a clear with the flag deletes user_id', () => {
+      expect(plan(claimed(), 'aol', null, true)).toMatchObject({
+        patch: { also_signs_in_as: '__delete__', user_id: '__delete__', updated_at: NOW },
+      })
+    })
+    it('a clear without the flag keeps user_id', () => {
+      const result = plan(claimed(), 'aol', null, false)
+      expect('patch' in result && 'user_id' in result.patch).toBe(false)
+    })
+    it('a replace with the flag deletes user_id', () => {
+      expect(plan(claimed(), 'aol', 'bill@yahoo.com', true)).toMatchObject({
+        patch: { also_signs_in_as: 'bill@yahoo.com', user_id: '__delete__' },
+      })
+    })
+    it('a replace without the flag keeps user_id', () => {
+      const result = plan(claimed(), 'aol', 'bill@yahoo.com')
+      expect('patch' in result && 'user_id' in result.patch).toBe(false)
+    })
+    it('saving the same address again keeps user_id, whatever the flag', () => {
+      const result = plan(claimed(), 'aol', 'Bill@Gmail.com', true)
+      expect('patch' in result && 'user_id' in result.patch).toBe(false)
+    })
+    it("a replace that merges takes the merged row's user_id instead", () => {
+      const members = [
+        ...claimed(),
+        ...rows({ id: 'yahoo', email: 'bill@yahoo.com', user_id: 'yahoo-uid' }),
+      ]
+      expect(plan(members, 'aol', 'bill@yahoo.com', true)).toMatchObject({
+        patch: { also_signs_in_as: 'bill@yahoo.com', user_id: 'yahoo-uid' },
+        mergeFrom: 'yahoo',
+      })
+    })
   })
 })
