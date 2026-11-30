@@ -60,6 +60,7 @@ function noteLines(n: BriefNote): string[] {
   for (const d of n.decisions ?? []) lines.push(c.noteDecision(d.topic, d.decision))
   for (const r of normalizeRisks(n.risks_added)) lines.push(c.noteRiskAdded(riskText(r), riskOwner(r)))
   for (const r of n.risks_resolved ?? []) lines.push(c.noteRiskResolved(resolvedLine(r)))
+  for (const r of n.reports_decided ?? []) lines.push(c.noteReportDecided(r.decision))
   for (const l of n.lock_reversals ?? []) lines.push(c.noteLockReversal(l.topic, l.proposed, l.reason))
   for (const t of n.thumbs_down ?? []) lines.push(c.noteThumbsDown(t.excerpt, t.reason))
   // Email-in: who wrote the emails behind this note, each name once in

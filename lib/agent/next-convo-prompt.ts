@@ -131,6 +131,9 @@ function renderNote(n: BriefNote): string {
   if (n.risks_resolved.length > 0) {
     lines.push('Risks settled:', ...n.risks_resolved.map((r) => `- ${resolvedLine(r)}`))
   }
+  if (n.reports_decided && n.reports_decided.length > 0) {
+    lines.push('Reports decided (closed in Loop):', ...n.reports_decided.map((r) => `- ${r.decision}`))
+  }
   if (n.lock_reversals.length > 0) {
     lines.push(
       'Maker asked to reverse a locked decision (already on the brief as contested):',

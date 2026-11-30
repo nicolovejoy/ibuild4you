@@ -309,6 +309,27 @@ describe('a settled risk keeps its answer', () => {
     expect(p).toContain('Risks settled:\n- Opening hours unclear → Closed on Mondays\n- Hosting')
   })
 
+  it('lists the reports a note decided after the settled risks', () => {
+    const p = buildNextConvoUserContent({
+      ...emptyInput,
+      currentBrief: brief,
+      notes: [note({ reports_decided: [{ feedback_id: 'f1', decision: 'Not worth doing.' }] })],
+      stamp: { brief_version: 7, note_ids: ['noteA1'] },
+    })
+    expect(p).toContain('Reports decided (closed in Loop):\n- Not worth doing.')
+    expect(p.indexOf('Risks settled:')).toBeLessThan(p.indexOf('Reports decided (closed in Loop):'))
+  })
+
+  it('leaves the reports line out when none were decided', () => {
+    const p = buildNextConvoUserContent({
+      ...emptyInput,
+      currentBrief: brief,
+      notes: [note({})],
+      stamp: { brief_version: 7, note_ids: ['noteA1'] },
+    })
+    expect(p).not.toContain('Reports decided')
+  })
+
   it('tells the comms agent to record the answer before dropping the risk', () => {
     expect(NEXT_CONVO_SYSTEM_PROMPT).toMatch(/write its answer into the brief/)
     expect(BRIEF_CURATION_GUIDE).toMatch(/once its answer is recorded in the brief/)
