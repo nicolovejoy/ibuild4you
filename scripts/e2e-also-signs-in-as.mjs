@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Verify on preview that a member's second sign-in address merges a duplicate row (#306):
 //  1. The roster shows one row for the person, with "Also signs in as alias-gmail@example.com".
-//  2. The Gmail row is kept but removed (removed_at set), not deleted.
+//  2. The Gmail row is kept but removed (removed_at set), not deleted, and its merged_into
+//     is the AOL row's id.
 //  3. The AOL row now holds also_signs_in_as and the Gmail row's user_id.
 // Seeds one brief with two maker rows (the AOL row unclaimed, the Gmail row claimed with a
 // made-up user id), drives a headless browser as the test admin through People on the
@@ -45,8 +46,12 @@ await addMember(db, projectId, { user_id: '', email: AOL, role: 'maker', brief_r
 await addMember(db, projectId, { user_id: 'fake-uid', email: GMAIL, role: 'maker', brief_role: 'originator' }, SCENARIO)
 console.log(`seeded ${SLUG} (${projectId})`)
 
-const { browser, page } = await launchLoggedIn({ viewport: { width: 1400, height: 1000 } })
+// Launched inside the try, so a browser that fails to start still gets the seed cleaned up.
+let browser
 try {
+  const launched = await launchLoggedIn({ viewport: { width: 1400, height: 1000 } })
+  browser = launched.browser
+  const page = launched.page
   // The tab is a URL parameter (resolveBuilderTab), so go straight to it.
   // Not networkidle: the builder view keeps live listeners open.
   await page.goto(`${BASE}/projects/${SLUG}?tab=settings`, { waitUntil: 'domcontentloaded' })
@@ -87,17 +92,19 @@ try {
   if (shot) await page.screenshot({ path: shot, fullPage: true })
 
   // Checks 2 and 3: what Firestore holds.
-  const rows = (await db.collection('project_members').where('project_id', '==', projectId).get()).docs.map((d) => d.data())
+  const rows = (await db.collection('project_members').where('project_id', '==', projectId).get()).docs.map((d) => ({ id: d.id, ...d.data() }))
   const gmailRow = rows.find((r) => r.email === GMAIL)
   if (gmailRow?.removed_at) ok('the Gmail row is kept with removed_at set')
   else fail(`the Gmail row is not removed: ${JSON.stringify(gmailRow)}`)
   const aolDoc = rows.find((r) => r.email === AOL)
+  if (aolDoc && gmailRow?.merged_into === aolDoc.id) ok('the Gmail row\'s merged_into is the AOL row\'s id')
+  else fail(`the Gmail row's merged_into is ${gmailRow?.merged_into}, expected ${aolDoc?.id}`)
   if (aolDoc?.also_signs_in_as === GMAIL && aolDoc?.user_id === 'fake-uid') {
     ok('the AOL row holds also_signs_in_as and the Gmail row\'s user_id')
   } else {
     fail(`the AOL row is wrong: also_signs_in_as=${aolDoc?.also_signs_in_as} user_id=${aolDoc?.user_id}`)
   }
 } finally {
-  await browser.close()
+  await browser?.close()
   console.log('cleaned:', await cleanAll(db, { scenario: SCENARIO }))
 }
