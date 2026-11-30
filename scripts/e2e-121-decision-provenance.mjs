@@ -100,7 +100,7 @@ await pasteBox.fill(
     ],
   })
 )
-await page.getByRole('button', { name: 'Import JSON' }).click()
+await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
 await page.waitForTimeout(2500)
 
 decisions = await getDecisions()

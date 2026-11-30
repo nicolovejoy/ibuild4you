@@ -38,7 +38,7 @@ const payload = JSON.stringify({ _payload_type: 'next-convo', brief: { problem: 
 const textarea = page.locator('textarea[placeholder*="next-convo"]')
 await textarea.waitFor({ timeout: 10000 })
 await textarea.fill(payload)
-await page.getByRole('button', { name: 'Import JSON' }).click()
+await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
 await page.waitForTimeout(2500)
 await page.screenshot({ path: `${shotDir}/smoke-221-after-import.png` })
 

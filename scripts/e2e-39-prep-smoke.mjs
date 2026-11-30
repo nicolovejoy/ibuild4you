@@ -184,7 +184,7 @@ const nextConvo = {
   welcome_message: `Welcome back Mara — let's lock scope. (${stamp})`,
 }
 await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(nextConvo))
-await page.getByRole('button', { name: 'Import JSON' }).click()
+await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
 await page.waitForTimeout(3000)
 
 if (page.url().includes('tab=brief')) fail(`case 2: import didn't hand off to Conversations: ${page.url()}`)

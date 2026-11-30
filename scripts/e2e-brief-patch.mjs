@@ -97,7 +97,7 @@ try {
     const put = page
       .waitForResponse((r) => /\/api\/briefs$/.test(r.url()) && r.request().method() === 'PUT', { timeout: 15000 })
       .catch(() => null)
-    await page.getByRole('button', { name: 'Import JSON' }).click()
+    await page.getByRole('button', { name: /^Import JSON$|^Import without/ }).click()
     const r = await put
     await page.waitForTimeout(800)
     return r
