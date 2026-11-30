@@ -38,11 +38,13 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
   const [pendingEmail, setPendingEmail] = useState<string | null>(null)
   const [pendingTierId, setPendingTierId] = useState<string | null>(null)
   const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null)
-  // The second-address control (#306): the row whose input is open (or whose
-  // address was just cleared), what is typed, and the address waiting on the
-  // merge confirm.
+  // The second-address control (#306): the row whose input is open, the row
+  // whose last save or clear is shown (its refusal), what is typed, and the
+  // address waiting on the merge confirm. The two rows are apart so that
+  // Remove on one row never moves another row's open input to it.
   const setAlias = useSetAlsoSignsInAs(project.id)
   const [aliasRowId, setAliasRowId] = useState<string | null>(null)
+  const [aliasSentRowId, setAliasSentRowId] = useState<string | null>(null)
   const [aliasInputOpen, setAliasInputOpen] = useState(false)
   const [aliasDraft, setAliasDraft] = useState('')
   const [mergeAddress, setMergeAddress] = useState<string | null>(null)
@@ -55,6 +57,7 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
 
   const openAliasInput = (memberId: string) => {
     setAliasRowId(memberId)
+    setAliasSentRowId(null)
     setAliasInputOpen(true)
     setAliasDraft('')
     setAlias.reset()
@@ -63,18 +66,24 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
   const closeAliasInput = () => {
     setAliasInputOpen(false)
     setAliasRowId(null)
+    setAliasSentRowId(null)
     setAliasDraft('')
     setMergeAddress(null)
     setAlias.reset()
   }
 
   // Send the address (or null to clear). The server decides; a refusal stays
-  // in setAlias.error and shows under the row's input.
+  // in setAlias.error and shows on the row it was sent for. Success closes the
+  // input only when it is that row's; another row's open input is left alone.
   const sendAlias = async (memberId: string, address: string | null) => {
-    setAliasRowId(memberId)
+    setAliasSentRowId(memberId)
     try {
       await setAlias.mutateAsync({ memberId, address })
-      closeAliasInput()
+      if (aliasInputOpen && aliasRowId === memberId) {
+        closeAliasInput()
+      } else {
+        setAliasSentRowId(null)
+      }
     } catch {
       // Shown from setAlias.error; the input stays open with what was typed.
     } finally {
@@ -141,18 +150,21 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
                   </p>
                   <p className="text-xs text-brand-ink-soft truncate">{m.email}</p>
                   {m.also_signs_in_as && (
-                    <p className="text-xs text-brand-ink-soft truncate">
-                      {copy.settings.people.alsoSignsInAs} {m.also_signs_in_as}
+                    // Only the address truncates; the button stays clickable.
+                    <div className="flex items-center gap-2 min-w-0 text-xs text-brand-ink-soft">
+                      <span className="truncate">
+                        {copy.settings.people.alsoSignsInAs} {m.also_signs_in_as}
+                      </span>
                       {canEditAlias && (
                         <button
                           onClick={() => void sendAlias(m.id, null)}
                           disabled={setAlias.isPending}
-                          className="ml-2 text-brand-navy hover:underline disabled:opacity-50"
+                          className="shrink-0 text-brand-navy hover:underline disabled:opacity-50"
                         >
                           {copy.settings.people.removeSignInAddress}
                         </button>
                       )}
-                    </p>
+                    </div>
                   )}
                   {!m.also_signs_in_as && canEditAlias && !editingAlias && (
                     <button
@@ -260,7 +272,7 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
                       {copy.settings.people.cancelSignInAddress}
                     </button>
                   </div>
-                  {setAlias.error && aliasRowId === m.id && (
+                  {setAlias.error && aliasSentRowId === m.id && (
                     <p role="alert" className="mt-1 text-xs text-red-700">
                       {(setAlias.error as Error).message}
                     </p>
@@ -294,7 +306,7 @@ export function PeoplePanel({ project, onInvite }: { project: Project; onInvite:
               )}
 
               {/* A cleared address that the server refused shows here, since no input is open. */}
-              {!editingAlias && setAlias.error && aliasRowId === m.id && (
+              {!editingAlias && setAlias.error && aliasSentRowId === m.id && (
                 <p role="alert" className="mt-1 text-xs text-red-700">
                   {(setAlias.error as Error).message}
                 </p>

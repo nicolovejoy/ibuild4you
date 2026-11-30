@@ -237,6 +237,65 @@ describe('People panel: also signs in as', () => {
     expect(maya.queryByRole('button', { name: t.addSignInAddress })).toBeNull()
   })
 
+  // F4: the open input belongs to its row. Remove on another row, refused,
+  // shows the refusal on that row and leaves the open input where it was.
+  it("Remove on another row keeps the open input and its draft on its own row", async () => {
+    const message = 'Could not clear the address.'
+    patchAnswer = { status: 400, body: { error: message } }
+    renderPanel()
+    const bill = await rowOf('Bill')
+    fireEvent.click(bill.getByRole('button', { name: t.addSignInAddress }))
+    fireEvent.change(bill.getByLabelText(t.signInAddressLabel), {
+      target: { value: 'bill@yahoo.com' },
+    })
+    const maya = await rowOf('Maya')
+    fireEvent.click(maya.getByRole('button', { name: t.removeSignInAddress }))
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    expect(patches()[0].url).toBe('/api/projects/p1/members/m3')
+    // The refusal shows on Maya's row, not under Bill's input.
+    expect(await maya.findByText(message)).toBeTruthy()
+    expect(bill.queryByText(message)).toBeNull()
+    // Bill's input is still open with his draft; Maya's row has no input.
+    expect((bill.getByLabelText(t.signInAddressLabel) as HTMLInputElement).value).toBe(
+      'bill@yahoo.com'
+    )
+    expect(maya.queryByLabelText(t.signInAddressLabel)).toBeNull()
+    expect(screen.getAllByLabelText(t.signInAddressLabel)).toHaveLength(1)
+  })
+
+  it('Remove on another row, accepted, leaves the open input alone', async () => {
+    patchAnswer = { status: 200, body: { ok: true, also_signs_in_as: null, merged_member_id: null } }
+    renderPanel()
+    const bill = await rowOf('Bill')
+    fireEvent.click(bill.getByRole('button', { name: t.addSignInAddress }))
+    fireEvent.change(bill.getByLabelText(t.signInAddressLabel), {
+      target: { value: 'bill@yahoo.com' },
+    })
+    const maya = await rowOf('Maya')
+    fireEvent.click(maya.getByRole('button', { name: t.removeSignInAddress }))
+    await waitFor(() => expect(patches()).toHaveLength(1))
+    await waitFor(() => expect(maya.queryByRole('button', { name: t.removeSignInAddress })).toBeTruthy())
+    expect((bill.getByLabelText(t.signInAddressLabel) as HTMLInputElement).value).toBe(
+      'bill@yahoo.com'
+    )
+  })
+
+  // F7: a long address is truncated on its own; the Remove button stays outside
+  // the truncating element so it can always be clicked.
+  it('the Remove button is not inside the truncated address', async () => {
+    renderPanel()
+    const maya = await rowOf('Maya')
+    const button = maya.getByRole('button', { name: t.removeSignInAddress })
+    let el: HTMLElement | null = button.parentElement
+    while (el && el.tagName !== 'LI') {
+      expect(el.className).not.toMatch(/\btruncate\b/)
+      el = el.parentElement
+    }
+    // The address itself is still truncated.
+    const address = maya.getByText('maya@work.com', { exact: false })
+    expect(address.className).toMatch(/\btruncate\b/)
+  })
+
   it('removed rows have no control', async () => {
     renderPanel()
     const gone = await screen.findByText('Gone')
