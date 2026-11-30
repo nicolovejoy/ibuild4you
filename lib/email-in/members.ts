@@ -2,7 +2,7 @@ import type { Firestore } from 'firebase-admin/firestore'
 import { getUserDisplayName } from '@/lib/api/firebase-server-helpers'
 import { formatDisplayName } from '@/lib/copy'
 import { isValidEmail, normalizeEmail } from '@/lib/email/normalize'
-import { resolveCanonicalEmail } from '@/lib/garm'
+import { resolveAliasQuietly } from '@/lib/garm'
 import type { ProjectEmail } from '@/lib/types'
 import { FEEDBACK_INBOX_HOST } from '@/lib/feedback/inbound'
 import { groupAddresses } from './quote-author'
@@ -113,7 +113,9 @@ export function emailAddressesOf(emails: ProjectEmail[]): string[] {
 // removed. An alias of a removed member adds nothing. One direction only: this
 // resolves alias to canonical, so a row whose own email is an alias is not
 // matched by mail from the canonical address or from another alias. Garm being down means no
-// rows are added (resolveCanonicalEmail gives the address back unchanged).
+// rows are added (resolveAliasQuietly gives the address back unchanged). The quiet
+// lookup is used on purpose: the check endpoint would record a denial row with a
+// stranger's address in Garm.
 export async function withAliasRows(
   members: SenderMember[],
   addresses: string[]
@@ -128,7 +130,7 @@ export async function withAliasRows(
     .slice(0, ALIAS_LOOKUP_MAX)
   if (unknown.length === 0) return members
 
-  const canonicals = await Promise.all(unknown.map((address) => resolveCanonicalEmail(address)))
+  const canonicals = await Promise.all(unknown.map((address) => resolveAliasQuietly(address)))
   const added: SenderMember[] = []
   unknown.forEach((address, i) => {
     const canonical = canonicals[i]

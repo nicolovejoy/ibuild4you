@@ -99,7 +99,12 @@ export function isGarmDualWriteEnabled(): boolean {
   return process.env.GARM_DUAL_WRITE === 'on'
 }
 
-async function postGrant(email: string, role: GarmGrantRole): Promise<void> {
+// Garm's POST /api/grants answers 409 in exactly one case: the address is an
+// active alias. A check for it is computed on the canonical address, so it needs
+// no grant of its own and a write for it is not an error.
+type PostGrantResult = 'written' | 'alias'
+
+async function postGrant(email: string, role: GarmGrantRole): Promise<PostGrantResult> {
   const url = process.env.GARM_URL
   const key = process.env.GARM_ADMIN_KEY
   if (!url || !key) {
@@ -119,7 +124,9 @@ async function postGrant(email: string, role: GarmGrantRole): Promise<void> {
     }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
+  if (res.status === 409) return 'alias'
   if (!res.ok) throw new Error(`POST /api/grants ${res.status}`)
+  return 'written'
 }
 
 async function revokeGrant(email: string): Promise<void> {
@@ -154,6 +161,9 @@ async function revokeGrant(email: string): Promise<void> {
  * one line (booleans/role only, never the email) and return. Local Firestore
  * remains the source of truth regardless of what happens here.
  *
+ * A 409 from Garm (the address is an alias, so it needs no grant) resolves
+ * 'skipped', not 'failed'.
+ *
  * Resolves with an outcome instead of void so a caller that *wants* to know
  * (the invite path, #174) can warn; fire-and-forget callers ignore it.
  */
@@ -186,7 +196,12 @@ export async function syncGarmGrantForEmail(rawEmail: string): Promise<GarmSyncO
     const decision = computeGrantDecision({ isAdmin, members, isApproved })
 
     if (decision.action === 'upsert') {
-      await postGrant(email, decision.role)
+      if ((await postGrant(email, decision.role)) === 'alias') {
+        // Nothing to retry and nothing for the inviter to fix: 'skipped', which
+        // the invite path does not warn on (it warns only on 'failed').
+        console.log('[garm-dual-write] address is a Garm alias; no grant written')
+        return 'skipped'
+      }
     } else {
       await revokeGrant(email)
     }

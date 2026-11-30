@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { garmCheck, resolveCanonicalEmail, _resetGarmCache } from '../garm'
+import { garmCheck, resolveCanonicalEmail, resolveAliasQuietly, _resetGarmCache } from '../garm'
 
 // =============================================================================
 // Garm authorization client (Garm 1/4). Fail-closed gate over the /gnipahellir
@@ -320,6 +320,141 @@ describe('resolveCanonicalEmail (#169)', () => {
     const r = await garmCheck('alias@example.com', 'ibuild4you', 'viewer')
     expect(r.canonicalEmail).toBe('canon@example.com')
     expect(f).toHaveBeenCalledOnce()
+  })
+})
+
+describe('resolveAliasQuietly', () => {
+  it('returns the canonical email when Garm reports the input is an alias', async () => {
+    vi.stubGlobal(
+      'fetch',
+      mockFetchOnce({ grants: [{ project: 'ibuild4you', role: 'viewer' }], canonical_email: 'Pat@Example.com' })
+    )
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat@example.com')
+  })
+
+  it('returns the normalized input when the address holds no alias', async () => {
+    vi.stubGlobal('fetch', mockFetchOnce({ grants: [] }))
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat.alt@example.org')
+  })
+
+  it('ignores a canonical_email that is not an address', async () => {
+    vi.stubGlobal('fetch', mockFetchOnce({ grants: [], canonical_email: 'nonsense' }))
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat.alt@example.org')
+  })
+
+  it('GETs /gnipahellir/grants with the Bearer key and no body, and never the check endpoint', async () => {
+    const f = mockFetchOnce({ grants: [] })
+    vi.stubGlobal('fetch', f)
+    await resolveAliasQuietly('pat.alt@example.org')
+    const [url, opts] = callArgs(f)
+    expect(url).toBe('https://garm.example.test/gnipahellir/grants?email=pat.alt%40example.org')
+    expect(opts.method ?? 'GET').toBe('GET')
+    expect(opts.body).toBeUndefined()
+    expect(opts.headers.authorization).toBe('Bearer garm_testkey')
+    expect(opts.cache).toBe('no-store')
+    expect(opts.signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('sends a + in the address as %2B', async () => {
+    const f = mockFetchOnce({ grants: [] })
+    vi.stubGlobal('fetch', f)
+    await resolveAliasQuietly('pat+tag@example.org')
+    expect(callArgs(f)[0]).toContain('email=pat%2Btag%40example.org')
+  })
+
+  it('normalizes the input (case and spaces) for the request and the result', async () => {
+    const f = mockFetchOnce({ grants: [] })
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('  Pat.Alt@Example.ORG ')).resolves.toBe('pat.alt@example.org')
+    expect(callArgs(f)[0]).toContain('email=pat.alt%40example.org')
+  })
+
+  it('returns "" for an empty email without calling Garm', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('   ')).resolves.toBe('')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('makes no request when GARM_URL or GARM_KEY is unset', async () => {
+    const f = vi.fn()
+    vi.stubGlobal('fetch', f)
+    delete process.env.GARM_KEY
+    await expect(resolveAliasQuietly('Pat@example.com')).resolves.toBe('pat@example.com')
+    process.env.GARM_KEY = 'garm_testkey'
+    delete process.env.GARM_URL
+    await expect(resolveAliasQuietly('pat@example.com')).resolves.toBe('pat@example.com')
+    expect(f).not.toHaveBeenCalled()
+  })
+
+  it('returns the input and does not cache a 500', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const f = mockFetchOnce({ grants: [], canonical_email: 'pat@example.com' }, { ok: false, status: 500 })
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat.alt@example.org')
+    await resolveAliasQuietly('pat.alt@example.org')
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the input and does not cache a thrown fetch', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const f = vi.fn(async () => {
+      throw new Error('garm down')
+    })
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat.alt@example.org')
+    await resolveAliasQuietly('pat.alt@example.org')
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('returns the input and does not cache a non-JSON body', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const f = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => {
+        throw new SyntaxError('Unexpected token <')
+      },
+    }))
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat.alt@example.org')
+    await resolveAliasQuietly('pat.alt@example.org')
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('caches a 200 answer, alias or not, so a second call does not fetch', async () => {
+    const f = mockFetchOnce({ grants: [], canonical_email: 'pat@example.com' })
+    vi.stubGlobal('fetch', f)
+    await expect(resolveAliasQuietly('pat.alt@example.org')).resolves.toBe('pat@example.com')
+    await expect(resolveAliasQuietly(' PAT.ALT@example.org')).resolves.toBe('pat@example.com')
+    expect(f).toHaveBeenCalledOnce()
+
+    const g = mockFetchOnce({ grants: [] })
+    vi.stubGlobal('fetch', g)
+    await resolveAliasQuietly('stranger@example.net')
+    await resolveAliasQuietly('stranger@example.net')
+    expect(g).toHaveBeenCalledOnce()
+  })
+
+  it('does not share a cache with garmCheck, and _resetGarmCache clears it', async () => {
+    const f = mockFetchOnce({ grants: [] })
+    vi.stubGlobal('fetch', f)
+    await resolveAliasQuietly('pat.alt@example.org')
+    _resetGarmCache()
+    await resolveAliasQuietly('pat.alt@example.org')
+    expect(f).toHaveBeenCalledTimes(2)
+  })
+
+  it('never logs the address on a failure', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.stubGlobal('fetch', mockFetchOnce({}, { ok: false, status: 503 }))
+    await resolveAliasQuietly('pat.alt@example.org')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('boom') }))
+    _resetGarmCache()
+    await resolveAliasQuietly('pat.alt@example.org')
+    const logged = JSON.stringify([...warn.mock.calls, ...err.mock.calls])
+    expect(logged).not.toContain('pat.alt')
   })
 })
 
