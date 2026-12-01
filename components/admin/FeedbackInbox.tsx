@@ -210,7 +210,7 @@ export function FeedbackInbox({
       {error && <div className="text-center text-red-500 py-6">{error}</div>}
 
       {items.length > 0 && (
-        <div className="bg-white rounded-lg border border-gray-200 p-3 flex flex-wrap gap-3 items-center text-sm">
+        <div className="sticky top-0 z-10 shadow-sm bg-white rounded-lg border border-gray-200 p-3 flex flex-wrap gap-3 items-center text-sm">
           <label className="flex items-center gap-2 text-xs text-brand-slate">
             <input type="checkbox" checked={allSelected} onChange={toggleAll} />
             {copy.adminFeedback.selectAll}
