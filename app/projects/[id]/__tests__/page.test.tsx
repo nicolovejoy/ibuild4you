@@ -16,14 +16,19 @@ import ProjectPage from '../page'
 type Answer = Promise<Response>
 const apiFetch = vi.fn<(path: string) => Answer>()
 vi.mock('@/lib/firebase/api-fetch', () => ({ apiFetch: (...a: [string]) => apiFetch(...a) }))
-vi.mock('@/lib/hooks/useAuth', () => ({
-  useAuth: () => ({
+// One auth value for every render, as the real hook keeps it in state. A new
+// user object per render re-runs the page's auto-claim effect on every render:
+// the claim then loops (255 calls in one test), which starved the worker in CI
+// and timed the "after the brief has loaded" tests out.
+vi.mock('@/lib/hooks/useAuth', () => {
+  const auth = {
     user: { uid: 'u1', email: 'viewer@example.com' },
     loading: false,
     isAuthenticated: true,
     signOut: vi.fn(),
-  }),
-}))
+  }
+  return { useAuth: () => auth }
+})
 vi.mock('@/lib/hooks/useApproval', () => ({
   useApproval: () => ({ approved: true, loading: false }),
 }))
@@ -128,6 +133,12 @@ describe('ProjectPage when the brief cannot be shown', () => {
       expect(await screen.findByTestId('project-view')).toBeTruthy()
       return client
     }
+
+    it('claims the brief once', async () => {
+      await renderLoaded()
+      await wait(50)
+      expect(apiFetch.mock.calls.filter(([path]) => path === '/api/projects/claim')).toHaveLength(1)
+    })
 
     // Refetch the page's lookup, then let React Query's batched notification reach the page.
     async function refetchLookup(client: QueryClient) {
