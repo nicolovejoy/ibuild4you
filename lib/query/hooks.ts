@@ -3,7 +3,25 @@ import { apiFetch } from '@/lib/firebase/api-fetch'
 import { queryKeys } from './keys'
 import { PERSIST_MAX_AGE } from './persist'
 import { copy } from '@/lib/copy'
-import type { App, AppWithAccess, AppAdmin, ReadKeyStatus, Project, Session, Message, Brief, BriefNote, BriefVersion, PrepStamp, BriefPatchDrop, BriefPatchSummary, SystemRole, ProjectFile, FileFolder, ProjectMemberSummary } from '@/lib/types'
+import type {
+  App,
+  AppWithAccess,
+  AppAdmin,
+  ReadKeyStatus,
+  Project,
+  Session,
+  Message,
+  Brief,
+  BriefNote,
+  BriefVersion,
+  PrepStamp,
+  BriefPatchDrop,
+  BriefPatchSummary,
+  SystemRole,
+  ProjectFile,
+  FileFolder,
+  ProjectMemberSummary,
+} from '@/lib/types'
 import type { GarmSyncOutcome } from '@/lib/garm-grants'
 
 // --- Current user ---
@@ -110,7 +128,21 @@ export function useShareProject() {
     // a second (2026-11-24). A repeat after a 500 would be safe; the builder can
     // press Share again.
     retry: false,
-    mutationFn: async ({ project_id, email, first_name, last_name, role, brief_role }: { project_id: string; email: string; first_name?: string; last_name?: string; role?: string; brief_role?: string }) => {
+    mutationFn: async ({
+      project_id,
+      email,
+      first_name,
+      last_name,
+      role,
+      brief_role,
+    }: {
+      project_id: string
+      email: string
+      first_name?: string
+      last_name?: string
+      role?: string
+      brief_role?: string
+    }) => {
       const res = await apiFetch('/api/projects/share', {
         method: 'POST',
         body: JSON.stringify({ project_id, email, first_name, last_name, role, brief_role }),
@@ -326,7 +358,9 @@ export function useRemoveMember(projectId: string | undefined) {
 
   return useMutation({
     mutationFn: async (memberId: string) => {
-      const res = await apiFetch(`/api/projects/${projectId}/members/${memberId}`, { method: 'DELETE' })
+      const res = await apiFetch(`/api/projects/${projectId}/members/${memberId}`, {
+        method: 'DELETE',
+      })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         throw new Error(data.error || 'Failed to remove member')
@@ -653,8 +687,10 @@ export function useUpdateBrief() {
       })
       if (!res.ok) {
         const data = await res.json()
-        if (res.status === 409 && data?.error === 'stale_prep') throw new StalePrepError(data as StalePrepInfo)
-        if (res.status === 400 && data?.error === 'patch_no_brief') throw new Error(copy.brief.patchNoBrief)
+        if (res.status === 409 && data?.error === 'stale_prep')
+          throw new StalePrepError(data as StalePrepInfo)
+        if (res.status === 400 && data?.error === 'patch_no_brief')
+          throw new Error(copy.brief.patchNoBrief)
         if (res.status === 400 && data?.error === 'patch_drop_unmatched') {
           throw new PatchDropUnmatchedError(data.unmatched as Required<BriefPatchDrop>)
         }
@@ -763,7 +799,16 @@ export function useRateMessage() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async ({ messageId, rating, reason }: { messageId: string; sessionId: string; rating: 'up' | 'down' | null; reason?: string }) => {
+    mutationFn: async ({
+      messageId,
+      rating,
+      reason,
+    }: {
+      messageId: string
+      sessionId: string
+      rating: 'up' | 'down' | null
+      reason?: string
+    }) => {
       const res = await apiFetch('/api/messages', {
         method: 'PATCH',
         body: JSON.stringify({ message_id: messageId, rating, ...(reason && { reason }) }),
@@ -868,9 +913,7 @@ export function useUploadFiles() {
       sessionId?: string
       files: File[]
     }): Promise<UploadFilesResult> => {
-      const settled = await Promise.allSettled(
-        files.map((f) => uploadOne(f, projectId, sessionId)),
-      )
+      const settled = await Promise.allSettled(files.map((f) => uploadOne(f, projectId, sessionId)))
       const uploaded: ProjectFile[] = []
       const failed: { file: File; error: string }[] = []
       settled.forEach((s, i) => {
@@ -926,7 +969,10 @@ export function useUpdateFileMeta() {
       const body: Record<string, unknown> = {}
       if (pinned !== undefined) body.pinned = pinned
       if (description !== undefined) body.description = description
-      const res = await apiFetch(`/api/files/${fileId}`, { method: 'PATCH', body: JSON.stringify(body) })
+      const res = await apiFetch(`/api/files/${fileId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(body),
+      })
       if (!res.ok) {
         const data = await res.json().catch(() => ({}))
         throw new Error(data?.error || `Update failed (${res.status})`)
@@ -987,7 +1033,13 @@ export function useProjectFolders(projectId: string | undefined) {
 export function useCreateFolder() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ projectId, name }: { projectId: string; name: string }): Promise<FileFolder> => {
+    mutationFn: async ({
+      projectId,
+      name,
+    }: {
+      projectId: string
+      name: string
+    }): Promise<FileFolder> => {
       const res = await apiFetch('/api/folders', {
         method: 'POST',
         body: JSON.stringify({ project_id: projectId, name }),
@@ -1007,7 +1059,14 @@ export function useCreateFolder() {
 export function useRenameFolder() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ folderId, name }: { folderId: string; projectId: string; name: string }): Promise<void> => {
+    mutationFn: async ({
+      folderId,
+      name,
+    }: {
+      folderId: string
+      projectId: string
+      name: string
+    }): Promise<void> => {
       const res = await apiFetch(`/api/folders/${folderId}`, {
         method: 'PATCH',
         body: JSON.stringify({ name }),
@@ -1044,7 +1103,14 @@ export function useDeleteFolder() {
 export function useMoveFile() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ fileId, folderId }: { fileId: string; projectId: string; folderId: string | null }): Promise<void> => {
+    mutationFn: async ({
+      fileId,
+      folderId,
+    }: {
+      fileId: string
+      projectId: string
+      folderId: string | null
+    }): Promise<void> => {
       const res = await apiFetch(`/api/files/${fileId}`, {
         method: 'PATCH',
         body: JSON.stringify({ folder_id: folderId }),
@@ -1174,7 +1240,11 @@ export function useAppAdmins(slug: string | undefined) {
     queryKey: queryKeys.appAdmins(slug),
     queryFn: async () => {
       const res = await apiFetch(`/api/admin/apps/${slug}/admins`)
-      if (!res.ok) throw new HttpError('Failed to load admins', res.status)
+      if (!res.ok) {
+        // Carry the server's code (e.g. `app_hidden`) so the panel can tell it apart.
+        const data = await res.json().catch(() => ({}))
+        throw new HttpError(data?.error || 'Failed to load admins', res.status)
+      }
       return (await res.json()).admins
     },
     enabled: !!slug,
@@ -1194,6 +1264,9 @@ export function useGrantAppAdmin(slug: string) {
       if (!res.ok) throw new HttpError(data?.error || 'Grant failed', res.status)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.appAdmins(slug) }),
+    // No retry (the app default is one). Every Garm refusal is final, and a
+    // grant or revoke should not be sent twice (#311).
+    retry: false,
   })
 }
 
@@ -1209,6 +1282,9 @@ export function useRevokeAppAdmin(slug: string) {
       if (!res.ok) throw new HttpError(data?.error || 'Revoke failed', res.status)
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.appAdmins(slug) }),
+    // No retry (the app default is one). Every Garm refusal is final, and a
+    // grant or revoke should not be sent twice (#311).
+    retry: false,
   })
 }
 
@@ -1285,7 +1361,9 @@ export function useMintBuildStatusKey() {
     mutationFn: async (
       projectId: string
     ): Promise<{ repo: string; key: string; created_at: string; rotated: boolean }> => {
-      const res = await apiFetch(`/api/build-status/key?project_id=${projectId}`, { method: 'POST' })
+      const res = await apiFetch(`/api/build-status/key?project_id=${projectId}`, {
+        method: 'POST',
+      })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new HttpError(data?.error || 'Mint failed', res.status)
       return data
@@ -1299,7 +1377,9 @@ export function useRevokeBuildStatusKey() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: async (projectId: string) => {
-      const res = await apiFetch(`/api/build-status/key?project_id=${projectId}`, { method: 'DELETE' })
+      const res = await apiFetch(`/api/build-status/key?project_id=${projectId}`, {
+        method: 'DELETE',
+      })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new HttpError(data?.error || 'Revoke failed', res.status)
     },

@@ -97,7 +97,9 @@ describe('slug and app', () => {
 
 describe('owner gate', () => {
   beforeEach(() => {
-    mockRequireAppAccess.mockResolvedValue(NextResponse.json({ error: 'Forbidden' }, { status: 403 }))
+    mockRequireAppAccess.mockResolvedValue(
+      NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+    )
   })
   it('403s GET, POST and DELETE and never touches Garm', async () => {
     const r1 = await GET(req('GET'), ctx)
@@ -134,7 +136,7 @@ describe('GET', () => {
   })
   it('maps Garm errors', async () => {
     const cases: Array<[number | null, number, unknown]> = [
-      [404, 404, { error: 'App not found in Garm' }],
+      [404, 404, { error: 'app_hidden' }],
       [403, 403, { error: 'Garm says you are not an owner of this app' }],
       [409, 409, { error: 'Garm rejected the request' }],
       [400, 400, { error: 'Garm rejected the request' }],
@@ -156,7 +158,12 @@ describe('POST', () => {
     const res = await POST(req('POST', { email: '  New@Example.COM ', role: 'collaborator' }), ctx)
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ ok: true })
-    expect(mockGrant).toHaveBeenCalledWith('Owner@x.com', 'byside', 'new@example.com', 'collaborator')
+    expect(mockGrant).toHaveBeenCalledWith(
+      'Owner@x.com',
+      'byside',
+      'new@example.com',
+      'collaborator'
+    )
     expect(res.headers.get('cache-control')).toBe('no-store')
   })
   it('rejects viewer role, bad email, bad JSON', async () => {

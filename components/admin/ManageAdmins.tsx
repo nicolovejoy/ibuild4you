@@ -27,6 +27,9 @@ export function ManageAdmins({ slug }: { slug: string }) {
   const [email, setEmail] = useState('')
   const [role, setRole] = useState<'owner' | 'collaborator'>('collaborator')
   const [actionError, setActionError] = useState<string | null>(null)
+  // Garm no longer lists this app (byside since 2026-11-29): a plain note, not
+  // an error, and nothing to add or remove (#311).
+  const hidden = error instanceof HttpError && error.message === 'app_hidden'
 
   const add = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -59,7 +62,8 @@ export function ManageAdmins({ slug }: { slug: string }) {
       </div>
 
       {isLoading && <div className="text-gray-400 text-sm">{copy.loading}</div>}
-      {error && (
+      {hidden && <p className="text-xs text-gray-500">{t.appHidden}</p>}
+      {error && !hidden && (
         <p role="alert" className="text-xs text-red-500">
           {errorText(error)}
         </p>
@@ -105,34 +109,36 @@ export function ManageAdmins({ slug }: { slug: string }) {
         </table>
       )}
 
-      <form onSubmit={add} className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col text-xs text-brand-slate">
-          <span className="mb-1 uppercase tracking-wide">{t.emailLabel}</span>
-          <input
-            type="email"
-            aria-label={t.emailLabel}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+      {!hidden && (
+        <form onSubmit={add} className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col text-xs text-brand-slate">
+            <span className="mb-1 uppercase tracking-wide">{t.emailLabel}</span>
+            <input
+              type="email"
+              aria-label={t.emailLabel}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className={input}
+            />
+          </label>
+          <select
+            aria-label={t.accessLabel}
+            value={role}
+            onChange={(e) => setRole(e.target.value as 'owner' | 'collaborator')}
             className={input}
-          />
-        </label>
-        <select
-          aria-label={t.accessLabel}
-          value={role}
-          onChange={(e) => setRole(e.target.value as 'owner' | 'collaborator')}
-          className={input}
-        >
-          <option value="owner">{t.roleOwner}</option>
-          <option value="collaborator">{t.roleCollaborator}</option>
-        </select>
-        <button
-          type="submit"
-          disabled={grant.isPending || !email.trim()}
-          className="px-3 py-1.5 text-sm border border-gray-200 rounded text-brand-charcoal hover:border-brand-navy hover:text-brand-navy disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
-        >
-          {t.addAdmin}
-        </button>
-      </form>
+          >
+            <option value="owner">{t.roleOwner}</option>
+            <option value="collaborator">{t.roleCollaborator}</option>
+          </select>
+          <button
+            type="submit"
+            disabled={grant.isPending || !email.trim()}
+            className="px-3 py-1.5 text-sm border border-gray-200 rounded text-brand-charcoal hover:border-brand-navy hover:text-brand-navy disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          >
+            {t.addAdmin}
+          </button>
+        </form>
+      )}
       {actionError && (
         <p role="alert" className="text-xs text-red-500">
           {actionError}
