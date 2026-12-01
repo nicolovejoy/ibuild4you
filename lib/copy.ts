@@ -767,6 +767,9 @@ export const copy = {
     selectedCount: (n: number) => `${n} selected`,
     archiveSelected: 'Archive selected',
     unarchiveSelected: 'Unarchive selected',
+    // #305: bulk state change, the same as the per-item status control.
+    closeSelected: 'Close selected',
+    reopenSelected: 'Reopen selected',
     deleteSelected: 'Delete selected',
     confirmDelete: (n: number) =>
       `Delete ${n} feedback item${n === 1 ? '' : 's'} for good? This cannot be undone. Linked GitHub issues are left alone.`,

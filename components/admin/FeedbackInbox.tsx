@@ -6,7 +6,7 @@ import { ExternalLink, Save, Check, Github, MessageCircle, X } from 'lucide-reac
 import { useApps } from '@/lib/query/hooks'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { copy } from '@/lib/copy'
-import { FEEDBACK_STATUSES } from '@/lib/feedback/status'
+import { FEEDBACK_STATUSES, normalizeFeedbackStatus } from '@/lib/feedback/status'
 import { MAKE_ISSUE_PARAM, MAKE_ISSUE_VALUE } from '@/lib/feedback/issue-link'
 import { MakeIssueOnArrival } from './MakeIssueOnArrival'
 import type { Feedback, FeedbackReply, FeedbackStatus, FeedbackType } from '@/lib/types'
@@ -129,6 +129,14 @@ export function FeedbackInbox({
     runBulk((id) =>
       apiFetch(`/api/admin/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ archived }) })
     )
+  const setSelectedStatus = (status: FeedbackStatus) =>
+    runBulk((id) =>
+      apiFetch(`/api/admin/feedback/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) })
+    )
+  // Each state button shows only when it would change something in the selection.
+  const selectedStatuses = new Set(
+    items.filter((i) => selected.has(i.id)).map((i) => normalizeFeedbackStatus(i.status))
+  )
   const deleteSelected = () => {
     if (!window.confirm(copy.adminFeedback.confirmDelete(selected.size))) return
     runBulk((id) => apiFetch(`/api/admin/feedback/${id}`, { method: 'DELETE' }))
@@ -220,6 +228,26 @@ export function FeedbackInbox({
               >
                 {copy.adminFeedback.archiveSelected}
               </button>
+              {selectedStatuses.has('open') && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setSelectedStatus('closed')}
+                  className="px-3 py-1 text-sm border border-gray-200 rounded hover:border-brand-navy hover:text-brand-navy disabled:opacity-30"
+                >
+                  {copy.adminFeedback.closeSelected}
+                </button>
+              )}
+              {selectedStatuses.has('closed') && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={() => setSelectedStatus('open')}
+                  className="px-3 py-1 text-sm border border-gray-200 rounded hover:border-brand-navy hover:text-brand-navy disabled:opacity-30"
+                >
+                  {copy.adminFeedback.reopenSelected}
+                </button>
+              )}
               {showArchived && (
                 <button
                   type="button"
