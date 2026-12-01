@@ -1,5 +1,5 @@
 import { NOTIFICATION_EMAILS } from '@/lib/constants'
-import { listAppGrants, loopGarmConfigured } from '@/lib/garm-loop'
+import { GarmLoopError, listAppGrants, loopGarmConfigured } from '@/lib/garm-loop'
 
 /**
  * Who gets the new-feedback email for an app: NOTIFICATION_EMAILS first, then
@@ -15,7 +15,10 @@ export async function feedbackRecipients(appSlug: string): Promise<string[]> {
       .filter((g) => g.role === 'owner' || g.role === 'collaborator')
       .map((g) => g.email)
     return [...new Set([...NOTIFICATION_EMAILS, ...people])]
-  } catch {
+  } catch (err) {
+    // A 404 is an app Garm no longer lists (byside since 2026-11-29): expected,
+    // so no log line on every submission (#311).
+    if (err instanceof GarmLoopError && err.status === 404) return [...NOTIFICATION_EMAILS]
     // Never log the error body or any address.
     console.error('[feedback] garm recipients unavailable')
     return [...NOTIFICATION_EMAILS]

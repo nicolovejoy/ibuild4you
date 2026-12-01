@@ -52,7 +52,9 @@ export const copy = {
       // few things from last time.") are gone. sessionMode is still accepted
       // so callers need not change.
       void sessionMode
-      return note ? `New conversation ready for ${projectTitle}. ${note}` : `New conversation ready for ${projectTitle}.`
+      return note
+        ? `New conversation ready for ${projectTitle}. ${note}`
+        : `New conversation ready for ${projectTitle}.`
     },
     body: ({
       projectTitle,
@@ -96,7 +98,13 @@ export const copy = {
       } else {
         about = `Your next conversation about ${projectTitle} is ready on iBuild4you.`
       }
-      const lines = [firstName ? `Hi ${firstName},` : 'Hello,', '', about, '', `Here is your link: ${shareLink}`]
+      const lines = [
+        firstName ? `Hi ${firstName},` : 'Hello,',
+        '',
+        about,
+        '',
+        `Here is your link: ${shareLink}`,
+      ]
       if (canReply) lines.push('', 'Questions? Reply to this email.')
       return lines.join('\n')
     },
@@ -134,7 +142,7 @@ export const copy = {
       'Set a new password here:',
       resetLink,
       '',
-      "If the link has expired by the time you get to it, just tap “Forgot password?” on the sign-in page again — it always works.",
+      'If the link has expired by the time you get to it, just tap “Forgot password?” on the sign-in page again — it always works.',
       '',
       "If you didn't ask for this, you can ignore this email. Nothing changes until you set a new password.",
       '',
@@ -209,7 +217,8 @@ export const copy = {
     importAndRemind: (names: string) => `Import & remind ${names}`,
     importOnlyInsteadOfStart: 'Import without starting',
     importOnlyInsteadOfRemind: 'Import without emailing',
-    followUpStartLine: (n: number, names: string) => `Then starts conversation ${n} and emails ${names}.`,
+    followUpStartLine: (n: number, names: string) =>
+      `Then starts conversation ${n} and emails ${names}.`,
     followUpRemindLine: (n: number, names: string) =>
       `Goes into conversation ${n}, which ${names} has not answered. Then emails ${names} a reminder.`,
     // After an import that stopped on a warning: the same next step, by hand.
@@ -251,7 +260,9 @@ export const copy = {
     ) => {
       const lead = preview ? 'Will not import' : 'Not imported'
       const sentences = [
-        ...unmatched.decisions.map((t) => `${lead}: no decision in the brief has the topic "${t}".`),
+        ...unmatched.decisions.map(
+          (t) => `${lead}: no decision in the brief has the topic "${t}".`
+        ),
         ...unmatched.features.map((t) => `${lead}: no feature in the brief reads "${t}".`),
         ...unmatched.open_risks.map((t) => `${lead}: no risk in the brief reads "${t}".`),
         ...unmatched.queued.map((t) => `${lead}: no queued item in the brief reads "${t}".`),
@@ -274,32 +285,47 @@ export const copy = {
         const used = parts.filter(([n]) => n > 0)
         if (used.length === 0) return null
         return used
-          .map(([n, label], i) => (i === 0 ? `${n} ${plural(n, noun[0], noun[1])} ${label}` : `${n} ${label}`))
+          .map(([n, label], i) =>
+            i === 0 ? `${n} ${plural(n, noun[0], noun[1])} ${label}` : `${n} ${label}`
+          )
           .join(', ')
       }
       const groups = [
-        group(['decision', 'decisions'], [
-          [s.decisions_revised, 'revised'],
-          [s.decisions_added, 'added'],
-          [s.decisions_dropped, 'dropped'],
-        ]),
-        group(['risk', 'risks'], [
-          [s.risks_added, 'added'],
-          [s.risks_changed, 'changed'],
-          [s.risks_dropped, 'dropped'],
-        ]),
-        group(['feature', 'features'], [
-          [s.features_added, 'added'],
-          [s.features_dropped, 'dropped'],
-        ]),
-        group(['queued item', 'queued items'], [
-          [s.queued_added, 'added'],
-          [s.queued_dropped, 'dropped'],
-        ]),
+        group(
+          ['decision', 'decisions'],
+          [
+            [s.decisions_revised, 'revised'],
+            [s.decisions_added, 'added'],
+            [s.decisions_dropped, 'dropped'],
+          ]
+        ),
+        group(
+          ['risk', 'risks'],
+          [
+            [s.risks_added, 'added'],
+            [s.risks_changed, 'changed'],
+            [s.risks_dropped, 'dropped'],
+          ]
+        ),
+        group(
+          ['feature', 'features'],
+          [
+            [s.features_added, 'added'],
+            [s.features_dropped, 'dropped'],
+          ]
+        ),
+        group(
+          ['queued item', 'queued items'],
+          [
+            [s.queued_added, 'added'],
+            [s.queued_dropped, 'dropped'],
+          ]
+        ),
         group(['shipped item', 'shipped items'], [[s.shipped_added, 'added']]),
         s.fields_replaced.length > 0 ? `${s.fields_replaced.join(', ')} replaced` : null,
       ].filter((g): g is string => g !== null)
-      if (groups.length === 0) return stamped ? 'Changes: none. The notes still fold.' : 'Changes: none.'
+      if (groups.length === 0)
+        return stamped ? 'Changes: none. The notes still fold.' : 'Changes: none.'
       return `Changes: ${groups.join(' · ')}`
     },
     // A payload with neither "brief" nor "brief_patch" but a config field is read
@@ -318,8 +344,12 @@ export const copy = {
     stalePrepTitle: 'This prep is out of date',
     stalePrepNote: (count: number, liveVersion: number, prepVersion: number) => {
       const parts: string[] = []
-      if (count > 0) parts.push(`${count} note${count === 1 ? ' was' : 's were'} written after the prep was copied`)
-      if (liveVersion > prepVersion) parts.push(`the brief is now v${liveVersion}, the prep was made from v${prepVersion}`)
+      if (count > 0)
+        parts.push(
+          `${count} note${count === 1 ? ' was' : 's were'} written after the prep was copied`
+        )
+      if (liveVersion > prepVersion)
+        parts.push(`the brief is now v${liveVersion}, the prep was made from v${prepVersion}`)
       return `${parts.join(', and ')}. Nothing was saved. Save anyway keeps your paste; missed notes stay unfolded, so Sam and the next prep still see them.`
     },
     stalePrepMissedNote: (day: string) => `Note from ${day}`,
@@ -347,7 +377,8 @@ export const copy = {
       'Prep copied. There are no new notes since the brief was last curated, so it carries only the brief as it stands.',
     // Same, when the prep still carries build reports: then it is not "only the
     // brief", and the reports notice follows.
-    copyPrepNoNewNotesWithReports: 'Prep copied. There are no new notes since the brief was last curated.',
+    copyPrepNoNewNotesWithReports:
+      'Prep copied. There are no new notes since the brief was last curated.',
     // The prep carries unfolded build reports from Code (the build repo's
     // Claude Code). The count is every unfolded report, including any a long
     // prep leaves out for length, since the paste folds them all.
@@ -355,7 +386,8 @@ export const copy = {
       n === 1 ? 'Includes 1 build report from Code.' : `Includes ${n} build reports from Code.`,
     // The reports could not be loaded, so nothing reached the clipboard: a
     // prep that silently lacked them would read as "no new build news".
-    copyPrepReportsFailed: "Couldn't load the build reports, so the prep was not copied. Try again.",
+    copyPrepReportsFailed:
+      "Couldn't load the build reports, so the prep was not copied. Try again.",
     newSinceCuration: (n: number) => `New since last curation (${n})`,
     // The heading follows what the note was made from (#276).
     noteHeading: (day: string, from: BriefNoteSource) =>
@@ -365,7 +397,8 @@ export const copy = {
           ? `Conversation and email of ${day}`
           : `Conversation of ${day}`,
     noteDecision: (topic: string, decision: string) => `Decision: ${topic}: ${decision}`,
-    noteRiskAdded: (text: string, owner?: string) => `Open risk${owner ? ` (${owner})` : ''}: ${text}`,
+    noteRiskAdded: (text: string, owner?: string) =>
+      `Open risk${owner ? ` (${owner})` : ''}: ${text}`,
     noteRiskResolved: (text: string) => `Resolved: ${text}`,
     noteReportDecided: (decision: string) => `Report decided: ${decision}`,
     noteLockReversal: (topic: string, proposed: string, reason: string) =>
@@ -400,13 +433,20 @@ export const copy = {
     contestAcceptUnlock: 'Accept and unlock',
     contestDismiss: 'Dismiss',
     contestError: "Couldn't save that — try again.",
-    lockLossWarning: (topics: string[]) => `This save removes the lock on: ${topics.join(', ')}. Continue?`,
+    lockLossWarning: (topics: string[]) =>
+      `This save removes the lock on: ${topics.join(', ')}. Continue?`,
     lockLossConfirm: 'Yes, save',
     lockLossCancel: 'Cancel',
     sourceLabel: (source: string | null) =>
-      ({ create: 'created', paste: 'saved by hand', regen: 'regenerated', restore: 'restored', note: 'contest from conversation' } as Record<string, string>)[
-        source ?? ''
-      ] ?? 'unknown source',
+      (
+        ({
+          create: 'created',
+          paste: 'saved by hand',
+          regen: 'regenerated',
+          restore: 'restored',
+          note: 'contest from conversation',
+        }) as Record<string, string>
+      )[source ?? ''] ?? 'unknown source',
     // Ferry desk — the copy/paste loop that fronts the Brief tab
     stampCopied: 'Prep copied',
     stampPasted: 'Payload pasted',
@@ -593,7 +633,8 @@ export const copy = {
     joinConversation: 'Join the conversation',
     placeholder: 'Write to the conversation…',
     samReplies: 'Sam replies',
-    samRepliesHint: 'Off: your message is posted in the conversation (everyone sees it). Sam reads it next turn but does not answer now.',
+    samRepliesHint:
+      'Off: your message is posted in the conversation (everyone sees it). Sam reads it next turn but does not answer now.',
     send: 'Send',
     samReplying: 'Sam is replying…',
     you: '(you)',
@@ -688,7 +729,8 @@ export const copy = {
     archive: {
       heading: 'Archive',
       help: 'Hides this brief from your dashboard. Nothing is lost, and other people on the brief still see it.',
-      archivedHelp: 'This brief is archived: it is hidden from your dashboard. Other people on the brief still see it.',
+      archivedHelp:
+        'This brief is archived: it is hidden from your dashboard. Other people on the brief still see it.',
       action: 'Archive brief',
       undo: 'Unarchive brief',
     },
@@ -706,8 +748,10 @@ export const copy = {
     neverPasted: 'Nothing pasted yet',
     opening: 'Sam opens with',
     openingDefault: 'The standard welcome. No opening message is set.',
-    openingKickoff: 'No new opening message. Sam greets the maker and picks up where they left off.',
-    openingNothingQueued: 'Nothing new pasted since the maker last spoke. Sam posts a short note saying nothing is queued yet.',
+    openingKickoff:
+      'No new opening message. Sam greets the maker and picks up where they left off.',
+    openingNothingQueued:
+      'Nothing new pasted since the maker last spoke. Sam posts a short note saying nothing is queued yet.',
     mode: 'Mode',
     modes: {
       discover: 'Discover',
@@ -740,7 +784,8 @@ export const copy = {
       `Conversation ${n} was not started: ${message}. Start it here.`,
     importStartEmailFailed: (n: number, message: string) =>
       `Conversation ${n} started, but the email did not send: ${message}. Use Nudge to send a reminder.`,
-    importRemindFailed: (message: string) => `The reminder did not send: ${message}. Use Nudge to send it.`,
+    importRemindFailed: (message: string) =>
+      `The reminder did not send: ${message}. Use Nudge to send it.`,
     // Under the Start conversation modal's buttons.
     startHint: 'What Sam opens with is under Next round on this tab. A new paste changes it.',
   },
@@ -788,9 +833,11 @@ export const copy = {
     makeIssueDone: 'Issue made. Opening it on GitHub…',
     makeIssueDoneLink: 'Open it',
     makeIssueBusy: 'An issue for this item is still being made. Try again in a moment.',
-    makeIssueForbidden: 'You cannot make GitHub issues for this app. An owner of the app can give you access.',
+    makeIssueForbidden:
+      'You cannot make GitHub issues for this app. An owner of the app can give you access.',
     makeIssueNotFound: 'This feedback item no longer exists, so no issue was made.',
-    makeIssueNoRepo: 'This app has no GitHub repo set, so no issue was made. An admin can set one in the app settings.',
+    makeIssueNoRepo:
+      'This app has no GitHub repo set, so no issue was made. An admin can set one in the app settings.',
     makeIssueFailed: (message: string) => `No issue was made. ${message}`,
     makeIssueNoUrl: 'The server answered without an issue link.',
     makeIssueHttp: (status: number) => `The server answered ${status}.`,
@@ -831,7 +878,8 @@ export const copy = {
     repoHint: 'owner/name, used when converting feedback to an issue.',
     create: 'Create app',
     creating: 'Creating…',
-    errorInvalidSlug: 'That slug is not valid. Use lowercase letters, digits and single dashes, up to 64 characters.',
+    errorInvalidSlug:
+      'That slug is not valid. Use lowercase letters, digits and single dashes, up to 64 characters.',
     errorSlugTaken: 'That slug is already in use by another app (as its slug or a legacy slug).',
     errorGeneric: 'Could not create the app.',
     noApps: 'No apps yet.',
@@ -856,7 +904,8 @@ export const copy = {
     accessOwner: 'Owner',
     accessCollaborator: 'Collaborator',
     adminsHeading: 'Admins',
-    adminsNote: 'Kept in Garm. Owners can add and remove people; collaborators can read and act on feedback.',
+    adminsNote:
+      'Kept in Garm. Owners can add and remove people; collaborators can read and act on feedback.',
     addAdmin: 'Add',
     removeAdmin: 'Remove',
     roleOwner: 'Owner',
@@ -868,6 +917,7 @@ export const copy = {
     errorAlias: 'That address is an alias in Garm. Use the person’s main address.',
     errorNotOwner: 'Garm says you are not an owner of this app.',
     errorGarmDown: 'Garm is unavailable right now. Nothing was changed.',
+    appHidden: 'Garm no longer lists this app, so its admins are not managed here.',
     noAccessApps: 'You do not administer any apps yet.',
   },
 
@@ -935,7 +985,8 @@ export const copy = {
     loadError: 'Could not load the project email address.',
     // A row opens the email as the note writer read it (builder only).
     openFrom: (day: string, name: string, role: string) => `${day} · ${name} (${role})`,
-    openRepeat: 'This email repeats an earlier one from the same sender, so the note writer skipped it.',
+    openRepeat:
+      'This email repeats an earlier one from the same sender, so the note writer skipped it.',
     openNothingNew: 'Nothing in this email was new: every line was already held.',
     openTruncated: 'This email was longer than the app keeps. The end of it was cut.',
     openQuoted: (label: string) => `Quoted, written by ${label}`,

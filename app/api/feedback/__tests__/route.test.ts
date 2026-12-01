@@ -13,12 +13,14 @@ import { signIdentityAssertion } from '@/lib/feedback/identity'
 // Firebase Admin SDK and Resend are mocked so tests run without secrets.
 // =============================================================================
 
-const mockAdd = vi.fn<(doc: Record<string, unknown>) => Promise<{ id: string }>>(
-  async () => ({ id: 'feedback-1' })
-)
+const mockAdd = vi.fn<(doc: Record<string, unknown>) => Promise<{ id: string }>>(async () => ({
+  id: 'feedback-1',
+}))
 // Burst-counter query: feedback.where('project_id','==',slug).get(). Default: no
 // prior notes in the window. Override .docs in a test to simulate a burst.
-const mockFeedbackWhereGet = vi.fn(async () => ({ docs: [] as Array<{ data: () => Record<string, unknown> }> }))
+const mockFeedbackWhereGet = vi.fn(async () => ({
+  docs: [] as Array<{ data: () => Record<string, unknown> }>,
+}))
 const mockContextAdd = vi.fn<(doc: Record<string, unknown>) => Promise<{ id: string }>>(
   async () => ({ id: 'context-1' })
 )
@@ -40,7 +42,9 @@ const mockAppLegacyGet = vi.fn(async (legacy: string) => {
   const docs: AppDoc[] = hit ? [{ id: hit[0], data: () => hit[1] }] : []
   return { empty: docs.length === 0, docs }
 })
-const mockVerifyIdToken = vi.fn<(token: string) => Promise<{ uid: string }>>(async () => ({ uid: 'user-1' }))
+const mockVerifyIdToken = vi.fn<(token: string) => Promise<{ uid: string }>>(async () => ({
+  uid: 'user-1',
+}))
 const mockResendSend = vi.fn<(payload: Record<string, unknown>) => Promise<{ id: string }>>(
   async () => ({ id: 'email-1' })
 )
@@ -48,7 +52,10 @@ const mockResendSend = vi.fn<(payload: Record<string, unknown>) => Promise<{ id:
 // (doc doesn't exist) — every test that exercises a real identityAssertion
 // overrides this to return the secret it signed the token with.
 const mockSecretGet = vi.fn<
-  () => Promise<{ exists: boolean; data: () => { keys: Record<string, string>; active_kid: string } | undefined }>
+  () => Promise<{
+    exists: boolean
+    data: () => { keys: Record<string, string>; active_kid: string } | undefined
+  }>
 >(async () => ({ exists: false, data: () => undefined }))
 
 vi.mock('@/lib/firebase/admin', () => ({
@@ -83,7 +90,9 @@ const mockListAppGrants = vi.fn<(slug: string) => Promise<Array<{ email: string;
   async () => []
 )
 let garmConfigured = true
-vi.mock('@/lib/garm-loop', () => ({
+vi.mock('@/lib/garm-loop', async () => ({
+  GarmLoopError: (await vi.importActual<typeof import('@/lib/garm-loop')>('@/lib/garm-loop'))
+    .GarmLoopError,
   listAppGrants: (slug: string) => mockListAppGrants(slug),
   loopGarmConfigured: () => garmConfigured,
 }))
@@ -156,7 +165,9 @@ describe('POST /api/feedback — validation', () => {
     expect(mockResendSend).toHaveBeenCalledOnce()
     const email = mockResendSend.mock.calls[0][0]
     expect(email.subject).toBe('[bug] Sample Cafe: Header is broken on mobile')
-    expect(email.text).toContain('Review: https://ibuild4you.com/admin/apps/sample-cafe?id=feedback-1')
+    expect(email.text).toContain(
+      'Review: https://ibuild4you.com/admin/apps/sample-cafe?id=feedback-1'
+    )
     expect(email.text).toContain('From: sam@example.com')
     expect(email.html).toContain('<a href=')
     // The default app has no repo, so no one-click issue link.
@@ -448,7 +459,9 @@ describe('POST /api/feedback — rate limiting', () => {
 
   it('separates rate-limit buckets by IP', async () => {
     for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) {
-      const res = await POST(makeRequest(validPayload(), { headers: { 'x-forwarded-for': '1.2.3.4' } }))
+      const res = await POST(
+        makeRequest(validPayload(), { headers: { 'x-forwarded-for': '1.2.3.4' } })
+      )
       expect(res.status).toBe(201)
     }
     const res = await POST(
@@ -513,7 +526,10 @@ describe('POST /api/feedback — identity relay (#149) and requires-identity (#1
     configureSecret()
     const res = await POST(
       makeRequest(
-        validPayload({ submitterEmail: '', identityAssertion: signToken({ project: 'other-project' }) })
+        validPayload({
+          submitterEmail: '',
+          identityAssertion: signToken({ project: 'other-project' }),
+        })
       )
     )
     expect(res.status).toBe(201)
@@ -529,7 +545,8 @@ describe('POST /api/feedback — identity relay (#149) and requires-identity (#1
     const { getAdminDb } = await import('@/lib/firebase/admin')
     const base = (getAdminDb as unknown as () => { collection: (n: string) => unknown })()
     vi.mocked(getAdminDb).mockReturnValueOnce({
-      collection: (n: string) => (n === 'loop_signing_secrets' ? { doc: secretDoc } : base.collection(n)),
+      collection: (n: string) =>
+        n === 'loop_signing_secrets' ? { doc: secretDoc } : base.collection(n),
     } as unknown as ReturnType<typeof getAdminDb>)
     configureSecret()
     // Posted under the legacy slug; assertion signed for the canonical one.
@@ -612,7 +629,9 @@ describe('POST /api/feedback — identity relay (#149) and requires-identity (#1
   it('a valid Bearer also bypasses the rate limit', async () => {
     const headers = { 'x-forwarded-for': '9.9.9.10', Authorization: 'Bearer good-token' }
     for (let i = 0; i < RATE_LIMIT_PER_HOUR; i++) {
-      const res = await POST(makeRequest(validPayload(), { headers: { 'x-forwarded-for': '9.9.9.10' } }))
+      const res = await POST(
+        makeRequest(validPayload(), { headers: { 'x-forwarded-for': '9.9.9.10' } })
+      )
       expect(res.status).toBe(201)
     }
     const res = await POST(makeRequest(validPayload(), { headers }))

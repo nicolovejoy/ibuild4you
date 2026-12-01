@@ -28,7 +28,10 @@ function noStore(res: NextResponse): NextResponse {
 
 function garmError(err: unknown) {
   const status = err instanceof GarmLoopError ? err.status : null
-  if (status === 404) return json({ error: 'App not found in Garm' }, 404)
+  // Garm answers 404 for an app it no longer lists (byside, mothballed
+  // 2026-11-29) as for an unknown one. Garm asks that it be treated as hidden,
+  // not as an error; the panel shows a plain note for this code (#311).
+  if (status === 404) return json({ error: 'app_hidden' }, 404)
   if (status === 403) return json({ error: 'Garm says you are not an owner of this app' }, 403)
   if (status === 409) {
     // Garm sends two distinct 409s; only one of them is the last-owner guardrail.
