@@ -246,6 +246,15 @@ const en = {
     ownerBuilder: 'Builder decides',
     showConversation: 'Show the conversation',
     hideConversation: 'Hide the conversation',
+    // Danny's words, the approved short cut (selected-projects
+    // content/projects/ibuild4you.mdx). Never edit the quote text itself.
+    quote: {
+      label: 'Testimonial',
+      text: 'The students have really taken to learning their songs, versus the old way where they were constantly tasked with learning new 5 finger positions and new ‘songs’ every week. All in all, this has been an extremely positive experience.',
+      attribution: '— Danny, piano teacher, November 2026',
+      linkLabel: 'How Danny built L6, his class’s practice app',
+      linkHref: 'https://www.pianohouseproject.org/projects/l6-music',
+    },
     // Decision provenance under each decision (lib/public/hero-provenance.ts).
     // `date` arrives already formatted for the locale ("Jul 11" / "11 juil.").
     provenance: {
@@ -320,6 +329,15 @@ const fr: PublicCopy = {
     ownerBuilder: 'Le développeur décide',
     showConversation: 'Voir la conversation',
     hideConversation: 'Masquer la conversation',
+    // The same short cut, from the approved translation on selected-projects
+    // (content/fr/projects/l6-music.mdx), marked as translated.
+    quote: {
+      label: 'Témoignage',
+      text: 'Les élèves ont vraiment adhéré à l’apprentissage de leurs morceaux, alors qu’avant on leur demandait sans cesse d’apprendre de nouvelles positions à cinq doigts et de nouveaux « morceaux » chaque semaine. Dans l’ensemble, l’expérience a été extrêmement positive.',
+      attribution: '— Danny, professeur de piano, novembre 2026 (traduit de l’anglais)',
+      linkLabel: 'Comment Danny a construit L6, l’application d’entraînement de sa classe',
+      linkHref: 'https://www.pianohouseproject.org/fr/projects/l6-music',
+    },
     // A décision is feminine, so "révisée". Glossary: conversation stays
     // conversation; "conv." is the same abbreviation the English "conv" is.
     provenance: {

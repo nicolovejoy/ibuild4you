@@ -63,7 +63,10 @@ function Headline({ locale }: { locale: Locale }) {
 function Window({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
     <div className={`hero-window overflow-hidden bg-(--h-panel) ${className ?? ''}`}>
-      <div className="hero-dots items-center gap-1.5 border-b border-(--h-line) bg-(--h-surface) px-3 py-2" aria-hidden>
+      <div
+        className="hero-dots items-center gap-1.5 border-b border-(--h-line) bg-(--h-surface) px-3 py-2"
+        aria-hidden
+      >
         <span className="h-2.5 w-2.5 rounded-full bg-(--h-line)" />
         <span className="h-2.5 w-2.5 rounded-full bg-(--h-line)" />
         <span className="h-2.5 w-2.5 rounded-full bg-(--h-line)" />
@@ -83,11 +86,18 @@ function Demo({ locale }: { locale: Locale }) {
   return (
     <div className="mx-auto max-w-6xl px-4 pb-20 pt-10 sm:pt-14">
       <Headline locale={locale} />
-      <p className="mx-auto mt-10 mb-3 max-w-3xl text-center text-sm text-(--h-caption)">{h.demoCaptionLater}</p>
+      <p className="mx-auto mt-10 mb-3 max-w-3xl text-center text-sm text-(--h-caption)">
+        {h.demoCaptionLater}
+      </p>
       <Window>
         {/* Desktop */}
         <div className="hidden md:grid md:grid-cols-2 md:divide-x md:divide-(--h-line)">
-          <HeroChat script={script} locale={locale} shown={script.turns.length} onComposerClick={scrollToInterest} />
+          <HeroChat
+            script={script}
+            locale={locale}
+            shown={script.turns.length}
+            onComposerClick={scrollToInterest}
+          />
           <HeroBrief script={script} locale={locale} revealed={all} className="bg-(--h-surface)" />
         </div>
         {/* Phone */}
@@ -112,6 +122,32 @@ function Demo({ locale }: { locale: Locale }) {
           )}
         </div>
       </Window>
+      <Quote locale={locale} />
     </div>
+  )
+}
+
+// Danny's words about L6, a real project built this way, under the demo.
+// The attribution links to the public write-up on pianohouseproject.org.
+function Quote({ locale }: { locale: Locale }) {
+  const q = publicCopy[locale].home.quote
+  return (
+    <figure
+      aria-label={q.label}
+      className="mx-auto mt-16 max-w-3xl border-l-2 border-(--h-ink) pl-6"
+    >
+      <blockquote className="text-lg leading-relaxed text-(--h-ink) sm:text-xl">
+        <p>{q.text}</p>
+      </blockquote>
+      <figcaption className="mt-4 space-y-1 text-sm text-(--h-muted)">
+        <div>{q.attribution}</div>
+        <a
+          href={q.linkHref}
+          className="text-(--h-ink) underline underline-offset-4 hover:text-(--h-muted) focus:outline-none focus-visible:ring-2 focus-visible:ring-(--h-ink)"
+        >
+          {q.linkLabel}
+        </a>
+      </figcaption>
+    </figure>
   )
 }
