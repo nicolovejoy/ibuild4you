@@ -51,4 +51,4 @@ Reply on the selected-projects handoff with the four preview URLs, the screensho
 
 ## Later (not this pass)
 
-Shipped-work grid below the hero: wait for five or six projects with client approval. It needs a public, cached, counts-only endpoint (no names or brief contents, the same rule as link previews). Danny's L6 quote: ask Nico for the final approved text; don't copy a draft.
+Shipped-work grid below the hero: wait for five or six projects with client approval. It needs a public, cached, counts-only endpoint (no names or brief contents, the same rule as link previews). Danny's L6 quote: done 2026-11-30 (PR #325), the approved short cut under the demo, FR from the approved translation on pianohouseproject.org.

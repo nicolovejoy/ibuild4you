@@ -147,7 +147,7 @@ Done 2026-11-29: F4FC sat under Contributing because Nico's owner row carried `b
 
 **Project email (email-in), PR #269: smoke closed by Nico 2026-11-23; MusicForge in real use since.** Not seen: an inline reply under one line of a maker email. Known limits and logs: `docs/runbooks.md`, "Project email". Smoke story and rulings: `docs/history.md`.
 
-Also queued (Nico, 2026-11-10): a phased plan for the rest of the home-page work, parked under "Later" in `docs/superpowers/plans/2026-11-09-home-page-mocks.md`: the shipped-work grid below the hero (client OK per tile, public counts-only endpoint), Danny's L6 quote (approved text in `~/src/selected-projects/content/projects/l6-music.mdx`, "— Danny, piano teacher, November 2026"; the shorter cut is in `ibuild4you.mdx` there), the Tideline real-conversation variant (gated on the maker's OK), and whether the signed-in dashboard and maker chat get a redesign beyond the palette.
+Also queued (Nico, 2026-11-10): the rest of the home-page work, parked under "Later" in `docs/superpowers/plans/2026-11-09-home-page-mocks.md`: the shipped-work grid below the hero (waits for five or six projects with client OK per tile; public counts-only endpoint), the Tideline real-conversation variant (gated on the maker's OK), and whether the signed-in dashboard and maker chat get a redesign beyond the palette. Danny's L6 quote is done (PR #325, live 2026-11-30, EN and FR).
 
 ## Gotchas and runbooks
 
