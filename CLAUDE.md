@@ -141,7 +141,7 @@ Done 2026-11-29: F4FC sat under Contributing because Nico's owner row carried `b
 **Builder Settings tab and restyle (PRs #273, #274, 2026-11-21).** Open from the mock, not built: switches for the two Sam checkboxes; the help text under the Sam controls is still cool grey. What was left for Nico's eye: `docs/history.md`.
 
 **Queue.** Relay efficiency, six projects (spec `docs/superpowers/specs/2026-11-15-relay-efficiency-design.md`). Done: project 1 (PRs #261, #262), project 2 (l6-music #224), project 3 (PR #263), the return leg (PR #266), project 4, payload as changes (PR #268, `brief_patch`), and test steps in build reports (PR #275). Remaining, in order:
-- byside and prntd reader registration to the launcher (`scripts/brief-reader.mjs`): byside committed it (its PR 161; byside is being archived); prntd is prntd PR #377, opened 2026-11-30, needs Nico's merge (branch protection). Nobody has run `--check` for prntd.
+- byside and prntd reader registration to the launcher (`scripts/brief-reader.mjs`): byside committed it (its PR 161; byside is being archived); prntd merged it as prntd PR #377 on 2026-11-30, and Nico's `--check` listed its brief (`prntd-mobile-flow-rethink`, v9). prntd has no build status key (not minted), so its reports go to Nico.
 - Project 5 is done: the two traced bugs (PR #292, follow-ups in PR #294), the Next round panel (PR #273) and the paste status line on the Brief tab (PR #298, merged 2026-11-24).
 - Project 6 is on ice (Nico, 2026-11-28): #217 stays closed. Notes (#229), half-answered risks (#267) and `try_it` (#275) probably cover it. Reopen when a test result the maker gave is found missing or wrong in a note.
 
