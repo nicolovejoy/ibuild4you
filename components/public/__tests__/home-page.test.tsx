@@ -106,7 +106,8 @@ describe('HomePage', () => {
       } else if (Array.isArray(a) && Array.isArray(b)) {
         a.forEach((x, i) => walk(x, b[i]))
       } else if (a && b && typeof a === 'object' && typeof b === 'object') {
-        for (const k of Object.keys(a)) walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
+        for (const k of Object.keys(a))
+          walk((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])
       }
     }
     walk(publicCopy.en.home, publicCopy.fr.home)
@@ -130,6 +131,25 @@ describe('HomePage', () => {
     }
     // ...and the French form is there: a décision is feminine.
     expect(page).toContain('conv. 1 · 11 juil., révisée conv. 4 · 17 oct.')
+  })
+
+  it("shows Danny's quote with its attribution and a link to the L6 write-up", () => {
+    render(<HomePage locale="en" />)
+    const quote = screen.getByRole('figure', { name: en.quote.label })
+    expect(quote.textContent).toContain(en.quote.text)
+    expect(quote.textContent).toContain(en.quote.attribution)
+    const link = screen.getByRole('link', { name: en.quote.linkLabel })
+    expect(link.getAttribute('href')).toBe('https://www.pianohouseproject.org/projects/l6-music')
+  })
+
+  it('the French quote is the marked translation and links to the French write-up', () => {
+    const fr = publicCopy.fr.home
+    render(<HomePage locale="fr" />)
+    const quote = screen.getByRole('figure', { name: fr.quote.label })
+    expect(quote.textContent).toContain(fr.quote.text)
+    expect(fr.quote.attribution).toContain('(traduit de l’anglais)')
+    const link = screen.getByRole('link', { name: fr.quote.linkLabel })
+    expect(link.getAttribute('href')).toBe('https://www.pianohouseproject.org/fr/projects/l6-music')
   })
 
   it('redirects a signed-in visitor to the dashboard and renders nothing', () => {
