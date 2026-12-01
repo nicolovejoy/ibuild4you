@@ -98,6 +98,42 @@ describe('FeedbackInbox bulk actions', () => {
     expect(patches.every((c) => c[1].body === JSON.stringify({ archived: true }))).toBe(true)
   })
 
+  it('Close selected shows only when a selected item is open, Reopen only when one is closed (#305)', async () => {
+    lists = [[row('a'), row('b', { status: 'closed' })]]
+    render(<FeedbackInbox />)
+    const boxes = await screen.findAllByRole('checkbox', { name: copy.adminFeedback.selectRow })
+    fireEvent.click(boxes[0])
+    expect(screen.getByRole('button', { name: 'Close selected' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Reopen selected' })).toBeNull()
+    fireEvent.click(boxes[0])
+    fireEvent.click(boxes[1])
+    expect(screen.queryByRole('button', { name: 'Close selected' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Reopen selected' })).toBeTruthy()
+    fireEvent.click(boxes[0])
+    expect(screen.getByRole('button', { name: 'Close selected' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reopen selected' })).toBeTruthy()
+  })
+
+  it('Close selected PATCHes status closed for each id then refetches (#305)', async () => {
+    render(<FeedbackInbox />)
+    await selectBoth()
+    const before = listCalls().length
+    fireEvent.click(screen.getByRole('button', { name: 'Close selected' }))
+    await waitFor(() => expect(listCalls().length).toBeGreaterThan(before))
+    const patches = mutations('PATCH')
+    expect(patches.map((c) => c[0]).sort()).toEqual(['/api/admin/feedback/a', '/api/admin/feedback/b'])
+    expect(patches.every((c) => c[1].body === JSON.stringify({ status: 'closed' }))).toBe(true)
+  })
+
+  it('Reopen selected PATCHes status open for each id (#305)', async () => {
+    lists = [[row('a', { status: 'closed' }), row('b', { status: 'closed' })]]
+    render(<FeedbackInbox />)
+    await selectBoth()
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen selected' }))
+    await waitFor(() => expect(mutations('PATCH')).toHaveLength(2))
+    expect(mutations('PATCH').every((c) => c[1].body === JSON.stringify({ status: 'open' }))).toBe(true)
+  })
+
   it('Delete asks first and sends nothing when cancelled', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<FeedbackInbox canDelete />)
