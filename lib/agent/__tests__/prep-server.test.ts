@@ -39,7 +39,8 @@ function fakeDb(docs: Record<string, Data>): Firestore {
     orderBy: (field: string, dir: 'asc' | 'desc' = 'asc') => query(collectionPath, filters, [field, dir], max),
     limit: (n: number) => query(collectionPath, filters, order, n),
     get: async () => {
-      let rows = childrenOf(collectionPath).filter((r) => filters.every(([f, v]) => (r.data[f] ?? null) === v))
+      // As in Firestore, `== null` does not match a document that lacks the field.
+      let rows = childrenOf(collectionPath).filter((r) => filters.every(([f, v]) => f in r.data && r.data[f] === v))
       if (order) {
         const [field, dir] = order
         rows = rows.sort((a, b) => String(a.data[field]).localeCompare(String(b.data[field])))
@@ -223,6 +224,29 @@ describe('buildPrepForProject', () => {
     expect(prep.hasBriefContent).toBe(false)
     expect(prep.sizeMode).toBe('no_brief')
     expect(prep.stamp.brief_version).toBe(1)
+    // The notes that hang on the empty doc are still in the prep and the stamp.
+    expect(prep.stamp.note_ids).toEqual(['n1', 'n2'])
+    expect(prep.userContent).toContain('No brief yet')
+    expect(prep.userContent).toContain('Text of n1')
+  })
+
+  it('still lists unfolded reports when the project has no brief doc', async () => {
+    const docs: Record<string, Data> = {
+      'projects/p1': project,
+      'projects/p1/build_reports/r1': stored(report('r1', '2026-11-03T10:00:00.000Z')),
+    }
+    const prep = await buildPrepForProject(fakeDb(docs), 'p1')
+    expect(prep.stamp).toEqual({ brief_version: 0, note_ids: [], report_ids: ['r1'] })
+    expect(prep.userContent).toContain('Live in r1')
+  })
+
+  it('puts notes and reports oldest first whatever order they were stored in', async () => {
+    const docs = baseDocs()
+    docs['briefs/b1/notes/n0'] = stored(note('n0', '2026-10-31T10:00:00.000Z'))
+    docs['projects/p1/build_reports/r0'] = stored(report('r0', '2026-11-02T10:00:00.000Z'))
+    const prep = await buildPrepForProject(fakeDb(docs), 'p1')
+    expect(prep.stamp.note_ids).toEqual(['n0', 'n1', 'n2'])
+    expect(prep.stamp.report_ids).toEqual(['r0', 'r1'])
   })
 
   it('throws when the project does not exist', async () => {

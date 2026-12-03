@@ -35,6 +35,7 @@ export interface ServerPrep {
   stamp: Required<PrepStamp>
   // False when the project has no brief or an empty one (the note writer makes
   // an empty doc to hang notes on). A caller that needs a brief stops here.
+  // To tell the two apart: stamp.brief_version is 0 only when there is no doc.
   hasBriefContent: boolean
   // 'no_brief' and 'over_budget' mean the round needs a whole rewrite.
   sizeMode: PrepSizeMode
@@ -47,8 +48,15 @@ export interface ServerPrep {
   currentBrief: BriefContent | null
   notes: BriefNote[]
   reports: Omit<BuildReport, 'body_hash'>[]
+  // The newest posted_at of ALL reports, folded ones included. It is not a
+  // sign of new work: for that, look at notes.length and reports.length.
   latestReportAt: string | null
 }
+
+// Throws when the project is missing ('project_not_found') or when any read
+// fails. The Brief tab is more forgiving (it leaves the "Sessions so far" line
+// out when the session read fails); a server caller should not draft from a
+// partial read, so it gets the error.
 
 export async function buildPrepForProject(db: Firestore, projectId: string): Promise<ServerPrep> {
   const projectDoc = await db.collection('projects').doc(projectId).get()
