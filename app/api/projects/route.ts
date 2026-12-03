@@ -15,30 +15,15 @@ import { resolveBriefRole, defaultBriefRole } from '@/lib/roles/brief-role'
 import { normalizeRisks } from '@/lib/brief/risks'
 import { normalizeShipped, normalizeQueued } from '@/lib/brief/shipped'
 import { copy } from '@/lib/copy'
-import { applyImportToOpenSession } from '@/lib/sessions/apply-import'
 import { deleteS3Object } from '@/lib/s3/client'
 import { stampDecisionProvenance } from '@/lib/api/brief-merge'
 import { normalizeEmail, isValidEmail } from '@/lib/email/normalize'
 import { scheduleGarmGrantSync } from '@/lib/garm-grants'
 import { isActiveMember } from '@/lib/members/lifecycle'
-import { BRIEF_MODELS, isBriefModel, briefModelSnapshot } from '@/lib/agent/model-choices'
+import { isBriefModel, briefModelSnapshot, MODEL_ERROR } from '@/lib/agent/model-choices'
+import { applyProjectConfig } from '@/lib/projects/apply-config'
+import { ensureUniqueSlug } from '@/lib/projects/slug'
 import type { BriefRole, MemberRole } from '@/lib/types'
-
-const MODEL_ERROR = `model must be one of: ${BRIEF_MODELS.join(', ')}`
-
-// Ensure slug is unique by appending -2, -3, etc. if needed
-async function ensureUniqueSlug(db: FirebaseFirestore.Firestore, slug: string, excludeProjectId?: string): Promise<string> {
-  let candidate = slug
-  let suffix = 1
-  while (true) {
-    const existing = await db.collection('projects').where('slug', '==', candidate).limit(1).get()
-    if (existing.empty) return candidate
-    // If the only match is the project we're updating, the slug is fine
-    if (excludeProjectId && existing.docs[0].id === excludeProjectId) return candidate
-    suffix++
-    candidate = `${slug}-${suffix}`
-  }
-}
 
 // The email-in fields of a project doc (its address, when mail last came, and
 // the drop counters, which can hold a member's address) are builder-side only:
@@ -244,78 +229,8 @@ export async function PATCH(request: Request) {
   const roleCheck = requireRole(role, 'builder')
   if (roleCheck) return roleCheck
 
-  const projectDoc = await db.collection('projects').doc(project_id).get()
-  if (!projectDoc.exists) {
-    return NextResponse.json({ error: 'Project not found' }, { status: 404 })
-  }
-
-  // Only allow updating specific setup fields; unknown fields are ignored.
-  const allowed = ['welcome_message', 'nudge_message', 'seed_questions', 'context', 'title', 'builder_directives', 'session_mode', 'requester_first_name', 'requester_last_name', 'last_nudged_at', 'prep_copied_at', 'payload_pasted_at', 'payload_pasted_version', 'last_builder_activity_at', 'identity', 'github_repo', 'auto_reminders_enabled', 'language', 'hide_title_in_previews', 'model'] as const
-  if ('language' in updates && !isLocale(updates.language)) {
-    return NextResponse.json({ error: 'language must be one of: en, fr' }, { status: 400 })
-  }
-  if ('hide_title_in_previews' in updates && typeof updates.hide_title_in_previews !== 'boolean') {
-    return NextResponse.json({ error: 'hide_title_in_previews must be a boolean' }, { status: 400 })
-  }
-  // Blank or null clears the choice (back to Default); anything else must be an allowed id.
-  if ('model' in updates && updates.model !== '' && updates.model !== null && !isBriefModel(updates.model)) {
-    return NextResponse.json({ error: MODEL_ERROR }, { status: 400 })
-  }
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString() }
-  for (const key of allowed) {
-    if (key in updates) {
-      patch[key] = updates[key]
-    }
-  }
-  if ('model' in updates && !isBriefModel(updates.model)) patch.model = null
-  // Only the copy buttons send last_nudged_at, so the server records it as a
-  // copy. The client cannot claim an email, and the email route is the only
-  // writer of method 'email'. A copy leaves last_nudged_to and
-  // last_nudge_emailed_at alone, so they always describe the last email. The
-  // three method and email fields are not in `allowed`.
-  if ('last_nudged_at' in updates) {
-    patch.last_nudged_method = 'copy'
-    // The browser's clock is not compared with server times (the reminder line
-    // takes the newest of copies, emails and the cron), so the server's time
-    // replaces the client's. Builder activity sent in the same request is the
-    // same moment (useNudgeCopy sends both).
-    patch.last_nudged_at = patch.updated_at
-    if ('last_builder_activity_at' in updates) patch.last_builder_activity_at = patch.updated_at
-  }
-
-  // Regenerate slug when title changes
-  if (patch.title && typeof patch.title === 'string') {
-    patch.slug = await ensureUniqueSlug(db, generateSlug(patch.title), project_id)
-  }
-
-  await db.collection('projects').doc(project_id).update(patch)
-
-  // A later payload import: clean and re-arm the open conversation (#214).
-  // Best effort; the project update above already succeeded.
-  // The answer says what the import did, so the builder's page does not have to
-  // guess it from messages that may still be stale. null = the step threw.
-  let importApplied: Awaited<ReturnType<typeof applyImportToOpenSession>>['result'] | null | undefined
-  let importWelcomePosted: boolean | undefined
-  if ('payload_pasted_at' in updates) {
-    importApplied = null
-    importWelcomePosted = false
-    try {
-      const outcome = await applyImportToOpenSession(db, project_id, { ...projectDoc.data(), ...patch }, patch.updated_at as string)
-      console.log('[projects] apply_import', { project_id, result: outcome.result, welcome_posted: outcome.welcomePosted })
-      importApplied = outcome.result
-      importWelcomePosted = outcome.welcomePosted
-    } catch (err) {
-      console.error('[projects] apply_import_failed', err)
-    }
-  }
-
-  return NextResponse.json({
-    id: project_id,
-    ...patch,
-    ...(importApplied !== undefined
-      ? { import_applied: importApplied, import_welcome_posted: importWelcomePosted }
-      : {}),
-  })
+  const result = await applyProjectConfig(db, project_id, updates)
+  return NextResponse.json(result.body, result.ok ? undefined : { status: result.status })
 }
 
 // DELETE /api/projects?project_id=xxx — delete a project and all related data (owner only)
