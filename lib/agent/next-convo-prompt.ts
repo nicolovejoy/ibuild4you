@@ -26,8 +26,12 @@ interface NextConvoPromptInput {
 }
 
 // Static portion of the next-convo prep prompt: task, JSON schema, rules and
-// the curation guide. Identical across all projects and all calls.
-export const NEXT_CONVO_SYSTEM_PROMPT = `NEXT-CONVO PREP — output a "next-convo" payload for an EXISTING project.
+// the curation guide. Identical across all projects and all calls. It comes in
+// two exported parts, joined by NEXT_CONVO_SYSTEM_PROMPT below: the body, and
+// the closing paragraph that starts a discussion with the builder. A caller
+// with nobody to discuss with (the server-side round curator) uses the body
+// alone. A test pins the joined text byte for byte.
+export const NEXT_CONVO_PROMPT_BODY = `NEXT-CONVO PREP — output a "next-convo" payload for an EXISTING project.
 The first key of your JSON output MUST be \`"_payload_type": "next-convo"\`.
 Do NOT include \`title\`, \`requester_email\`, or maker names — those are create-only fields.
 
@@ -98,12 +102,15 @@ Rules:
 - Do not write \`decided_in_session\`, \`decided_at\`, \`revised_in_session\` or \`revised_at\` on a decision. The app keeps each decision's history itself, matched by \`topic\`, which is one more reason a revised decision keeps its \`topic\` text exactly.
 - Open risks = things that are unresolved, unclear, or risky. Every open risk carries \`"owner": "maker"\` when only the maker can settle it (their preference, a fact about their world, a decision that is theirs to make) or \`"owner": "builder"\` when it is the builder's to resolve (technical, scheduling, something the builder said they would look into). Carry an existing owner forward; in \`brief_patch\`, send an existing risk only to set its owner, with its text as shown in the brief. A note lists each settled risk with its answer after an arrow. Drop a settled risk only after you write its answer into the brief: as a decision when the maker committed to a choice, otherwise in the field that fits. In \`brief_patch\`, put the answer in the same patch (a field is restated from its current text, as above) and the risk's text in \`drop.open_risks\`.
 
-${BRIEF_CURATION_GUIDE}
+${BRIEF_CURATION_GUIDE}`
 
-Please review the project data the builder will give you next and let's discuss before you produce the output:
+// The closing paragraph: ask the builder to discuss before "give me the output".
+export const NEXT_CONVO_DISCUSSION_CLOSING = `Please review the project data the builder will give you next and let's discuss before you produce the output:
 - What went well in the conversations so far?
 - What should the next session focus on?
 - Should we stay in discover mode or switch to converge?`
+
+export const NEXT_CONVO_SYSTEM_PROMPT = `${NEXT_CONVO_PROMPT_BODY}\n\n${NEXT_CONVO_DISCUSSION_CLOSING}`
 
 const noteDayFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles',
@@ -144,15 +151,32 @@ function renderNote(n: BriefNote): string {
   return lines.join('\n')
 }
 
+// Where a brief stands against the size budget. 'no_brief', 'over_budget': the
+// round needs a whole brief, not a patch. 'close' and 'under': send a patch.
+export type PrepSizeMode = 'no_brief' | 'over_budget' | 'close' | 'under'
+
+// A brief with no content counts as no brief: the server refuses a patch then.
+export function prepSizeMode(brief: BriefContent | null): PrepSizeMode {
+  if (!brief || !hasBriefContent(brief)) return 'no_brief'
+  const size = briefSizeChars(brief)
+  if (size > BRIEF_CHAR_BUDGET) return 'over_budget'
+  if (size >= BRIEF_WARN_CHARS) return 'close'
+  return 'under'
+}
+
 // The one line that tells the comms agent whether to send a patch or the
 // whole brief, from the measured size (the same count the size sentence shows).
-// A brief with no content counts as no brief: the server refuses a patch then.
 export function prepModeLine(brief: BriefContent | null): string {
-  if (!brief || !hasBriefContent(brief)) return 'No brief yet: send the whole "brief".'
-  const size = briefSizeChars(brief)
-  if (size > BRIEF_CHAR_BUDGET) return 'Over budget: this round, send the whole "brief", rewritten and trimmed to fit.'
-  if (size >= BRIEF_WARN_CHARS) return 'Under budget, but close: send "brief_patch", and drop before you add.'
-  return 'Under budget: send "brief_patch".'
+  switch (prepSizeMode(brief)) {
+    case 'no_brief':
+      return 'No brief yet: send the whole "brief".'
+    case 'over_budget':
+      return 'Over budget: this round, send the whole "brief", rewritten and trimmed to fit.'
+    case 'close':
+      return 'Under budget, but close: send "brief_patch", and drop before you add.'
+    case 'under':
+      return 'Under budget: send "brief_patch".'
+  }
 }
 
 // Dynamic portion: per-project state (title, session count, current brief
