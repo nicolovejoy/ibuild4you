@@ -2,10 +2,10 @@ import { NextResponse, after } from 'next/server'
 import { getAdminDb } from '@/lib/firebase/admin'
 import { validateReport } from '@/lib/build-status/report'
 import { fullRepo, verifyStatusKey, touchStatusKey } from '@/lib/build-status/keys'
-import { addReport, latestReportAt, listUnfoldedReports } from '@/lib/build-status/reports'
+import { addReport } from '@/lib/build-status/reports'
+import { loadReportsForPrep } from '@/lib/build-status/prep-reports'
 import { getAuthenticatedUser, getProjectRole, requireRole } from '@/lib/api/firebase-server-helpers'
 import { reposMatch } from '@/lib/github/repo'
-import type { BuildReport } from '@/lib/types'
 
 // =============================================================================
 // POST /api/build-status
@@ -138,15 +138,7 @@ export async function GET(request: Request) {
 
   // The unfolded reports, oldest first, and the newest posted_at of all
   // (folded or not), without reading every report ever posted.
-  const [unfolded, latest_posted_at] = await Promise.all([
-    listUnfoldedReports(db, projectId),
-    latestReportAt(db, projectId),
-  ])
-  const reports = unfolded.map((r) => {
-    const copy: Partial<BuildReport> = { ...r }
-    delete copy.body_hash
-    return copy
-  })
+  const { reports, latest_posted_at } = await loadReportsForPrep(db, projectId)
 
   return json({ reports, latest_posted_at })
 }

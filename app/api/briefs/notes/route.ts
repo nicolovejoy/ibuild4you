@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, getProjectRole, requireRole } from '@/lib/api/firebase-server-helpers'
+import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { writeNoteForProject } from '@/lib/api/note-writer'
 
@@ -29,18 +30,11 @@ export async function GET(request: Request) {
   const roleCheck = requireRole(role, 'builder')
   if (roleCheck) return roleCheck
 
-  const snap = await db
-    .collection('briefs')
-    .where('project_id', '==', projectId)
-    .orderBy('version', 'desc')
-    .limit(1)
-    .get()
-
-  if (snap.empty) {
+  const doc = await getLatestBriefDoc(db, projectId)
+  if (!doc) {
     return NextResponse.json({ brief_id: null, brief_version: 0, notes: [] })
   }
 
-  const doc = snap.docs[0]
   const notes = await listUnfoldedNotes(db, doc.id)
   return NextResponse.json({
     brief_id: doc.id,

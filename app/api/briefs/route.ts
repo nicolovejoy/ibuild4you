@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getAuthenticatedUser, getAdminDb, getProjectRole, requireRole } from '@/lib/api/firebase-server-helpers'
 import { upsertBrief } from '@/lib/api/briefs'
+import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { contestFor, dismissedFor, restoreLocksOnPaste, stampDecisionProvenance, topicKey } from '@/lib/api/brief-merge'
 import { carryRiskOwners, normalizeRisks } from '@/lib/brief/risks'
 import { applyBriefPatch, normalizeBriefPatch, type ApplyBriefPatchResult } from '@/lib/brief/patch'
@@ -30,18 +31,11 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
-  const snapshot = await db
-    .collection('briefs')
-    .where('project_id', '==', projectId)
-    .orderBy('version', 'desc')
-    .limit(1)
-    .get()
-
-  if (snapshot.empty) {
+  const doc = await getLatestBriefDoc(db, projectId)
+  if (!doc) {
     return NextResponse.json(null)
   }
 
-  const doc = snapshot.docs[0]
   return NextResponse.json({ id: doc.id, ...doc.data() })
 }
 

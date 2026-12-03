@@ -3,7 +3,8 @@ import { getAuthenticatedUser, getAdminDb, getProjectRole, requireRole } from '@
 import { copy } from '@/lib/copy'
 import { briefModelSnapshot } from '@/lib/agent/model-choices'
 import { welcomeToPost } from '@/lib/sessions/welcome'
-import { excludeArchived, isArchivedSession } from '@/lib/sessions/active'
+import { isArchivedSession } from '@/lib/sessions/active'
+import { listVisibleSessions } from '@/lib/sessions/list'
 import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
 
 // GET /api/sessions?project_id=xxx — list sessions for a project
@@ -25,17 +26,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 })
   }
 
-  const snapshot = await db
-    .collection('sessions')
-    .where('project_id', '==', projectId)
-    .orderBy('created_at', 'desc')
-    .get()
-
-  // Hide admin-archived conversations (#105) so they don't render as empty entries.
-  const sessions = excludeArchived(
-    snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as { id: string; status?: string })
-  )
-  return NextResponse.json(sessions)
+  // Admin-archived conversations (#105) are left out of the list.
+  return NextResponse.json(await listVisibleSessions(db, projectId))
 }
 
 // POST /api/sessions — create a new session for a project (builder+)
