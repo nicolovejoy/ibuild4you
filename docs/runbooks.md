@@ -45,26 +45,27 @@ Moved out of `CLAUDE.md` on 2026-11-18, word for word, to keep that file short. 
 
 While an approve holds its claim, a second approve and a drafting press both answer 409 `in_progress`. An `interrupted` draft is never re-run.
 
-**Round drafts: the daily check.** `GET /api/cron/round-drafts` (`lib/rounds/cron.ts`) runs once a day at 14:00 UTC (`vercel.json`; 06:00 Pacific in winter). It reads only the briefs whose `projects.round_autodraft` is exactly `true`, one at a time. For each it closes a pending draft that no longer fits the brief, mails an approval email that never went, and otherwise drafts the next round when `cronDecision` (`lib/rounds/trigger.ts`) says so. It starts no new brief after 200 seconds (the rest are deferred to the next day). It never approves anything, starts no conversation and emails no maker; the only mail goes to the brief's owners. With no brief switched on a run does nothing: one `round_cron_done` line with `checked: 0`. A brief the check passes over logs `round_draft_skipped` with a `reason`, one of seven:
+**Round drafts: the daily check.** `GET /api/cron/round-drafts` (`lib/rounds/cron.ts`) runs once a day at 14:00 UTC (`vercel.json`; 06:00 Pacific in winter). It reads only the briefs whose `projects.round_autodraft` is exactly `true`, one at a time. For each it closes a pending draft that no longer fits the brief, mails an approval email that never went, and otherwise drafts the next round when `cronDecision` (`lib/rounds/trigger.ts`) says so. It starts no new brief after 45 seconds (the rest are deferred to the next day): a curator call can run 240 seconds and the route stops at 300, so in effect it drafts one brief a run. It never approves anything, starts no conversation and emails no maker; the only mail goes to the brief's active owners, or to `NOTIFICATION_EMAILS` when the brief has none (`lib/rounds/owners.ts`). Approve needs the `owner` role, so the link in a mail that went to `NOTIFICATION_EMAILS` can refuse its reader. It does not look at `projects.status`: a paused or completed brief with the switch on is still drafted when its maker answers, so switch such a brief off. With no brief switched on a run does nothing: one `round_cron_done` line with `checked: 0`. A brief the check passes over logs `round_draft_skipped` with a `reason`, one of seven:
 
 - `pending_fresh`: a draft already waits and still fits the brief.
 - `approve_running`: an approve holds its claim.
 - `maker_not_answered`: the maker has not answered since the last import.
 - `notes_behind`: the note writer has not caught up with the last chat message or email.
 - `nothing_new`: no unfolded note and no unfolded build report.
-- `called_today`: a curator call was already made this Pacific day, by any trigger.
+- `called_today`: a curator call was already made this Pacific day, by any trigger. `draftRound` also logs it under the cron trigger, inside the transaction that takes the call slot, when another run (a second delivery of the same cron event) took the day's slot first.
 - `same_failed_input`: the input is the same as the last failed draft's.
 
-The runner adds four reasons of its own: `not_found`, `switch_off` (the switch went off between the query and the check), `reused` and `in_progress`; `draftRound` logs `daily_cap` when the day's three calls are used. Other events (grep `vercel logs <deployment> --expand`, ids and counts only):
+The runner adds four reasons of its own: `not_found` (the project is gone, at the runner's read or at `draftRound`'s), `switch_off` (the switch went off between the query and the check), `reused` and `in_progress`. `draftRound` logs `called_today` (above) and `daily_cap` when the day's three calls are used. Other events (grep `vercel logs <deployment> --expand`, ids and counts only):
 
 - `round_cron_done`: the end of a run, with `checked`, `drafted`, `failed`, `skipped`, `emailed`, `errors` and `deferred`.
-- `round_cron_deferred`: briefs not reached inside the 200 seconds, with their project ids. They are checked the next day.
+- `round_cron_deferred`: briefs not reached inside the 45 seconds, with their project ids. They are checked the next day.
+- `round_cron_failed`: the run threw before or outside any one brief (the first query, Firestore down); the route answered 500.
 - `round_cron_project_failed`: the check of one brief threw; the others went on. Carries the project id and the error text.
-- `round_draft_email_stuck`: a pending draft's approval email holds a send claim (`email.send_claimed_at`) but has no `sent_at`, so a send died midway and the mail may or may not have gone. It is not mailed again. Look at the owner's inbox; if it is not there, dismiss the draft and press Draft the round now.
+- `round_draft_email_stuck`: a pending draft's approval email holds a send claim (`email.send_claimed_at`) older than 5 minutes but has no `sent_at`, so a send died midway (a younger claim is a send in progress and is not logged) and the mail may or may not have gone. It is not mailed again. Look at the owner's inbox; if it is not there, dismiss the draft and press Draft the round now.
 - `round_draft_email_sent_unrecorded`: the mail went but the write of `sent_at` failed. The claim stays, so it is not mailed twice.
 - `round_draft_email_claim_release_failed`: a send did not go and giving the claim back failed too. The email reads as stuck until the draft is dismissed.
 
-The switch is `scripts/set-round-autodraft.mjs`. It is a dry run until `--apply`, prints the current value, the new value and the number of active owners (never an address), and refuses `on` unless the brief has exactly one owner (`--allow-owners` overrides). Run it with the Firestore admin key as `scripts/set-member-brief-role.mjs` is run (see its header):
+The switch is `scripts/set-round-autodraft.mjs`. It is a dry run until `--apply`, prints the Firebase project it is connected to on its first line (check it says production, not preview), then the current value, the new value and the number of active owners (never an address), and refuses `on` unless the brief has exactly one owner (`--allow-owners` overrides). Run it with the Firestore admin key as `scripts/set-member-brief-role.mjs` is run (see its header):
 
 ```
 node scripts/set-round-autodraft.mjs l6-shapes-positions-game on

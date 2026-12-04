@@ -27,7 +27,7 @@
 
 1. **A pending draft that no longer fits is closed even when no new draft follows.** The spec says a stale draft is "marked stale and rebuilt". When the rebuild is not due (no call left today, say), the old draft is still marked `stale` or `expired` and the Brief tab's line goes away, instead of offering a draft whose Approve would refuse.
 2. **An approval email is mailed at most once.** The send takes a claim on the draft first. If the mail went but recording it failed, it is not mailed again. If the process died between the claim and the send, it is also not mailed again: the Brief tab's line still shows the draft. The log line `round_draft_email_stuck` names it. The other choice, a retry after a wait, can mail you the same round twice.
-3. **The cron stops starting new drafts 200 seconds into a run** and leaves the rest for the next morning (`round_cron_deferred`). One brief uses it today; this keeps a second brief from being cut off mid-call.
+3. **The cron stops starting new drafts 45 seconds into a run** (200 in the first build; lowered in the fix wave after the final review, since a curator call can run 240 seconds inside the route's 300) and leaves the rest for the next morning (`round_cron_deferred`). One brief uses it today; this keeps a second brief from being cut off mid-call.
 4. **The switch script prints the brief's active owners** and refuses `on` with more than one unless `--allow-owners` is passed. This is the "you are the only owner" check, done where the switch is.
 5. **No preview run of the cron itself.** Vercel runs crons on production only. The check is unit tests, the existing preview script (it covers the changed email send), and the first production morning with no brief switched on.
 
@@ -154,7 +154,7 @@ export async function closeUnfitPending(
 - Produces, in `lib/rounds/cron.ts`:
 
 ```ts
-export const CRON_BUDGET_MS = 200 * 1000
+export const CRON_BUDGET_MS = 45 * 1000 // 200 in the first build; see call 3
 
 export interface RoundCronSummary {
   checked: number   // briefs with the switch on
