@@ -34,7 +34,12 @@ export function createFakeFirestore() {
 
   const snapOf = (name: string, id: string): Snap => {
     const d = table(name).get(id)
-    return { id, exists: d !== undefined, data: () => (d ? { ...d } : undefined), ref: ref(name, id) }
+    return {
+      id,
+      exists: d !== undefined,
+      data: () => (d ? { ...d } : undefined),
+      ref: ref(name, id),
+    }
   }
 
   const ref = (name: string, id: string): Ref => ({
@@ -176,7 +181,8 @@ export function createFakeFirestore() {
     seed: (name: string, id: string, doc: Doc) => {
       table(name).set(id, { ...doc })
     },
-    all: (name: string): Array<Doc & { id: string }> => [...table(name).entries()].map(([id, d]) => ({ id, ...d })),
+    all: (name: string): Array<Doc & { id: string }> =>
+      [...table(name).entries()].map(([id, d]) => ({ id, ...d })),
     get: (name: string, id: string): (Doc & { id: string }) | null => {
       const d = table(name).get(id)
       return d ? { id, ...d } : null

@@ -63,7 +63,13 @@ export async function startSession(
     created_at: now,
     updated_at: now,
   }
-  const configFields = ['session_mode', 'seed_questions', 'builder_directives', 'welcome_message', 'identity'] as const
+  const configFields = [
+    'session_mode',
+    'seed_questions',
+    'builder_directives',
+    'welcome_message',
+    'identity',
+  ] as const
   for (const field of configFields) {
     if (projectData[field] !== undefined) {
       sessionData[field] = projectData[field]
@@ -116,7 +122,8 @@ export async function startSession(
       .map((d) => d.data().welcome_message as string | undefined),
   })
   const welcomeMessage =
-    builderWelcome ?? (isFirstSession ? copy.chat.defaultWelcomeMessage(projectData.title as string) : null)
+    builderWelcome ??
+    (isFirstSession ? copy.chat.defaultWelcomeMessage(projectData.title as string) : null)
   if (welcomeMessage) {
     const msgRef = db.collection('messages').doc()
     batch.set(msgRef, {
@@ -131,5 +138,9 @@ export async function startSession(
   await batch.commit()
 
   // session_number: the new conversation's ordinal, for the round approval's result.
-  return { ok: true, status: 201, body: { id: docRef.id, ...sessionData, session_number: sessionNumber } }
+  return {
+    ok: true,
+    status: 201,
+    body: { id: docRef.id, ...sessionData, session_number: sessionNumber },
+  }
 }

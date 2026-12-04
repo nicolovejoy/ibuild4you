@@ -31,6 +31,8 @@ type Ctx = {
   projectId: string
   now: Date
   sender: string | null
+  // The claim's `applying_at`, which tells this call's claim from a later one.
+  claimedAt: string
 }
 
 const log = (event: string, fields: Record<string, unknown>) =>
@@ -64,21 +66,20 @@ export async function approveRound(
     projectId: draft.project_id,
     now: opts.now,
     sender: opts.approverEmail,
+    claimedAt: opts.now.toISOString(),
   }
 
-  // Step 2.
-  const freshness = await readFreshness(ctx, draft)
-  if (freshness !== 'fresh') return closeStale(ctx, freshness)
-
-  // Step 3.
-  const parsed = parseNextConvoPayload(draft.payload)
-  if (!parsed.ok || parsed.value.mode !== 'patch') {
-    const message = parsed.ok
-      ? `The payload is a "${parsed.value.mode}" round, not a brief_patch.`
-      : parsed.error
-    return closeFailed(ctx, 'invalid_payload', message)
+  // Steps 2 and 3 only read. A throw here comes before anything was saved,
+  // so the claim is released rather than the draft closed.
+  let ready: Awaited<ReturnType<typeof readAndParse>>
+  try {
+    ready = await readAndParse(ctx, draft)
+  } catch (err) {
+    return releaseClaim(ctx, errorText(err))
   }
-  const { patch, projectUpdate } = parsed.value
+  if (ready.kind === 'stale' || ready.kind === 'expired') return closeStale(ctx, ready.kind)
+  if (ready.kind === 'invalid') return closeFailed(ctx, 'invalid_payload', ready.message)
+  const { patch, projectUpdate } = ready
 
   // Step 4.
   const saved = await saveBrief(ctx, draft, patch)
@@ -167,6 +168,30 @@ async function readFreshness(ctx: Ctx, draft: RoundDraft) {
     { briefVersion, unfoldedNoteIds: notes.map((n) => n.id), payloadPastedAt },
     ctx.now
   )
+}
+
+// Steps 2 and 3: freshness, then the payload. Reads only; nothing is written.
+async function readAndParse(
+  ctx: Ctx,
+  draft: RoundDraft
+): Promise<
+  | { kind: 'stale' }
+  | { kind: 'expired' }
+  | { kind: 'invalid'; message: string }
+  | { kind: 'ready'; patch: Record<string, unknown>; projectUpdate: Record<string, unknown> }
+> {
+  const freshness = await readFreshness(ctx, draft)
+  if (freshness !== 'fresh') return { kind: freshness }
+
+  const parsed = parseNextConvoPayload(draft.payload)
+  if (!parsed.ok) return { kind: 'invalid', message: parsed.error }
+  if (parsed.value.mode !== 'patch') {
+    return {
+      kind: 'invalid',
+      message: `The payload is a "${parsed.value.mode}" round, not a brief_patch.`,
+    }
+  }
+  return { kind: 'ready', patch: parsed.value.patch, projectUpdate: parsed.value.projectUpdate }
 }
 
 // Step 4. The brief paste, exactly as the Brief tab sends it, with the
@@ -306,18 +331,23 @@ async function runNextStep(ctx: Ctx, draft: RoundDraft, result: RoundResult) {
     return
   }
 
-  // Bookkeeping for the dashboard, as the page sends it. The conversation is
-  // started, so a failure here does not stop the email; it is logged.
+  // Bookkeeping for the dashboard, as the page sends it. A refusal or a throw
+  // is logged; the email goes out regardless, the conversation being started.
+  let activityError: string | null = null
   try {
-    await applyProjectConfig(ctx.db, ctx.projectId, {
+    const res = await applyProjectConfig(ctx.db, ctx.projectId, {
       last_builder_activity_at: ctx.now.toISOString(),
     })
+    if (!res.ok) activityError = String(res.body.error ?? 'refused')
   } catch (err) {
+    activityError = errorText(err)
+  }
+  if (activityError !== null) {
     log('round_followup_failed', {
       project_id: ctx.projectId,
       draft_id: ctx.draftId,
       step: 'activity',
-      message: errorText(err),
+      message: activityError,
     })
   }
 
@@ -367,9 +397,25 @@ async function writeMemory(ctx: Ctx, draft: RoundDraft): Promise<MemoryName[]> {
   return written
 }
 
-// Step 9.
+// Step 9. The brief is saved, so the write that records it is tried twice.
+// If both fail, the whole result goes to the log, where it can be recovered.
 async function finishApplied(ctx: Ctx, result: RoundResult) {
-  await closeDraft(ctx, { state: 'applied', result })
+  try {
+    await closeDraft(ctx, { state: 'applied', result })
+  } catch {
+    try {
+      await closeDraft(ctx, { state: 'applied', result })
+    } catch (err) {
+      log('round_approve_failed', {
+        project_id: ctx.projectId,
+        draft_id: ctx.draftId,
+        code: 'close_failed',
+        message: errorText(err),
+        result,
+      })
+      throw err
+    }
+  }
   log('round_approve_applied', {
     project_id: ctx.projectId,
     draft_id: ctx.draftId,
@@ -386,6 +432,28 @@ async function closeStale(ctx: Ctx, state: 'stale' | 'expired'): Promise<Approve
   return state === 'stale'
     ? { status: 409, body: { error: 'stale' } }
     : { status: 409, body: { error: 'not_pending', state } }
+}
+
+// Steps 2 and 3 threw. Unlike every other failure this does not close the
+// draft: nothing was saved, and a failed read is most likely transient, so the
+// draft goes back to `pending` (pointer kept) and a later approve can run it.
+// Only this call's own claim is released.
+async function releaseClaim(ctx: Ctx, message: string): Promise<ApproveResult> {
+  const draftRef = ctx.db.collection('round_drafts').doc(ctx.draftId)
+  await ctx.db.runTransaction(async (tx) => {
+    const snap = await tx.get(draftRef)
+    const draft = snap.data() as RoundDraft | undefined
+    if (draft?.state === 'applying' && draft.applying_at === ctx.claimedAt) {
+      tx.update(draftRef, { state: 'pending', applying_at: null })
+    }
+  })
+  log('round_approve_failed', {
+    project_id: ctx.projectId,
+    draft_id: ctx.draftId,
+    code: 'read_failed',
+    message,
+  })
+  return { status: 409, body: { error: 'apply_failed', code: 'read_failed', message } }
 }
 
 // Steps 3 and 4: nothing was saved.

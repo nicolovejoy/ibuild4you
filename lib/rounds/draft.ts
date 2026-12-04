@@ -77,7 +77,8 @@ export async function draftRound(
   const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
   if ('result' in reserved) {
     // Logged here, not in the transaction body: a retried transaction would log twice.
-    if (reserved.skipped) log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
+    if (reserved.skipped)
+      log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
     return reserved.result
   }
 
@@ -113,6 +114,12 @@ async function reserveCall(
     const projectPatch: Record<string, unknown> = {}
     if (pendingRef && pendingSnap) {
       const draft = pendingSnap.exists ? (pendingSnap.data() as RoundDraft) : null
+      // An owner's approve is running on it. Its own paste moves the brief, so
+      // a freshness check here would wrongly call it stale. Leave the draft
+      // and its pointer alone and answer as for a draft being made.
+      if (draft?.state === 'applying') {
+        return { result: { status: 409, body: { error: 'in_progress' } } }
+      }
       const freshness = draft
         ? draftFreshness(
             draft,

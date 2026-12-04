@@ -597,6 +597,29 @@ describe('draftRound: a pending draft', () => {
     expect(project().round_draft_pending_id).toBe(r.body.draft_id)
   })
 
+  it('one being approved answers in_progress and is left alone, with no model call', async () => {
+    // The approve has already moved the brief: a freshness check would call it stale.
+    getLatestBriefDoc.mockResolvedValue({ id: 'b1', data: () => ({ version: 5 }) })
+    fake.seed(
+      'round_drafts',
+      'old',
+      pendingDraft({
+        state: 'applying',
+        applying_at: new Date(NOW.getTime() - 10_000).toISOString(),
+      })
+    )
+    seedProject({ round_draft_pending_id: 'old' })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client)
+    expect(r).toEqual({ status: 409, body: { error: 'in_progress' } })
+    expect(fake.get('round_drafts', 'old')!.state).toBe('applying')
+    expect(project().round_draft_pending_id).toBe('old')
+    expect(project().round_draft_calls_today).toBeUndefined()
+    expect(stream).not.toHaveBeenCalled()
+    expect(buildPrepForProject).not.toHaveBeenCalled()
+    expect(fake.all('round_drafts')).toHaveLength(1)
+  })
+
   it('one older than seven days is marked expired', async () => {
     fake.seed(
       'round_drafts',

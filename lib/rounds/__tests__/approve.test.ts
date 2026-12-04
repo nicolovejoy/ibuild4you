@@ -127,13 +127,11 @@ beforeEach(() => {
   startSession
     .mockReset()
     .mockResolvedValue({ ok: true, status: 201, body: { id: 's2', session_number: 2 } })
-  emailMakers
-    .mockReset()
-    .mockResolvedValue({
-      ok: true,
-      status: 200,
-      body: { to: ['m@example.com'], suppressed: false },
-    })
+  emailMakers.mockReset().mockResolvedValue({
+    ok: true,
+    status: 200,
+    body: { to: ['m@example.com'], suppressed: false },
+  })
   writeCuratorMemory.mockReset().mockResolvedValue(1)
 })
 
@@ -231,6 +229,9 @@ describe('approveRound', () => {
     const loser = a.status === 409 ? a : b
     expect(loser.body).toEqual({ error: 'in_progress' })
     expect(draft().state).toBe('applied')
+    expect(startSession).toHaveBeenCalledTimes(1)
+    expect(emailMakers).toHaveBeenCalledTimes(1)
+    expect(writeCuratorMemory).toHaveBeenCalledTimes(1)
   })
 
   it('a claim older than 120 seconds is closed, not run again', async () => {
@@ -312,6 +313,9 @@ describe('approveRound', () => {
     expect(project().round_draft_pending_id).toBeNull()
     expect(applyProjectConfig).not.toHaveBeenCalled()
     expect(writeCuratorMemory).not.toHaveBeenCalled()
+    const stale = eventsNamed('round_approve_stale')
+    expect(stale).toHaveLength(1)
+    expect(stale[0]).toMatchObject({ project_id: 'p1', draft_id: 'd1', state: 'stale' })
   })
 
   it('an unmatched drop at approve saves nothing', async () => {
@@ -443,6 +447,103 @@ describe('approveRound', () => {
     const failed = eventsNamed('round_memory_write_failed')
     expect(failed).toHaveLength(1)
     expect(failed[0]).toMatchObject({ project_id: 'p1', draft_id: 'd1', file: 'voice' })
+  })
+
+  it('a read that throws before anything was saved releases the claim', async () => {
+    getLatestBriefDoc.mockRejectedValueOnce(new Error('firestore unavailable'))
+    const res = await approve()
+    expect(res).toEqual({
+      status: 409,
+      body: { error: 'apply_failed', code: 'read_failed', message: 'firestore unavailable' },
+    })
+    expect(draft().state).toBe('pending')
+    expect(draft().applying_at).toBeNull()
+    expect(project().round_draft_pending_id).toBe('d1')
+    expect(applyBriefPaste).not.toHaveBeenCalled()
+    const failed = eventsNamed('round_approve_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({
+      project_id: 'p1',
+      draft_id: 'd1',
+      code: 'read_failed',
+      message: 'firestore unavailable',
+    })
+
+    // The claim is free again: the next call approves as usual.
+    const again = await approve()
+    expect(again.status).toBe(200)
+    expect(draft().state).toBe('applied')
+    expect(applyBriefPaste).toHaveBeenCalledTimes(1)
+  })
+
+  describe('the closing write', () => {
+    // The claim is the first transaction; the closing write is the next one
+    // (memory writes are mocked). Makes the next `times` closing tries throw.
+    function failClosingWrites(times: number) {
+      const db = fake.db as unknown as { runTransaction: (fn: unknown) => Promise<unknown> }
+      const real = db.runTransaction
+      let seen = 0
+      let left = times
+      db.runTransaction = (fn: unknown) => {
+        seen += 1
+        if (seen > 1 && left > 0) {
+          left -= 1
+          return Promise.reject(new Error('deadline exceeded'))
+        }
+        return real(fn)
+      }
+    }
+
+    it('one throw is retried: still 200 and applied', async () => {
+      failClosingWrites(1)
+      const res = await approve()
+      expect(res.status).toBe(200)
+      expect(draft().state).toBe('applied')
+      expect(project().round_draft_pending_id).toBeNull()
+      expect(eventsNamed('round_approve_failed')).toHaveLength(0)
+    })
+
+    it('two throws log the whole result, then rethrow', async () => {
+      failClosingWrites(2)
+      await expect(approve()).rejects.toThrow('deadline exceeded')
+      const failed = eventsNamed('round_approve_failed')
+      expect(failed).toHaveLength(1)
+      expect(failed[0]).toMatchObject({
+        project_id: 'p1',
+        draft_id: 'd1',
+        code: 'close_failed',
+        message: 'deadline exceeded',
+        result: {
+          brief_version: 4,
+          import_applied: 'maker_replied',
+          step: 'start',
+          failed_step: null,
+          failed_message: null,
+          session_number: 2,
+          emailed_to: ['m@example.com'],
+          suppressed: false,
+          memory_written: ['voice'],
+        },
+      })
+    })
+  })
+
+  it('a refused activity update is logged and the email still goes', async () => {
+    applyProjectConfig
+      .mockResolvedValueOnce({ ok: true, body: { import_applied: 'maker_replied' } })
+      .mockResolvedValueOnce({ ok: false, status: 404, body: { error: 'Project not found' } })
+    const res = await approve()
+    expect(res.status).toBe(200)
+    expect(emailMakers).toHaveBeenCalledTimes(1)
+    expect((draft().result as Record<string, unknown>).failed_step).toBeNull()
+    const failed = eventsNamed('round_followup_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({
+      project_id: 'p1',
+      draft_id: 'd1',
+      step: 'activity',
+      message: 'Project not found',
+    })
   })
 
   it('an unknown draft is 404', async () => {
