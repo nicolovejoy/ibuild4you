@@ -10,7 +10,9 @@ class AlreadyExists extends Error {
 
 // Supports exactly what lib/integration/store.ts uses: doc get/create/set/
 // update (dotted keys too)/delete, add, where (==, array-contains), orderBy,
-// limit, batch, runTransaction. Transactions apply immediately; tests are single-threaded.
+// limit, batch, runTransaction. Transaction writes apply immediately. Transactions
+// run one at a time, so two started together cannot both read the same state
+// (real Firestore would retry the loser and it would see the winner's write).
 export function createFakeFirestore() {
   const data = new Map<string, Map<string, Doc>>()
   let auto = 0
@@ -137,7 +139,16 @@ export function createFakeFirestore() {
     }
   }
 
-  const runTransaction = async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+  // The tail of the queue of transactions; each waits for the one before it.
+  let txQueue: Promise<unknown> = Promise.resolve()
+  const runTransaction = <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+    const run = txQueue.then(() => runOneTransaction(fn))
+    // A failed transaction must not block the ones after it.
+    txQueue = run.catch(() => {})
+    return run
+  }
+
+  const runOneTransaction = async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
     const tx = {
       get: (r: Ref) => r.get(),
       create: (r: Ref, doc: Doc) => {

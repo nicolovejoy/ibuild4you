@@ -130,5 +130,6 @@ export async function startSession(
 
   await batch.commit()
 
-  return { ok: true, status: 201, body: { id: docRef.id, ...sessionData } }
+  // session_number: the new conversation's ordinal, for the round approval's result.
+  return { ok: true, status: 201, body: { id: docRef.id, ...sessionData, session_number: sessionNumber } }
 }
