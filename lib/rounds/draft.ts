@@ -255,6 +255,7 @@ async function makeDraft(
         slug: (project.slug as string | undefined) ?? projectId,
         makerFirstName: (project.requester_first_name as string | undefined) ?? null,
         language: (project.language as string | undefined) ?? null,
+        sessionMode: (project.session_mode as string | undefined) ?? null,
       },
       contestedTopics: contestedLockTopics(prep.currentBrief),
     })

@@ -2,8 +2,7 @@
 // the text; the HTML is rebuilt from the text here, so the first send (from
 // draftRound) and a later retry (the cron) mail the same thing.
 import type { Firestore } from 'firebase-admin/firestore'
-import { textToEmailHtml } from '@/lib/email/html'
-import { approvalLinkLabels, approvalMakerName } from './approval-email'
+import { approvalEmailHtml, approvalMakerName } from './approval-email'
 import { ownerEmails } from './owners'
 import { sendRoundEmail } from './send-email'
 import type { RoundDraft } from './types'
@@ -35,9 +34,7 @@ export async function sendApprovalEmail(
       projectSnap.data()?.requester_first_name as string | null | undefined
     )
     const { subject, text } = draft.email
-    const html = textToEmailHtml(text, {
-      linkLabels: approvalLinkLabels(text, draftId, makerName),
-    })
+    const html = approvalEmailHtml(text, draftId, makerName)
 
     const to = await ownerEmails(db, projectId)
     const outcome = await sendRoundEmail(to, { subject, text, html })

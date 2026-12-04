@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { Firestore } from 'firebase-admin/firestore'
 import { checkMemoryUpdates, readCuratorMemory, writeCuratorMemory } from '../memory'
 import { MEMORY_FILE_CAP, type MemoryName } from '../types'
@@ -8,7 +8,7 @@ import { MEMORY_FILE_CAP, type MemoryName } from '../types'
 // the memory store, not a general fake.
 type Data = Record<string, unknown>
 
-function fakeDb(docs: Record<string, Data> = {}): { db: Firestore; docs: Record<string, Data> } {
+function fakeDb(docs: Record<string, Data> = {}) {
   const collection = (path: string): unknown => ({
     doc: (id: string) => {
       const docPath = `${path}/${id}`
@@ -21,7 +21,17 @@ function fakeDb(docs: Record<string, Data> = {}): { db: Firestore; docs: Record<
       }
     },
   })
-  return { db: { collection } as unknown as Firestore, docs }
+  // Transactions apply at once, as in the shared fake: tests are single-threaded.
+  type Ref = { get: () => Promise<unknown>; set: (data: Data) => Promise<void> }
+  const runTransaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
+    fn({
+      get: (ref: Ref) => ref.get(),
+      set: (ref: Ref, data: Data) => {
+        void ref.set(data)
+      },
+    })
+  )
+  return { db: { collection, runTransaction } as unknown as Firestore, docs, runTransaction }
 }
 
 function memory(overrides: Partial<Record<MemoryName, string>> = {}): Record<MemoryName, string> {
@@ -82,6 +92,14 @@ describe('writeCuratorMemory', () => {
     })
     // A first write has nothing to archive.
     expect(docs['projects/p1/curator_memory/voice/versions/0']).toBeUndefined()
+  })
+
+  it('writes inside one transaction', async () => {
+    const { db, runTransaction } = fakeDb({
+      'projects/p1/curator_memory/voice': { text: 'Old', version: 1 },
+    })
+    await writeCuratorMemory(db, 'p1', 'voice', 'New', 'curator', '2026-12-04T10:00:00.000Z')
+    expect(runTransaction).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -44,16 +44,19 @@ export async function writeCuratorMemory(
   now: string
 ): Promise<number> {
   const ref = memoryDocs(db, projectId).doc(file)
-  const current = await ref.get()
-  const currentData = current.exists ? current.data() : undefined
-  const oldVersion = typeof currentData?.version === 'number' ? currentData.version : 0
+  // One transaction, so two writes to a file cannot both read the same version.
+  return db.runTransaction(async (tx) => {
+    const current = await tx.get(ref)
+    const currentData = current.exists ? current.data() : undefined
+    const oldVersion = typeof currentData?.version === 'number' ? currentData.version : 0
 
-  if (currentData) {
-    await ref.collection('versions').doc(String(oldVersion)).set(currentData)
-  }
-  const version = oldVersion + 1
-  await ref.set({ text, updated_at: now, updated_by: by, version })
-  return version
+    if (currentData) {
+      tx.set(ref.collection('versions').doc(String(oldVersion)), currentData)
+    }
+    const version = oldVersion + 1
+    tx.set(ref, { text, updated_at: now, updated_by: by, version })
+    return version
+  })
 }
 
 // Pure. Sorts the model's `memory_updates` into accepted and refused. An update
