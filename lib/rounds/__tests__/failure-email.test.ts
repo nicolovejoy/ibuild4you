@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const send = vi.fn(async () => ({ id: 'e1' }))
-vi.mock('resend', () => ({ Resend: vi.fn(() => ({ emails: { send } })) }))
-
-import { buildRoundFailureEmail, sendRoundFailureEmail } from '../failure-email'
+import { buildRoundFailureEmail } from '../failure-email'
 import { copy } from '@/lib/copy'
 import type { RoundFailCode } from '../types'
 
@@ -67,44 +64,5 @@ describe('buildRoundFailureEmail', () => {
       expect(reason).toMatch(/^[a-z]/)
       expect(reason).not.toMatch(/\.$/)
     }
-  })
-})
-
-describe('sendRoundFailureEmail', () => {
-  const email = { subject: 's', text: 't', html: 'h' }
-  beforeEach(() => {
-    send.mockClear()
-    vi.unstubAllEnvs()
-  })
-
-  it('sends to the owners from the noreply address', async () => {
-    vi.stubEnv('RESEND_API_KEY', 'k')
-    expect(await sendRoundFailureEmail(['a@x.com'], email)).toBe('sent')
-    expect(send).toHaveBeenCalledWith({
-      from: 'iBuild4you <noreply@ibuild4you.com>',
-      to: ['a@x.com'],
-      subject: 's',
-      text: 't',
-      html: 'h',
-    })
-  })
-
-  it('is suppressed under FEEDBACK_NOTIFY_SUPPRESS=on', async () => {
-    vi.stubEnv('RESEND_API_KEY', 'k')
-    vi.stubEnv('FEEDBACK_NOTIFY_SUPPRESS', 'on')
-    expect(await sendRoundFailureEmail(['a@x.com'], email)).toBe('suppressed')
-    expect(send).not.toHaveBeenCalled()
-  })
-
-  it('is suppressed without RESEND_API_KEY', async () => {
-    vi.stubEnv('RESEND_API_KEY', '')
-    expect(await sendRoundFailureEmail(['a@x.com'], email)).toBe('suppressed')
-    expect(send).not.toHaveBeenCalled()
-  })
-
-  it('throws when Resend fails', async () => {
-    vi.stubEnv('RESEND_API_KEY', 'k')
-    send.mockRejectedValueOnce(new Error('resend down'))
-    await expect(sendRoundFailureEmail(['a@x.com'], email)).rejects.toThrow('resend down')
   })
 })

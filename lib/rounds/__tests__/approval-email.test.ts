@@ -1,0 +1,323 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+import {
+  approvalLinkLabels,
+  approvalMakerName,
+  buildApprovalEmail,
+  type ApprovalEmailInput,
+} from '../approval-email'
+import { copy } from '@/lib/copy'
+import type { AskedFor, RoundDraft } from '../types'
+
+const approval = copy.rounds.approval
+
+const emptyAskedFor: AskedFor = {
+  new_decisions: [],
+  revised_decisions: [],
+  decisions_dropped: [],
+  new_queued: [],
+  queued_dropped: [],
+  new_features: [],
+  features_dropped: [],
+  new_risks: [],
+  risks_reassigned: [],
+  risks_settled: [],
+  shipped_added: [],
+  fields_replaced: [],
+}
+
+const WELCOME = 'Hi Danny,\n\n- one\n- two\n\nSee https://example.com/x.'
+
+// A pending draft: start conversation 3, one new decision and one risk settled.
+function draft(over: Partial<RoundDraft> = {}): RoundDraft {
+  return {
+    project_id: 'p1',
+    state: 'pending',
+    created_at: '2026-12-03T10:00:00.000Z',
+    trigger: 'cron',
+    stamp: { brief_version: 4, note_ids: ['n1', 'n2'], report_ids: ['r1'] },
+    basis: { payload_pasted_at: null, maker_answered_at: null },
+    payload: JSON.stringify({
+      welcome_message: WELCOME,
+      session_mode: 'converge',
+      builder_directives: ['Ask about sounds'],
+    }),
+    preview_lines: ['Changes: 1 decision added.'],
+    asked_for: {
+      ...emptyAskedFor,
+      new_decisions: ['Sounds: Soft pop'],
+      risks_settled: ['Will it work on a phone?'],
+    },
+    curator_notes: { summary_for_builder: 'He wants a timer.', concerns: ['The timer is not scoped.'] },
+    memory_updates: [{ file: 'voice', text: 'Short sentences.' }],
+    memory_refused: [{ file: 'notes', reason: 'unknown_file' }],
+    next_step: { kind: 'start', conversation_number: 3 },
+    email: null,
+    model: 'm',
+    usage: { input_tokens: 1, output_tokens: 1 },
+    cost_usd: 0.0512,
+    warnings: ['w1'],
+    locks_touched: [],
+    result: null,
+    error: null,
+    ...over,
+  }
+}
+
+function input(over: Partial<ApprovalEmailInput> = {}): ApprovalEmailInput {
+  return {
+    draftId: 'd1',
+    draft: draft(),
+    project: { title: 'Shapes game', slug: 'shapes-game', makerFirstName: 'Danny', language: null },
+    contestedTopics: [],
+    ...over,
+  }
+}
+
+// A draft whose patch changes nothing and whose curator had nothing to add.
+function emptyDraft(): RoundDraft {
+  return draft({
+    payload: JSON.stringify({ welcome_message: WELCOME }),
+    asked_for: emptyAskedFor,
+    preview_lines: [],
+    curator_notes: { summary_for_builder: '', concerns: [] },
+    memory_updates: [],
+    memory_refused: [],
+    warnings: [],
+  })
+}
+
+describe('buildApprovalEmail', () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs()
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '')
+  })
+
+  it('the subject names the title, the conversation and the maker', () => {
+    expect(buildApprovalEmail(input()).subject).toBe(
+      'Round ready: Shapes game, conversation 3 for Danny'
+    )
+  })
+
+  it('opens with what Approve does', () => {
+    expect(buildApprovalEmail(input()).text.startsWith(approval.firstLine('start', 3, 'Danny'))).toBe(
+      true
+    )
+    const remind = buildApprovalEmail(
+      input({ draft: draft({ next_step: { kind: 'remind', conversation_number: 2 } }) })
+    )
+    expect(remind.text.startsWith(approval.firstLine('remind', 2, 'Danny'))).toBe(true)
+    expect(approval.firstLine('start', 3, 'Danny')).not.toBe(approval.firstLine('remind', 3, 'Danny'))
+  })
+
+  it('lists what is new from asked_for, not from the summary', () => {
+    const { text } = buildApprovalEmail(input())
+    expect(text).toContain('- Sounds: Soft pop')
+    expect(text).toContain('- Will it work on a phone?')
+    expect(text.indexOf('New decisions')).toBeGreaterThan(-1)
+    expect(text.indexOf('New decisions')).toBeLessThan(text.indexOf("The curator's summary:"))
+
+    const nothing = buildApprovalEmail(input({ draft: draft({ asked_for: emptyAskedFor }) })).text
+    expect(nothing).toContain(approval.nothingChanges)
+    expect(nothing).not.toContain('New decisions')
+    // The summary appears once, and only under its own label.
+    expect(nothing.indexOf('He wants a timer.')).toBeGreaterThan(
+      nothing.indexOf("The curator's summary:")
+    )
+    expect(nothing.split('He wants a timer.')).toHaveLength(2)
+  })
+
+  it('a draft that only adds a risk does not say nothing changes', () => {
+    const { text } = buildApprovalEmail(
+      input({ draft: draft({ asked_for: { ...emptyAskedFor, new_risks: ['Is the font readable?'] } }) })
+    )
+    expect(text).not.toContain(approval.nothingChanges)
+    expect(text).toContain(`${approval.askedLabels.new_risks}\n\n- Is the font readable?`)
+    expect(approval.askedLabels.new_risks).toBe('New risks')
+  })
+
+  it('shows the risk lists before the settled risks and the replaced fields last', () => {
+    const { text } = buildApprovalEmail(
+      input({
+        draft: draft({
+          asked_for: {
+            ...emptyAskedFor,
+            new_risks: ['r1'],
+            risks_reassigned: ['r2'],
+            risks_settled: ['r3'],
+            shipped_added: ['s1'],
+            fields_replaced: ['Constraints'],
+          },
+        }),
+      })
+    )
+    const at = (key: keyof AskedFor) => text.indexOf(approval.askedLabels[key])
+    expect(at('new_risks')).toBeGreaterThan(-1)
+    expect(at('new_risks')).toBeLessThan(at('risks_reassigned'))
+    expect(at('risks_reassigned')).toBeLessThan(at('risks_settled'))
+    expect(at('risks_settled')).toBeLessThan(at('shipped_added'))
+    expect(at('shipped_added')).toBeLessThan(at('fields_replaced'))
+  })
+
+  it('the heading over the lists ends with a colon', () => {
+    expect(buildApprovalEmail(input()).text).toContain('\n\nNew from Danny:\n\n')
+  })
+
+  it('a concern with a newline in it stays one list', () => {
+    const { text, html } = buildApprovalEmail(
+      input({
+        draft: draft({
+          curator_notes: {
+            summary_for_builder: '',
+            concerns: ['The timer is not scoped.\nNeither is the score.', 'Second concern.'],
+          },
+        }),
+      })
+    )
+    expect(text).toContain('- The timer is not scoped.\n  Neither is the score.\n- Second concern.')
+    const list = html.split('<ul').find((part) => part.includes('The timer is not scoped.')) ?? ''
+    const inList = list.slice(0, list.indexOf('</ul>'))
+    expect(inList).toContain('The timer is not scoped.<br>Neither is the score.')
+    expect(inList).toContain('Second concern.')
+  })
+
+  it('carries the welcome word for word', () => {
+    expect(buildApprovalEmail(input()).text).toContain(WELCOME)
+  })
+
+  it('names the language when it is not English', () => {
+    const withLanguage = (language: string | null) =>
+      buildApprovalEmail(input({ project: { ...input().project, language } })).text
+    expect(withLanguage('fr')).toContain('(in French)')
+    expect(withLanguage(null)).not.toContain('(in ')
+    expect(withLanguage('en')).not.toContain('(in ')
+  })
+
+  it('has the paste-box line, the other changes and the warnings', () => {
+    const { text } = buildApprovalEmail(input())
+    expect(text).toContain('Changes: 1 decision added.')
+    expect(text).toContain('converge')
+    expect(text).toContain('- Ask about sounds')
+    expect(text).toContain('- w1')
+  })
+
+  it('has the concerns, the memory names, the refusal and a contested lock', () => {
+    const { text } = buildApprovalEmail(input({ contestedTopics: ['Colours'] }))
+    expect(text).toContain('- The timer is not scoped.')
+    expect(text).toContain(approval.memoryRewritten(['voice']))
+    expect(text).toContain(`- notes (${approval.memoryRefusalReason.unknown_file})`)
+    expect(text).toContain(approval.contested(['Colours']))
+    expect(text).toContain('Colours')
+
+    const none = buildApprovalEmail(input({ contestedTopics: [] })).text
+    expect(none).not.toContain(approval.contested([]).slice(0, 20))
+  })
+
+  it('both links carry the draft id and the base URL', () => {
+    const { text, html } = buildApprovalEmail(input())
+    expect(text).toContain('https://ibuild4you.com/rounds/d1?approve=1')
+    expect(text).toContain('https://ibuild4you.com/projects/shapes-game?tab=brief&draft=d1')
+    expect(html).toContain('>Approve and send to Danny</a>')
+    expect(html).toContain('>Open in the Brief tab to edit</a>')
+    expect(html).toContain('href="https://ibuild4you.com/rounds/d1?approve=1"')
+
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://preview.ibuild4you.com')
+    const preview = buildApprovalEmail(input()).text
+    expect(preview).toContain('https://preview.ibuild4you.com/rounds/d1?approve=1')
+    expect(preview).toContain('https://preview.ibuild4you.com/projects/shapes-game?tab=brief&draft=d1')
+    expect(preview).not.toContain('https://ibuild4you.com/')
+  })
+
+  it('the footer says what it was made from', () => {
+    const footer = approval.footer(4, 2, 1, 0.0512, 'd1')
+    expect(buildApprovalEmail(input()).text.endsWith(footer)).toBe(true)
+    for (const part of ['v4', '2 notes', '1 build report', '$0.05', 'd1']) {
+      expect(footer).toContain(part)
+    }
+    expect(footer).not.toContain('1 build reports')
+    expect(approval.footer(4, 1, 2, 0.0512, 'd1')).toContain('1 note and 2 build reports')
+  })
+
+  it('a maker with no first name reads as the maker', () => {
+    for (const makerFirstName of [null, '  ']) {
+      const { subject, text, html } = buildApprovalEmail(
+        input({ project: { ...input().project, makerFirstName } })
+      )
+      expect(subject.endsWith('for the maker')).toBe(true)
+      expect(html).toContain('>Approve and send to the maker</a>')
+      for (const part of [subject, text, html]) {
+        expect(part).not.toContain('undefined')
+        expect(part).not.toContain('null')
+      }
+    }
+  })
+
+  it('an empty patch still builds', () => {
+    const { text } = buildApprovalEmail(input({ draft: emptyDraft() }))
+    expect(text).toContain(approval.nothingChanges)
+    expect(text).toContain(WELCOME)
+    for (const label of [
+      approval.curatorSummary,
+      approval.pasteBoxLine,
+      approval.otherChanges,
+      approval.importWarnings,
+      approval.concerns,
+      approval.memoryRewritten([]),
+      approval.memoryRefused,
+      approval.contested([]).slice(0, 20),
+    ]) {
+      expect(text).not.toContain(label)
+    }
+  })
+
+  it('builds for a draft with no asked_for and no curator notes', () => {
+    const { text } = buildApprovalEmail(
+      input({ draft: { ...emptyDraft(), asked_for: null, curator_notes: null } })
+    )
+    expect(text).toContain(approval.nothingChanges)
+  })
+
+  it('reads a stored draft with an asked_for list missing as an empty list', () => {
+    // A draft stored before a list existed: only one of the twelve keys.
+    const partial = { new_decisions: ['Sounds: Soft pop'] } as unknown as AskedFor
+    const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: partial }) }))
+    expect(text).toContain('- Sounds: Soft pop')
+    expect(text).not.toContain(approval.askedLabels.risks_settled)
+
+    const none = buildApprovalEmail(input({ draft: draft({ asked_for: {} as AskedFor }) })).text
+    expect(none).toContain(approval.nothingChanges)
+  })
+
+  it('throws for a draft with no next step', () => {
+    expect(() => buildApprovalEmail(input({ draft: draft({ next_step: null }) }))).toThrow()
+  })
+
+  it('throws for a payload that is not JSON', () => {
+    expect(() => buildApprovalEmail(input({ draft: draft({ payload: '' }) }))).toThrow()
+  })
+})
+
+describe('approvalLinkLabels', () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs()
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '')
+  })
+
+  it('labels the two links of a built email and nothing else', () => {
+    const { text } = buildApprovalEmail(input())
+    expect(approvalLinkLabels(text, 'd1', 'Danny')).toEqual({
+      'https://ibuild4you.com/rounds/d1?approve=1': 'Approve and send to Danny',
+      'https://ibuild4you.com/projects/shapes-game?tab=brief&draft=d1':
+        'Open in the Brief tab to edit',
+    })
+  })
+})
+
+describe('approvalMakerName', () => {
+  it('is the trimmed first name, or the fallback words', () => {
+    expect(approvalMakerName(' Danny ')).toBe('Danny')
+    for (const none of [null, undefined, '', '  ']) {
+      expect(approvalMakerName(none)).toBe(approval.makerFallback)
+    }
+  })
+})

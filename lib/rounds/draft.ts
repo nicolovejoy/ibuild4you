@@ -1,7 +1,8 @@
 // Drafts a brief's next round: reserve a call slot, build the prep, ask the
 // curator, check its answer the way a paste would be checked, and store the
-// result as a `round_drafts` document. Nothing is applied to the brief here and
-// no memory file is written; the owner approves a pending draft later.
+// result as a `round_drafts` document. A pending draft also stores its approval
+// email, which is then sent to the owners. Nothing is applied to the brief here
+// and no memory file is written; the owner approves a pending draft later.
 // Spec: docs/superpowers/specs/2026-12-03-round-draft-approve-design.md
 import type { DocumentData, Firestore } from 'firebase-admin/firestore'
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
@@ -11,7 +12,8 @@ import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
 import { listVisibleSessions } from '@/lib/sessions/list'
 import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
-import type { PrepStamp } from '@/lib/types'
+import type { BriefContent, PrepStamp } from '@/lib/types'
+import { buildApprovalEmail } from './approval-email'
 import { callCurator, CURATOR_MODEL, type CuratorClient } from './curator'
 import {
   ROUND_DAILY_CALL_CAP,
@@ -23,7 +25,9 @@ import {
 import { draftFreshness } from './freshness'
 import { readCuratorMemory } from './memory'
 import { ownerEmails } from './owners'
-import { buildRoundFailureEmail, sendRoundFailureEmail } from './failure-email'
+import { buildRoundFailureEmail } from './failure-email'
+import { sendApprovalEmail } from './send-approval'
+import { sendRoundEmail } from './send-email'
 import type { RoundDraft, RoundFailCode, RoundNextStep } from './types'
 import { validateSubmission } from './validate'
 
@@ -228,6 +232,7 @@ async function makeDraft(
     state: 'pending',
     payload: checked.payload,
     preview_lines: checked.previewLines.map((line) => line.text),
+    asked_for: checked.askedFor,
     curator_notes: checked.curatorNotes,
     memory_updates: checked.memory.accepted,
     memory_refused: checked.memory.refused,
@@ -237,8 +242,33 @@ async function makeDraft(
     warnings: checked.warnings,
     locks_touched: checked.locksTouched,
   }
-  // The draft and the project's pointer to it change together.
+  // The id comes first: the email's two links carry it.
   const draftRef = db.collection('round_drafts').doc()
+  // The call is paid for. An email that cannot be built is logged and the
+  // draft is stored without one.
+  try {
+    const { subject, text } = buildApprovalEmail({
+      draftId: draftRef.id,
+      draft,
+      project: {
+        title: (project.title as string | undefined) ?? '',
+        slug: (project.slug as string | undefined) ?? projectId,
+        makerFirstName: (project.requester_first_name as string | undefined) ?? null,
+        language: (project.language as string | undefined) ?? null,
+      },
+      contestedTopics: contestedLockTopics(prep.currentBrief),
+    })
+    // The HTML is not stored: the sender rebuilds it from the text.
+    draft.email = { subject, text, sent_at: null }
+  } catch (err) {
+    draft.email = null
+    log('round_draft_email_failed', {
+      project_id: projectId,
+      draft_id: draftRef.id,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+  // The draft and the project's pointer to it change together.
   await db.runTransaction(async (tx) => {
     tx.set(draftRef, draft)
     tx.update(db.collection('projects').doc(projectId), {
@@ -251,7 +281,18 @@ async function makeDraft(
     draft_id: draftRef.id,
     cost_usd: draft.cost_usd,
   })
+  // Both triggers. Never throws: a send problem leaves the draft pending with
+  // `email.sent_at` null, and the response is the same. The time is read here:
+  // `opts.now` was taken before the curator call, so it is the draft's
+  // created_at, not when the email went.
+  if (draft.email) await sendApprovalEmail(db, draftRef.id, new Date())
   return { status: 200, body: { draft_id: draftRef.id, state: 'pending', reused: false } }
+}
+
+// Topics of the locked decisions a maker has contested and no builder has
+// answered yet. The approval email names them.
+function contestedLockTopics(brief: BriefContent): string[] {
+  return (brief.decisions ?? []).filter((d) => d.locked && d.contested).map((d) => d.topic)
 }
 
 // Every failure comes after the prep is built (a prep that throws stores no
@@ -355,7 +396,7 @@ async function sendFailureEmail(
       message: failure.message,
       unmatched: failure.unmatched,
     })
-    await sendRoundFailureEmail(to, email)
+    await sendRoundEmail(to, email)
   } catch (err) {
     log('round_draft_failure_email_failed', {
       project_id: projectId,

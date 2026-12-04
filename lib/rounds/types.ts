@@ -45,6 +45,24 @@ export type MemoryRefusal = {
   reason: 'unknown_file' | 'over_file_cap' | 'over_total_cap'
 }
 
+// What the patch changes in the brief, as text, derived by code: twelve lists
+// that between them cover everything applyBriefPatch can change. Every entry is
+// one display line.
+export type AskedFor = {
+  new_decisions: string[] // "Topic: text"
+  revised_decisions: string[] // worded by copy.rounds.approval.revised
+  decisions_dropped: string[] // topics
+  new_queued: string[]
+  queued_dropped: string[]
+  new_features: string[]
+  features_dropped: string[]
+  new_risks: string[] // risk texts added
+  risks_reassigned: string[] // worded by copy.rounds.approval.reassigned
+  risks_settled: string[] // risk texts dropped
+  shipped_added: string[] // "DATE: item"
+  fields_replaced: string[] // names of replaced text fields, from copy.rounds.approval.fieldLabels
+}
+
 // The step approving the draft would take after the import.
 export type RoundNextStep = { kind: 'start' | 'remind'; conversation_number: number }
 
@@ -72,15 +90,18 @@ export interface RoundDraft {
   payload: string
   // The texts of pastePreviewLines for this payload.
   preview_lines: string[]
-  // Code-derived lists of what is new in the patch. Filled by a later slice.
-  asked_for: Record<string, string[]> | null
+  // Code-derived lists of what the patch changes. Null on a draft that failed.
+  asked_for: AskedFor | null
   curator_notes: { summary_for_builder: string; concerns: string[] } | null
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]
   memory_refused: MemoryRefusal[]
   // Null on a draft that failed: nothing will be approved.
   next_step: RoundNextStep | null
-  // Null until the email slice stores the approval email's subject and text.
+  // The approval email of a pending draft: its subject and text as built at
+  // draft time (the HTML is rebuilt from the text at send). `sent_at` is null
+  // until it was really mailed. Null on a failed draft, or when the email
+  // could not be built.
   email: null | { subject: string; text: string; sent_at: string | null }
   model: string
   usage: AnthropicUsage

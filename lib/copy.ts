@@ -2,7 +2,7 @@
 // Organized by context. Functions accept dynamic values; strings are static.
 
 import type { BriefNoteSource, BriefPatchSummary } from '@/lib/types'
-import type { RoundFailCode } from '@/lib/rounds/types'
+import type { AskedFor, MemoryRefusal, RoundFailCode } from '@/lib/rounds/types'
 
 export const copy = {
   // --- Invite & nudge messages ---
@@ -1011,6 +1011,82 @@ export const copy = {
       drop_unmatched: 'the drafted round dropped text that is not in the brief',
       no_welcome: 'the drafted round had no welcome message for the maker',
     } satisfies Record<RoundFailCode, string>,
+    // The approval email: what a drafted round asks the owner to approve.
+    approval: {
+      // One revised decision: the topic, the text it had and the text it gets.
+      revised: (topic: string, was: string, now: string) => `${topic}: was "${was}", now "${now}"`,
+      subject: (title: string, n: number, name: string) =>
+        `Round ready: ${title}, conversation ${n} for ${name}`,
+      // What pressing Approve does, as the email's first line.
+      firstLine: (kind: 'start' | 'remind', n: number, name: string) =>
+        kind === 'start'
+          ? `Approve imports this round, starts conversation ${n} and emails ${name} the invitation.`
+          : `Approve imports this round into conversation ${n} and emails ${name} a reminder.`,
+      // Stands in for the maker's first name when there is none.
+      makerFallback: 'the maker',
+      // One risk whose owner changed: its text and who has it now.
+      reassigned: (text: string, owner: 'maker' | 'builder') => `${text}: now with the ${owner}`,
+      // The brief's text fields, as fields_replaced names them.
+      fieldLabels: {
+        problem: 'Problem',
+        target_users: 'Target users',
+        constraints: 'Constraints',
+        additional_context: 'Additional context',
+      },
+      newFrom: (name: string) => `New from ${name}:`,
+      // One label per list of what the patch changes, in the order shown.
+      askedLabels: {
+        new_decisions: 'New decisions',
+        revised_decisions: 'Revised decisions',
+        decisions_dropped: 'Decisions dropped',
+        new_queued: 'New queued items',
+        queued_dropped: 'Queued items dropped',
+        new_features: 'New features',
+        features_dropped: 'Features dropped',
+        new_risks: 'New risks',
+        risks_reassigned: 'Risks reassigned',
+        risks_settled: 'Risks settled',
+        shipped_added: 'Shipped',
+        fields_replaced: 'Brief fields replaced',
+      } satisfies Record<keyof AskedFor, string>,
+      nothingChanges: 'Nothing in the brief changes.',
+      // The model's own words, shown after the lists code derived.
+      curatorSummary: "The curator's summary:",
+      // `languageName` is null for English.
+      welcomeHeading: (name: string, languageName: string | null) =>
+        languageName
+          ? `The welcome ${name} will get (in ${languageName}):`
+          : `The welcome ${name} will get:`,
+      pasteBoxLine: 'The line under the paste box:',
+      otherChanges: 'Other changes:',
+      sessionMode: (mode: string) => `Session mode: ${mode}`,
+      seedQuestions: 'Seed questions:',
+      directives: 'Builder directives:',
+      context: 'Context:',
+      importWarnings: 'Import warnings:',
+      concerns: "The curator's concerns:",
+      memoryRewritten: (names: string[]) =>
+        `Memory files rewritten on approve: ${names.join(', ')}`,
+      memoryRefused: 'Memory updates refused:',
+      // One refused file. `reason` is one of memoryRefusalReason.
+      memoryRefusedItem: (file: string, reason: string) => `${file} (${reason})`,
+      memoryRefusalReason: {
+        unknown_file: 'not one of the memory files',
+        over_file_cap: 'longer than one memory file may be',
+        over_total_cap: 'the memory files together would be too long',
+      } satisfies Record<MemoryRefusal['reason'], string>,
+      contested: (topics: string[]) =>
+        `A contested lock is waiting on the brief: ${topics.join(', ')}`,
+      // The two link labels. In the text body each is also the line above its
+      // URL (linkLine); in the HTML it is the link's own text.
+      approveLabel: (name: string) => `Approve and send to ${name}`,
+      editLabel: 'Open in the Brief tab to edit',
+      linkLine: (label: string) => `${label}:`,
+      footer: (version: number, notes: number, reports: number, costUsd: number, draftId: string) =>
+        `Made from brief v${version}, ${notes} ${notes === 1 ? 'note' : 'notes'} and ${reports} ${
+          reports === 1 ? 'build report' : 'build reports'
+        }. Cost $${costUsd.toFixed(2)}. Draft ${draftId}.`,
+    },
   },
 
   // --- General ---

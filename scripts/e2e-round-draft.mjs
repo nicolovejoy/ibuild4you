@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Round drafts, slice 4: the server drafts a round. API walk-through, graded:
+// Round drafts, slices 4 and 5: the server drafts a round and stores its
+// approval email. API walk-through, graded:
 //   1. Throwaway brief with a small brief, one user message through /api/chat,
 //      one note written by POST /api/briefs/notes (one real model call).
 //   2. POST /api/rounds -> 200 with a draft: `pending`, or `failed` with one of
-//      the six codes. This makes ONE real curator call (Opus, about $0.30).
+//      the six codes. This makes ONE real curator call (Opus, about $0.05;
+//      $0.045 measured on preview).
 //   3. GET /api/rounds/<id> -> the stored draft. A pending draft's payload
 //      parses as a next-convo paste and its stamp names the live brief
-//      version and the note.
+//      version and the note. Its approval email is stored (subject, text
+//      with the welcome, the paste-box lines and both links) and printed;
+//      `sent_at` is null because preview suppresses the send.
 //   4. POST /api/rounds again -> the same pending draft, `reused: true`, with
 //      no second model call. (Skipped when the first draft failed.)
 //   5. GET /api/rounds/<unknown id> -> 404; POST without project_id -> 400.
@@ -126,8 +130,20 @@ try {
       grade(draft.stamp?.brief_version === liveVersion, `stamp version ${draft.stamp?.brief_version} is the live version ${liveVersion}`)
       grade(Array.isArray(draft.stamp?.note_ids) && draft.stamp.note_ids.includes(noteId), 'the stamp lists the note')
       grade(JSON.stringify(payload?._prep_stamp) === JSON.stringify(draft.stamp), 'the payload carries the same stamp')
-      grade(draft.email === null && draft.result === null, 'no email and no result yet')
+      grade(draft.result === null, 'no result yet')
       grade(Array.isArray(draft.preview_lines) && draft.preview_lines.length > 0, `preview lines: ${JSON.stringify(draft.preview_lines)}`)
+
+      // The approval email, as stored. Preview suppresses the send.
+      const email = draft.email || {}
+      const emailText = typeof email.text === 'string' ? email.text : ''
+      console.log(`--- approval email ---\nSubject: ${email.subject}\n\n${emailText}\n--- end of email ---`)
+      grade(typeof email.subject === 'string' && email.subject.startsWith('Round ready: '), `email subject: ${email.subject}`)
+      grade(typeof payload?.welcome_message === 'string' && emailText.includes(payload.welcome_message), 'the email carries the welcome word for word')
+      const previewLines = Array.isArray(draft.preview_lines) ? draft.preview_lines : []
+      grade(previewLines.every((line) => emailText.includes(line)), 'the email carries each preview line')
+      grade(emailText.includes(`/rounds/${body.draft_id}?approve=1`), 'the email has the approve link for this draft')
+      grade(emailText.includes(`&draft=${body.draft_id}`), 'the email has the Brief tab link for this draft')
+      grade(draft.email?.sent_at === null, `email.sent_at is null on preview (${draft.email?.sent_at})`)
       console.log(`curator summary: ${draft.curator_notes?.summary_for_builder}`)
 
       // --- 4. A second press returns the same draft, with no model call ---

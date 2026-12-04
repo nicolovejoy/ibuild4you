@@ -9,8 +9,8 @@ class AlreadyExists extends Error {
 }
 
 // Supports exactly what lib/integration/store.ts uses: doc get/create/set/
-// update/delete, add, where (==, array-contains), orderBy, limit, batch,
-// runTransaction. Transactions apply immediately; tests are single-threaded.
+// update (dotted keys too)/delete, add, where (==, array-contains), orderBy,
+// limit, batch, runTransaction. Transactions apply immediately; tests are single-threaded.
 export function createFakeFirestore() {
   const data = new Map<string, Map<string, Doc>>()
   let auto = 0
@@ -49,7 +49,24 @@ export function createFakeFirestore() {
     update: async (patch) => {
       const cur = table(name).get(id)
       if (!cur) throw new Error('5 NOT_FOUND')
-      table(name).set(id, { ...cur, ...patch })
+      const next: Doc = { ...cur }
+      for (const [key, value] of Object.entries(patch)) {
+        // A dotted key sets one field inside a map, as Firestore's update does.
+        const [head, ...rest] = key.split('.')
+        if (rest.length === 0) {
+          next[key] = value
+          continue
+        }
+        const root: Doc = { ...((next[head] as Doc | undefined) ?? {}) }
+        let at = root
+        for (const part of rest.slice(0, -1)) {
+          at[part] = { ...((at[part] as Doc | undefined) ?? {}) }
+          at = at[part] as Doc
+        }
+        at[rest[rest.length - 1]] = value
+        next[head] = root
+      }
+      table(name).set(id, next)
     },
     delete: async () => {
       table(name).delete(id)
