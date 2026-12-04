@@ -139,6 +139,31 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+// Makes the `times` transactions after the first `skip` throw.
+function failTransactionsAfter(skip: number, times: number) {
+  const db = fake.db as unknown as { runTransaction: (fn: unknown) => Promise<unknown> }
+  const real = db.runTransaction
+  let seen = 0
+  let left = times
+  db.runTransaction = (fn: unknown) => {
+    seen += 1
+    if (seen > skip && left > 0) {
+      left -= 1
+      return Promise.reject(new Error('deadline exceeded'))
+    }
+    return real(fn)
+  }
+}
+
+// What a second approve leaves after closing this draft's expired claim.
+const interruptedError = { code: 'interrupted', message: 'closed by another call' }
+const closeAsInterrupted = () =>
+  seedDraft({
+    state: 'apply_failed',
+    applying_at: NOW.toISOString(),
+    apply_error: interruptedError,
+  })
+
 function expectNothingCalled() {
   for (const fn of mocked) expect(fn).not.toHaveBeenCalled()
 }
@@ -458,6 +483,7 @@ describe('approveRound', () => {
     })
     expect(draft().state).toBe('pending')
     expect(draft().applying_at).toBeNull()
+    expect(draft().approved_by).toBeNull()
     expect(project().round_draft_pending_id).toBe('d1')
     expect(applyBriefPaste).not.toHaveBeenCalled()
     const failed = eventsNamed('round_approve_failed')
@@ -476,23 +502,56 @@ describe('approveRound', () => {
     expect(applyBriefPaste).toHaveBeenCalledTimes(1)
   })
 
+  it('a read that throws after another call closed the claim answers with the state', async () => {
+    getLatestBriefDoc.mockImplementationOnce(async () => {
+      closeAsInterrupted()
+      throw new Error('slow read')
+    })
+    const res = await approve()
+    expect(res).toEqual({
+      status: 409,
+      body: { error: 'not_pending', state: 'apply_failed', apply_error: interruptedError },
+    })
+    expect(draft().state).toBe('apply_failed')
+    expect(eventsNamed('round_approve_failed')).toHaveLength(0)
+    expect(applyBriefPaste).not.toHaveBeenCalled()
+  })
+
+  it('a release that throws is logged, then rethrown', async () => {
+    getLatestBriefDoc.mockRejectedValueOnce(new Error('slow read'))
+    // The claim is the first transaction, the release the second.
+    failTransactionsAfter(1, 1)
+    await expect(approve()).rejects.toThrow('deadline exceeded')
+    const failed = eventsNamed('round_approve_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({
+      project_id: 'p1',
+      draft_id: 'd1',
+      code: 'release_failed',
+      message: 'deadline exceeded',
+    })
+  })
+
+  it('a claim lost during the reads saves nothing', async () => {
+    getLatestBriefDoc.mockImplementationOnce(async () => {
+      closeAsInterrupted()
+      return { id: 'b1', data: () => ({ version: 3 }) }
+    })
+    const res = await approve()
+    expect(res).toEqual({
+      status: 409,
+      body: { error: 'not_pending', state: 'apply_failed', apply_error: interruptedError },
+    })
+    expect(applyBriefPaste).not.toHaveBeenCalled()
+    expect(draft().state).toBe('apply_failed')
+    expect(draft().apply_error).toEqual(interruptedError)
+    expectNothingCalled()
+  })
+
   describe('the closing write', () => {
-    // The claim is the first transaction; the closing write is the next one
-    // (memory writes are mocked). Makes the next `times` closing tries throw.
-    function failClosingWrites(times: number) {
-      const db = fake.db as unknown as { runTransaction: (fn: unknown) => Promise<unknown> }
-      const real = db.runTransaction
-      let seen = 0
-      let left = times
-      db.runTransaction = (fn: unknown) => {
-        seen += 1
-        if (seen > 1 && left > 0) {
-          left -= 1
-          return Promise.reject(new Error('deadline exceeded'))
-        }
-        return real(fn)
-      }
-    }
+    // The claim and the check before the paste are the first two
+    // transactions; the closing write is the next one (memory writes are mocked).
+    const failClosingWrites = (times: number) => failTransactionsAfter(2, times)
 
     it('one throw is retried: still 200 and applied', async () => {
       failClosingWrites(1)

@@ -16,11 +16,11 @@ import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { draftFreshness } from './freshness'
 import { writeCuratorMemory } from './memory'
+import { APPROVE_CLAIM_MS, claimExpired, interruptedClose } from './claim'
 import type { MemoryName, RoundDraft, RoundResult } from './types'
 
-// How long a claim holds. A second call inside it answers `in_progress`; a
-// claim older than this belongs to an approve that died midway.
-export const APPROVE_CLAIM_MS = 120 * 1000
+// Kept exported from here, where the claim is taken; it lives in claim.ts.
+export { APPROVE_CLAIM_MS }
 
 export type ApproveResult = { status: 200 | 404 | 409; body: Record<string, unknown> }
 
@@ -81,6 +81,11 @@ export async function approveRound(
   if (ready.kind === 'invalid') return closeFailed(ctx, 'invalid_payload', ready.message)
   const { patch, projectUpdate } = ready
 
+  // The reads may have run past the claim's time, and another call may have
+  // closed the draft meanwhile. Save nothing then.
+  const lost = await claimLost(ctx)
+  if (lost) return lost
+
   // Step 4.
   const saved = await saveBrief(ctx, draft, patch)
   if (saved.kind === 'stale') return closeStale(ctx, 'stale')
@@ -116,33 +121,24 @@ async function claimDraft(
     }
 
     if (draft.state === 'applying') {
-      const claimedAt = draft.applying_at ? new Date(draft.applying_at).getTime() : 0
-      if (opts.now.getTime() - claimedAt < APPROVE_CLAIM_MS) {
+      if (!claimExpired(draft, opts.now)) {
         return { answer: { status: 409, body: { error: 'in_progress' } } }
       }
-      // An approve that died midway. It may have saved the brief already, so it
-      // is never run again: running it twice could patch the brief twice.
+      // An approve that died midway: closed, never run again (claim.ts).
       const projectRef = db.collection('projects').doc(draft.project_id)
       const projectSnap = await tx.get(projectRef)
-      const apply_error = {
-        code: 'interrupted',
-        message: 'An earlier approve stopped before it finished. Check the brief by hand.',
-      }
-      tx.update(draftRef, { state: 'apply_failed', apply_error })
+      const close = interruptedClose()
+      tx.update(draftRef, close)
       if (projectSnap.exists && projectSnap.data()?.round_draft_pending_id === draftId) {
         tx.update(projectRef, { round_draft_pending_id: null })
       }
       return {
-        answer: { status: 409, body: { error: 'apply_failed', ...apply_error } },
+        answer: { status: 409, body: { error: 'apply_failed', ...close.apply_error } },
         interruptedProjectId: draft.project_id,
       }
     }
 
-    if (draft.state !== 'pending') {
-      const body: Record<string, unknown> = { error: 'not_pending', state: draft.state }
-      if (draft.apply_error) body.apply_error = draft.apply_error
-      return { answer: { status: 409, body } }
-    }
+    if (draft.state !== 'pending') return { answer: notPending(draft) }
 
     // The pointer stays set while the draft is `applying`.
     tx.update(draftRef, {
@@ -151,6 +147,33 @@ async function claimDraft(
       approved_by: opts.approverEmail,
     })
     return { draft }
+  })
+}
+
+// The answer for a draft that is not (or no longer) this call's to apply.
+function notPending(draft: RoundDraft): ApproveResult {
+  const body: Record<string, unknown> = { error: 'not_pending', state: draft.state }
+  if (draft.apply_error) body.apply_error = draft.apply_error
+  return { status: 409, body }
+}
+
+// True while the draft is still `applying` under this call's own claim.
+function holdsClaim(ctx: Ctx, draft: RoundDraft | undefined): draft is RoundDraft {
+  return draft?.state === 'applying' && draft.applying_at === ctx.claimedAt
+}
+
+// The answer once this call no longer holds its claim: the draft's state now,
+// or 404 if it is gone.
+function lostClaimAnswer(draft: RoundDraft | undefined): ApproveResult {
+  return draft ? notPending(draft) : { status: 404, body: { error: 'Not found' } }
+}
+
+// Null while this call still holds its claim; otherwise the answer to give.
+async function claimLost(ctx: Ctx): Promise<ApproveResult | null> {
+  const draftRef = ctx.db.collection('round_drafts').doc(ctx.draftId)
+  return ctx.db.runTransaction(async (tx) => {
+    const draft = (await tx.get(draftRef)).data() as RoundDraft | undefined
+    return holdsClaim(ctx, draft) ? null : lostClaimAnswer(draft)
   })
 }
 
@@ -440,13 +463,26 @@ async function closeStale(ctx: Ctx, state: 'stale' | 'expired'): Promise<Approve
 // Only this call's own claim is released.
 async function releaseClaim(ctx: Ctx, message: string): Promise<ApproveResult> {
   const draftRef = ctx.db.collection('round_drafts').doc(ctx.draftId)
-  await ctx.db.runTransaction(async (tx) => {
-    const snap = await tx.get(draftRef)
-    const draft = snap.data() as RoundDraft | undefined
-    if (draft?.state === 'applying' && draft.applying_at === ctx.claimedAt) {
-      tx.update(draftRef, { state: 'pending', applying_at: null })
-    }
-  })
+  let lost: ApproveResult | null
+  try {
+    // Null when released; otherwise the answer for the draft as it now is.
+    lost = await ctx.db.runTransaction(async (tx) => {
+      const draft = (await tx.get(draftRef)).data() as RoundDraft | undefined
+      if (!holdsClaim(ctx, draft)) return lostClaimAnswer(draft)
+      tx.update(draftRef, { state: 'pending', applying_at: null, approved_by: null })
+      return null
+    })
+  } catch (err) {
+    log('round_approve_failed', {
+      project_id: ctx.projectId,
+      draft_id: ctx.draftId,
+      code: 'release_failed',
+      message: errorText(err),
+    })
+    throw err
+  }
+  // The claim had run out and another call closed the draft: say what it is now.
+  if (lost) return lost
   log('round_approve_failed', {
     project_id: ctx.projectId,
     draft_id: ctx.draftId,
