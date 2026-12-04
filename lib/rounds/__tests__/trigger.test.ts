@@ -125,4 +125,45 @@ describe('cronDecision', () => {
     const input = withProject({ round_draft_failed_key: 'some-other-key' })
     expect(cronDecision(input, NOW)).toEqual({ draft: true })
   })
+
+  it('the same input as the last dismissed draft skips with same_dismissed_input', () => {
+    const key = failedInputKey({
+      briefVersion: 5,
+      noteIds: ['n1'],
+      reportIds: [],
+      makerAnsweredAt: '2026-12-02T10:00:00.000Z',
+      payloadPastedAt: '2026-12-01T10:00:00.000Z',
+    })
+    const input = withProject({ round_draft_dismissed_key: key })
+    expect(cronDecision(input, NOW)).toEqual({ draft: false, reason: 'same_dismissed_input' })
+  })
+
+  it('a new answer from the maker after a dismiss drafts again', () => {
+    const key = failedInputKey({
+      briefVersion: 5,
+      noteIds: ['n1'],
+      reportIds: [],
+      makerAnsweredAt: '2026-12-02T10:00:00.000Z',
+      payloadPastedAt: '2026-12-01T10:00:00.000Z',
+    })
+    const input = withProject({
+      round_draft_dismissed_key: key,
+      last_maker_message_at: '2026-12-03T09:00:00.000Z',
+      notes_through_at: '2026-12-03T09:00:00.000Z',
+    })
+    expect(cronDecision(input, NOW)).toEqual({ draft: true })
+  })
+
+  it('a new note after a dismiss drafts again', () => {
+    const key = failedInputKey({
+      briefVersion: 5,
+      noteIds: ['n1'],
+      reportIds: [],
+      makerAnsweredAt: '2026-12-02T10:00:00.000Z',
+      payloadPastedAt: '2026-12-01T10:00:00.000Z',
+    })
+    const input = withProject({ round_draft_dismissed_key: key })
+    input.stamp = { brief_version: 5, note_ids: ['n1', 'n2'], report_ids: [] }
+    expect(cronDecision(input, NOW)).toEqual({ draft: true })
+  })
 })

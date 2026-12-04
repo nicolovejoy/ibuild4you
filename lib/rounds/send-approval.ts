@@ -17,10 +17,17 @@ const errorText = (err: unknown) => (err instanceof Error ? err.message : String
 // has no stored email, was already sent, or another call holds the send
 // claim. The claim (`email.send_claimed_at`) is taken in a transaction before
 // sending, so two calls at the same moment mail the draft once.
+//
+// A claim left with no `sent_at` belongs to a send that died midway, and its
+// mail may or may not have gone. With `resendClaimOlderThanMs` (the cron
+// passes it), a claim older than that is taken over and mailed once more, and
+// `email.resend_claimed_at` marks that this was done. The marker is never
+// cleared, so a draft is mailed twice at most, ever.
 export async function sendApprovalEmail(
   db: Firestore,
   draftId: string,
-  now: Date
+  now: Date,
+  opts: { resendClaimOlderThanMs?: number } = {}
 ): Promise<'sent' | 'suppressed' | 'skipped' | 'failed'> {
   const draftRef = db.collection('round_drafts').doc(draftId)
   // Known once the draft is read; a failure before that logs it as null.
@@ -42,21 +49,46 @@ export async function sendApprovalEmail(
   }
 
   let email: { subject: string; text: string }
+  // The resend marker to keep on the draft: set by this call or an earlier one.
+  let resendClaimedAt: string | null = null
+  // True when this call took over a dead send's claim.
+  let isResend = false
   try {
-    const draft = await db.runTransaction(async (tx) => {
+    const claim = await db.runTransaction(async (tx) => {
       const snap = await tx.get(draftRef)
       if (!snap.exists) return null
       const d = snap.data() as RoundDraft
-      if (d.state !== 'pending' || !d.email || d.email.sent_at || d.email.send_claimed_at) {
+      if (d.state !== 'pending' || !d.email || d.email.sent_at) return null
+
+      if (!d.email.send_claimed_at) {
+        tx.update(draftRef, { 'email.send_claimed_at': now.toISOString() })
+        return { draft: d, resend: false }
+      }
+
+      // Another call holds the claim. Take it over only when asked to, when
+      // it is old enough to be dead, and when no resend was made before.
+      const ageMs = now.getTime() - new Date(d.email.send_claimed_at).getTime()
+      if (
+        opts.resendClaimOlderThanMs === undefined ||
+        d.email.resend_claimed_at ||
+        ageMs <= opts.resendClaimOlderThanMs
+      ) {
         return null
       }
-      tx.update(draftRef, { 'email.send_claimed_at': now.toISOString() })
-      return d
+      tx.update(draftRef, {
+        'email.send_claimed_at': now.toISOString(),
+        'email.resend_claimed_at': now.toISOString(),
+      })
+      return { draft: d, resend: true }
     })
-    if (!draft || !draft.email) return 'skipped'
+    if (!claim || !claim.draft.email) return 'skipped'
+    const draft = claim.draft
+    const storedEmail = claim.draft.email
     claimed = true
+    isResend = claim.resend
+    resendClaimedAt = claim.resend ? now.toISOString() : (storedEmail.resend_claimed_at ?? null)
     projectId = draft.project_id
-    email = { subject: draft.email.subject, text: draft.email.text }
+    email = { subject: storedEmail.subject, text: storedEmail.text }
 
     // The maker's name is not stored with the email: read it for the link label.
     const projectSnap = await db.collection('projects').doc(projectId).get()
@@ -82,11 +114,19 @@ export async function sendApprovalEmail(
     return 'failed'
   }
 
+  if (isResend) log('round_draft_email_resent', { project_id: projectId, draft_id: draftId })
+
   // The mail went. Record it, writing the email map whole so the claim goes
   // with the write that makes it unneeded. If this write fails the claim
-  // stays, so no later call mails it a second time.
+  // stays; one resend may then follow (see above), never more.
   try {
-    await draftRef.update({ email: { ...email, sent_at: now.toISOString() } })
+    await draftRef.update({
+      email: {
+        ...email,
+        sent_at: now.toISOString(),
+        ...(resendClaimedAt ? { resend_claimed_at: resendClaimedAt } : {}),
+      },
+    })
   } catch (err) {
     log('round_draft_email_sent_unrecorded', {
       project_id: projectId,

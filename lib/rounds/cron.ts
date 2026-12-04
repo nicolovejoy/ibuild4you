@@ -22,8 +22,10 @@ import type { RoundDraft } from './types'
 export const CRON_BUDGET_MS = 45 * 1000
 
 // A send claim with no `sent_at` younger than this is a send still in
-// progress (another run between its claim and its send), not a stuck one.
-export const EMAIL_STUCK_AFTER_MS = 5 * 60 * 1000
+// progress (another run between its claim and its send). Older, the send died
+// midway: the email is mailed once more, and after that one resend only
+// reported (`round_draft_email_stuck`).
+export const EMAIL_RESEND_AFTER_MS = 15 * 60 * 1000
 
 export interface RoundCronSummary {
   checked: number // briefs with the switch on
@@ -128,9 +130,10 @@ async function checkProject(
   )
 
   // A draft that still fits waits for the owner. Mail its approval email if it
-  // never went. A claim with no send is left alone: a young one is a send in
-  // progress, an old one means a send died midway, which is reported, not
-  // retried (it may have gone out).
+  // never went. A young claim with no send is a send in progress and is left
+  // alone. An old one means a send died midway: it may or may not have gone
+  // out, and a lost email is worse than a second one (Approve is safe to press
+  // twice), so it is mailed once more. After that resend it is only reported.
   if (pending === 'fresh') {
     const draftId = project.round_draft_pending_id as string | null | undefined
     const draftSnap = draftId ? await db.collection('round_drafts').doc(draftId).get() : null
@@ -138,8 +141,15 @@ async function checkProject(
     if (draftId && email && !email.sent_at) {
       if (email.send_claimed_at) {
         const claimAgeMs = now.getTime() - new Date(email.send_claimed_at).getTime()
-        if (claimAgeMs > EMAIL_STUCK_AFTER_MS) {
-          log('round_draft_email_stuck', { project_id: projectId, draft_id: draftId })
+        if (claimAgeMs > EMAIL_RESEND_AFTER_MS) {
+          if (email.resend_claimed_at) {
+            log('round_draft_email_stuck', { project_id: projectId, draft_id: draftId })
+          } else {
+            const resent = await sendApprovalEmail(db, draftId, now, {
+              resendClaimOlderThanMs: EMAIL_RESEND_AFTER_MS,
+            })
+            if (resent === 'sent') summary.emailed++
+          }
         }
       } else if ((await sendApprovalEmail(db, draftId, now)) === 'sent') {
         summary.emailed++

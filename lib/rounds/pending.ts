@@ -8,6 +8,7 @@
 import type { Firestore } from 'firebase-admin/firestore'
 import type { RoundDraft } from './types'
 import { pendingFit, type PendingFit } from './freshness'
+import { failedInputKey } from './budget'
 
 const log = (event: string, fields: Record<string, unknown>) =>
   console.log(JSON.stringify({ event, ...fields }))
@@ -52,6 +53,9 @@ export async function supersedePendingDraft(
 
 // The owner turns a pending draft down: pending becomes dismissed and the
 // pointer is cleared. Any other state answers 409 not_pending with that state.
+// The project also keeps the key of what the draft read
+// (`round_draft_dismissed_key`), so the daily check does not draft the same
+// round again the next morning; it drafts again once the input changes.
 export async function dismissRound(
   db: Firestore,
   draftId: string
@@ -68,8 +72,22 @@ export async function dismissRound(
     const projectRef = db.collection('projects').doc(draft.project_id)
     const projectSnap = await tx.get(projectRef)
     tx.update(draftRef, { state: 'dismissed' })
-    if (projectSnap.exists && projectSnap.data()?.round_draft_pending_id === draftId) {
-      tx.update(projectRef, { round_draft_pending_id: null })
+    if (projectSnap.exists) {
+      const projectPatch: Record<string, unknown> = {}
+      if (projectSnap.data()?.round_draft_pending_id === draftId) {
+        projectPatch.round_draft_pending_id = null
+      }
+      // The same key cronDecision builds from the live state.
+      if (draft.stamp && draft.basis) {
+        projectPatch.round_draft_dismissed_key = failedInputKey({
+          briefVersion: draft.stamp.brief_version,
+          noteIds: draft.stamp.note_ids,
+          reportIds: draft.stamp.report_ids,
+          makerAnsweredAt: draft.basis.maker_answered_at,
+          payloadPastedAt: draft.basis.payload_pasted_at,
+        })
+      }
+      if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
     }
     return {
       status: 200 as const,

@@ -231,3 +231,78 @@ describe('sendApprovalEmail: the send claim', () => {
     expect(sendRoundEmail).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('sendApprovalEmail: one resend of a send that died after its claim', () => {
+  const FIFTEEN_MIN = 15 * 60 * 1000
+  const OLD = '2026-12-03T17:00:00.000Z' // an hour before NOW
+  const emailOf = () =>
+    stored().email as {
+      sent_at: string | null
+      send_claimed_at?: string | null
+      resend_claimed_at?: string | null
+    }
+  const resend = () =>
+    sendApprovalEmail(fake.db, 'd1', NOW, { resendClaimOlderThanMs: FIFTEEN_MIN })
+  const seedClaimed = (over: Record<string, unknown> = {}) =>
+    seedDraft({
+      email: { subject: 'S', text: TEXT, sent_at: null, send_claimed_at: OLD, ...over },
+    })
+
+  it('an old claim is taken over, mailed, and marked as the resend', async () => {
+    seedClaimed()
+    expect(await resend()).toBe('sent')
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+    expect(emailOf().sent_at).toBe(NOW.toISOString())
+    expect(emailOf().resend_claimed_at).toBe(NOW.toISOString())
+    expect(events().filter((e) => e.event === 'round_draft_email_resent')).toEqual([
+      { event: 'round_draft_email_resent', project_id: 'p1', draft_id: 'd1' },
+    ])
+  })
+
+  it('a claim that was already resent is never mailed again', async () => {
+    seedClaimed({ resend_claimed_at: OLD })
+    expect(await resend()).toBe('skipped')
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+  })
+
+  it('a claim younger than the age is left alone', async () => {
+    seedClaimed({ send_claimed_at: '2026-12-03T17:50:00.000Z' })
+    expect(await resend()).toBe('skipped')
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+  })
+
+  it('without the option an old claim is skipped', async () => {
+    seedClaimed()
+    expect(await send()).toBe('skipped')
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+  })
+
+  it('two resends at once mail once', async () => {
+    seedClaimed()
+    const outcomes = await Promise.all([resend(), resend()])
+    expect(outcomes.sort()).toEqual(['sent', 'skipped'])
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('a resend that dies after its claim leaves the marker, so there is no third mail', async () => {
+    seedClaimed()
+    // The process dies between the claim and the record: the send may have gone.
+    sendRoundEmail.mockImplementation(() => new Promise(() => {}))
+    void resend()
+    await new Promise((r) => setTimeout(r, 10))
+    expect(emailOf().resend_claimed_at).toBe(NOW.toISOString())
+    const later = new Date(NOW.getTime() + 24 * 60 * 60 * 1000)
+    expect(
+      await sendApprovalEmail(fake.db, 'd1', later, { resendClaimOlderThanMs: FIFTEEN_MIN })
+    ).toBe('skipped')
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('a resend that fails cleanly releases the claim and keeps the marker', async () => {
+    seedClaimed()
+    sendRoundEmail.mockRejectedValueOnce(new Error('resend 500'))
+    expect(await resend()).toBe('failed')
+    expect(emailOf().send_claimed_at).toBeNull()
+    expect(emailOf().resend_claimed_at).toBe(NOW.toISOString())
+  })
+})

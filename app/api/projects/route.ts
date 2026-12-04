@@ -42,6 +42,7 @@ const BUILDER_ONLY_FIELDS = [
   'round_draft_calls_today',
   'round_draft_last_call_at',
   'round_draft_failed_key',
+  'round_draft_dismissed_key',
   'round_draft_running_until',
 ] as const
 

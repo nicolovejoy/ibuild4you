@@ -12,6 +12,7 @@ export type CronSkipReason =
   | 'nothing_new' // no unfolded note and no unfolded report
   | 'called_today' // a curator call was already made this Pacific day
   | 'same_failed_input' // same input as the last failed attempt
+  | 'same_dismissed_input' // same input as the draft the owner last dismissed
 
 export interface CronDecisionInput {
   // From closeUnfitPending: what the project's pending draft is now.
@@ -24,12 +25,14 @@ export interface CronDecisionInput {
     notes_through_at?: string | null
     round_draft_calls_today?: { day: string; count: number } | null
     round_draft_failed_key?: string | null
+    round_draft_dismissed_key?: string | null
   }
   // The prep's stamp: the live brief version, unfolded note ids, unfolded report ids.
   stamp: { brief_version: number; note_ids: string[]; report_ids: string[] }
 }
 
-// The spec's six conditions, checked in the order of CronSkipReason.
+// The spec's six conditions, then the dismissed one (issue #332), checked in
+// the order of CronSkipReason.
 export function cronDecision(
   input: CronDecisionInput,
   now: Date
@@ -77,6 +80,13 @@ export function cronDecision(
   })
   if (project.round_draft_failed_key && project.round_draft_failed_key === key) {
     return { draft: false, reason: 'same_failed_input' }
+  }
+
+  // 7. Not the same input as the draft the owner last dismissed: a Dismiss is
+  // final until something new arrives. A press of "Draft the round now" never
+  // comes through here, so it still drafts.
+  if (project.round_draft_dismissed_key && project.round_draft_dismissed_key === key) {
+    return { draft: false, reason: 'same_dismissed_input' }
   }
 
   return { draft: true }

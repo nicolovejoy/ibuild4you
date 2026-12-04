@@ -25,7 +25,7 @@ vi.mock('../failure-email', () => ({
   buildRoundFailureEmail: (...args: unknown[]) => mockBuildFailureEmail(...args),
 }))
 
-import { runRoundDraftsCron, CRON_BUDGET_MS, EMAIL_STUCK_AFTER_MS } from '../cron'
+import { runRoundDraftsCron, CRON_BUDGET_MS, EMAIL_RESEND_AFTER_MS } from '../cron'
 
 const NOW = new Date('2026-12-04T14:00:00.000Z')
 const PASTED = '2026-12-01T10:00:00.000Z'
@@ -176,25 +176,48 @@ describe('runRoundDraftsCron', () => {
     expect(fake.get('round_drafts', 'd1')!.state).toBe('pending')
   })
 
-  it('a claimed, unsent email older than the stuck age is reported, not mailed', async () => {
+  it('a claimed, unsent email older than the resend age is mailed once more', async () => {
     seedProject('p1')
     seedDraft('d1', 'p1', {
       email: {
         subject: 'S',
         text: 'T',
         sent_at: null,
-        send_claimed_at: new Date(NOW.getTime() - EMAIL_STUCK_AFTER_MS - 1000).toISOString(),
+        send_claimed_at: new Date(NOW.getTime() - EMAIL_RESEND_AFTER_MS - 1000).toISOString(),
       },
     })
-    await runRoundDraftsCron(fake.db, { now: NOW, client })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(mockSendApproval).toHaveBeenCalledTimes(1)
+    expect(mockSendApproval).toHaveBeenCalledWith(fake.db, 'd1', NOW, {
+      resendClaimOlderThanMs: EMAIL_RESEND_AFTER_MS,
+    })
+    expect(summary.emailed).toBe(1)
+    expect(eventsNamed('round_draft_email_stuck')).toEqual([])
+    expect(mockDraftRound).not.toHaveBeenCalled()
+  })
+
+  it('an old claim that was already resent once is reported, never mailed again', async () => {
+    seedProject('p1')
+    const claimedAt = new Date(NOW.getTime() - EMAIL_RESEND_AFTER_MS - 1000).toISOString()
+    seedDraft('d1', 'p1', {
+      email: {
+        subject: 'S',
+        text: 'T',
+        sent_at: null,
+        send_claimed_at: claimedAt,
+        resend_claimed_at: claimedAt,
+      },
+    })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(eventsNamed('round_draft_email_stuck')).toEqual([
       { event: 'round_draft_email_stuck', project_id: 'p1', draft_id: 'd1' },
     ])
     expect(mockSendApproval).not.toHaveBeenCalled()
+    expect(summary.emailed).toBe(0)
     expect(mockDraftRound).not.toHaveBeenCalled()
   })
 
-  it('a claim younger than the stuck age is a send in progress: not reported, not mailed', async () => {
+  it('a claim younger than the resend age is a send in progress: not reported, not mailed', async () => {
     seedProject('p1')
     seedDraft('d1', 'p1', {
       email: {

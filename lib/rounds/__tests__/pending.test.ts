@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createFakeFirestore } from '@/lib/integration/__tests__/fake-firestore'
 import { supersedePendingDraft, dismissRound, closeUnfitPending } from '../pending'
 import { interruptedClose } from '../claim'
+import { failedInputKey } from '../budget'
 
 let fake: ReturnType<typeof createFakeFirestore>
 let logs: string[]
@@ -82,6 +83,35 @@ describe('dismissRound', () => {
     expect(events(logs)).toEqual([
       { event: 'round_draft_dismissed', project_id: 'p1', draft_id: 'd1' },
     ])
+  })
+
+  it('dismiss stores the key of what the draft read, so the daily check does not redraft it', async () => {
+    fake.seed('projects', 'p1', { title: 'Shapes', round_draft_pending_id: 'd1' })
+    fake.seed('round_drafts', 'd1', {
+      project_id: 'p1',
+      state: 'pending',
+      stamp: { brief_version: 5, note_ids: ['n1'], report_ids: ['r1'] },
+      basis: {
+        payload_pasted_at: '2026-12-01T10:00:00.000Z',
+        maker_answered_at: '2026-12-02T10:00:00.000Z',
+      },
+    })
+    await dismissRound(fake.db, 'd1')
+    expect(fake.get('projects', 'p1')!.round_draft_dismissed_key).toBe(
+      failedInputKey({
+        briefVersion: 5,
+        noteIds: ['n1'],
+        reportIds: ['r1'],
+        makerAnsweredAt: '2026-12-02T10:00:00.000Z',
+        payloadPastedAt: '2026-12-01T10:00:00.000Z',
+      })
+    )
+  })
+
+  it('dismiss on a draft that is not pending stores no key', async () => {
+    seed('applied')
+    await dismissRound(fake.db, 'd1')
+    expect(fake.get('projects', 'p1')!.round_draft_dismissed_key).toBeUndefined()
   })
 
   it('dismiss keeps a pointer that names a newer draft', async () => {
