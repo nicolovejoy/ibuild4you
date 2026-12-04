@@ -1,9 +1,14 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { apiFetch } from '@/lib/firebase/api-fetch'
 import { copy } from '@/lib/copy'
-import { approveOutcome, withoutApprove, type ApproveOutcome } from '@/lib/rounds/approve-outcome'
+import {
+  approveOutcome,
+  closedSentence,
+  withoutApprove,
+  type ApproveOutcome,
+} from '@/lib/rounds/approve-outcome'
 import { RoundResultSummary } from './RoundResultSummary'
 
 // =============================================================================
@@ -90,10 +95,10 @@ async function requestRebuild(projectId: string): Promise<RebuildOutcome> {
     }
     if (response.status === 409) return { kind: 'failed', reason: t.rebuildBusy }
     if (response.status === 429) return { kind: 'failed', reason: t.rebuildDailyCap }
-    return {
-      kind: 'failed',
-      reason: typeof data.error === 'string' ? data.error : t.http(response.status),
-    }
+    // Never the server's raw error text: it is not written for the reader.
+    if (response.status === 403) return { kind: 'failed', reason: t.forbidden }
+    if (response.status === 404) return { kind: 'failed', reason: t.notFound }
+    return { kind: 'failed', reason: t.http(response.status) }
   } catch {
     return { kind: 'failed', reason: t.network }
   }
@@ -132,6 +137,8 @@ export function ApproveOnArrival({
   const [outcome, setOutcome] = useState<ApproveOutcome | null>(null)
   // null means not asked for, or still being made
   const [rebuild, setRebuild] = useState<RebuildOutcome | null>(null)
+  // True while a Try again request runs.
+  const retrying = useRef(false)
 
   useEffect(() => {
     const next = withoutApprove(window.location.href)
@@ -159,16 +166,22 @@ export function ApproveOnArrival({
   }, [outcome, draftId, projectId])
 
   const retry = () => {
+    // One retry at a time: a second press while it runs would approve twice.
+    if (retrying.current) return
+    retrying.current = true
     setOutcome(null)
     // Store the retry's promise, so a remount shows the retry's outcome and
     // not the failure stored by the first call.
     const p = requestApprove(draftId, { busyDelayMs })
     started.set(draftId, p)
-    p.then(setOutcome)
+    p.then((o) => {
+      retrying.current = false
+      setOutcome(o)
+    })
   }
 
   const retryButton = (
-    <button type="button" onClick={retry} className={BUTTON}>
+    <button type="button" onClick={retry} disabled={outcome === null} className={BUTTON}>
       {t.retry}
     </button>
   )
@@ -212,7 +225,7 @@ export function ApproveOnArrival({
     case 'closed':
       return (
         <div role="status" className={statusClass}>
-          {closedSentence(outcome.state)}
+          {closedSentence(outcome.state, outcome.applyErrorCode)}
         </div>
       )
     case 'apply_failed':
@@ -251,16 +264,4 @@ export function ApproveOnArrival({
         </div>
       )
   }
-}
-
-/**
- * The sentence for a draft that cannot be approved now, by its state. The page's
- * Review case uses it too; `applyErrorCode` is the draft's `apply_error.code`.
- */
-export function closedSentence(state: string, applyErrorCode?: string | null): string {
-  if (state === 'apply_failed' && applyErrorCode === 'interrupted') return t.interrupted
-  // Not closed: another approve holds it right now.
-  if (state === 'applying') return t.busy
-  const closed: Record<string, string> = t.closed
-  return closed[state] ?? t.closed.apply_failed
 }

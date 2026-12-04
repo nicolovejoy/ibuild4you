@@ -15,7 +15,8 @@ export type ApproveOutcome =
   | { kind: 'applied'; result: RoundResult }
   | { kind: 'busy' }
   | { kind: 'stale' }
-  | { kind: 'closed'; state: RoundDraftState }
+  // applyErrorCode: the draft's apply_error.code, when the server sent one.
+  | { kind: 'closed'; state: RoundDraftState; applyErrorCode?: string }
   | { kind: 'apply_failed'; code: string; message: string }
   | { kind: 'forbidden' }
   | { kind: 'not_found' }
@@ -52,7 +53,13 @@ export function approveOutcome(status: number, body: unknown): ApproveOutcome {
   if (status === 409) {
     if (error === 'in_progress') return { kind: 'busy' }
     if (error === 'stale') return { kind: 'stale' }
-    if (error === 'not_pending' && isState(data.state)) return { kind: 'closed', state: data.state }
+    if (error === 'not_pending' && isState(data.state)) {
+      // An interrupted draft must say so: the brief may already be saved.
+      const applyError = data.apply_error as { code?: unknown } | null | undefined
+      return typeof applyError?.code === 'string'
+        ? { kind: 'closed', state: data.state, applyErrorCode: applyError.code }
+        : { kind: 'closed', state: data.state }
+    }
     if (error === 'apply_failed') {
       return {
         kind: 'apply_failed',
@@ -75,4 +82,17 @@ export function withoutApprove(href: string): string | null {
   if (!url.searchParams.has(APPROVE_PARAM)) return null
   url.searchParams.delete(APPROVE_PARAM)
   return url.pathname + url.search + url.hash
+}
+
+/**
+ * The sentence for a draft that cannot be approved now, by its state.
+ * `applyErrorCode` is the draft's `apply_error.code`.
+ */
+export function closedSentence(state: string, applyErrorCode?: string | null): string {
+  const t = copy.rounds.page
+  if (state === 'apply_failed' && applyErrorCode === 'interrupted') return t.interrupted
+  // Not closed: another approve holds it right now.
+  if (state === 'applying') return t.busy
+  const closed: Record<string, string> = t.closed
+  return closed[state] ?? t.closed.apply_failed
 }

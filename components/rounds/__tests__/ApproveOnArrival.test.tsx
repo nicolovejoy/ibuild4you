@@ -155,4 +155,45 @@ describe('ApproveOnArrival', () => {
     render(<ApproveOnArrival draftId="d-closed" projectId="p1" slug="shapes" />)
     expect(await screen.findByText(t.closed.superseded)).toBeTruthy()
   })
+
+  it('a repeat approve on an interrupted draft says it was interrupted', async () => {
+    apiFetch.mockResolvedValue(
+      res(409, {
+        error: 'not_pending',
+        state: 'apply_failed',
+        apply_error: { code: 'interrupted', message: 'closed by another call' },
+      })
+    )
+    render(<ApproveOnArrival draftId="d-again" projectId="p1" slug="shapes" />)
+    expect(await screen.findByText(t.interrupted)).toBeTruthy()
+    expect(screen.queryByText(t.closed.apply_failed)).toBeNull()
+  })
+
+  it('a rebuild the server refuses says so in plain words', async () => {
+    apiFetch
+      .mockResolvedValueOnce(res(409, { error: 'stale' }))
+      .mockResolvedValueOnce(res(403, { error: 'Forbidden' }))
+    render(<ApproveOnArrival draftId="d-stale-403" projectId="p1" slug="shapes" />)
+    expect(await screen.findByText(t.rebuildFailed(t.forbidden))).toBeTruthy()
+    expect(screen.queryByText(/Forbidden/)).toBeNull()
+  })
+
+  it('Try again is disabled while its request runs', async () => {
+    let answer: (value: unknown) => void = () => {}
+    apiFetch
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)))
+    render(<ApproveOnArrival draftId="d-retry-guard" projectId="p1" slug="shapes" />)
+    await screen.findByRole('alert')
+    const button = screen.getByRole('button', { name: t.retry }) as HTMLButtonElement
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+    // While the retry runs, no Try again can be pressed.
+    const again = screen.queryByRole('button', { name: t.retry }) as HTMLButtonElement | null
+    expect(again === null || again.disabled).toBe(true)
+    answer(applied('d-retry-guard'))
+    expect(await screen.findByText(t.savedBrief(4))).toBeTruthy()
+    expect(apiFetch).toHaveBeenCalledTimes(2)
+  })
 })

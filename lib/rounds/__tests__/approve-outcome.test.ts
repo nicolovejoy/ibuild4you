@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { approveOutcome, withoutApprove } from '../approve-outcome'
+import { approveOutcome, closedSentence, withoutApprove } from '../approve-outcome'
+import { copy } from '@/lib/copy'
 import type { RoundResult } from '../types'
 
 const result: RoundResult = {
@@ -35,6 +36,16 @@ describe('approveOutcome', () => {
       kind: 'closed',
       state: 'superseded',
     })
+  })
+
+  it('409 not_pending on an interrupted draft carries the apply error code', () => {
+    expect(
+      approveOutcome(409, {
+        error: 'not_pending',
+        state: 'apply_failed',
+        apply_error: { code: 'interrupted', message: 'closed by another call' },
+      })
+    ).toEqual({ kind: 'closed', state: 'apply_failed', applyErrorCode: 'interrupted' })
   })
 
   it('409 apply_failed carries the code and message', () => {
@@ -78,5 +89,27 @@ describe('withoutApprove', () => {
   it('returns null without the approve param', () => {
     expect(withoutApprove('https://ibuild4you.com/rounds/d1?x=1')).toBeNull()
     expect(withoutApprove('/rounds/d1')).toBeNull()
+  })
+})
+
+describe('closedSentence', () => {
+  const t = copy.rounds.page
+
+  it('names an interrupted approve', () => {
+    expect(closedSentence('apply_failed', 'interrupted')).toBe(t.interrupted)
+  })
+
+  it('a draft that failed to apply for another reason was not applied', () => {
+    expect(closedSentence('apply_failed', 'paste_threw')).toBe(t.closed.apply_failed)
+    expect(closedSentence('apply_failed')).toBe(t.closed.apply_failed)
+  })
+
+  it('a draft being applied says another approval is running', () => {
+    expect(closedSentence('applying')).toBe(t.busy)
+  })
+
+  it('a closed state has its own sentence', () => {
+    expect(closedSentence('superseded')).toBe(t.closed.superseded)
+    expect(closedSentence('dismissed')).toBe(t.closed.dismissed)
   })
 })
