@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-// Round drafts, slices 4 and 5: the server drafts a round and stores its
-// approval email. API walk-through, graded:
-//   1. Throwaway brief with a small brief, one user message through /api/chat,
-//      one note written by POST /api/briefs/notes (one real model call).
+// Round drafts, slices 4 to 6: the server drafts a round, stores its approval
+// email, and an owner approves or dismisses it. API walk-through plus the
+// approval page, graded:
+//   1. Throwaway brief with a small brief and a maker at an example.com address
+//      (preview never sends to it), one user message through /api/chat, one note
+//      written by POST /api/briefs/notes (one real model call).
 //   2. POST /api/rounds -> 200 with a draft: `pending`, or `failed` with one of
 //      the six codes. This makes ONE real curator call (Opus, about $0.05;
 //      $0.045 measured on preview).
@@ -14,12 +16,39 @@
 //   4. POST /api/rounds again -> the same pending draft, `reused: true`, with
 //      no second model call. (Skipped when the first draft failed.)
 //   5. GET /api/rounds/<unknown id> -> 404; POST without project_id -> 400.
+//   6. Open /rounds/<id>?approve=1 in the logged-in page (the email's link):
+//      the page says the brief is saved, the draft is `applied`, nothing failed,
+//      the next step ran as `start` (conversation 2) or `none` and the maker
+//      email was suppressed, the address bar lost `approve`, the project's
+//      pending pointer is cleared and the note is folded.
+//   7. Open the link again: the same result, no new conversation.
+//   8. POST /api/rounds/<id>/approve directly: 200 with the stored result.
+//   9. Stale: a further message and note, a second draft (a second curator
+//      call), another message and note, then approve the second draft: 409
+//      `stale`, the draft is `stale`, the brief version has not moved. SKIP
+//      when the note writer writes no note (`brief.note_empty`) or the daily
+//      cap answers 429.
+//  10. Dismiss: a third draft (the third curator call, the cap), dismiss -> 200,
+//      then approve on it -> 409 `not_pending` with state `dismissed`. SKIP on 429.
+//  11. A signed-in user who is not an owner of the brief (the test-cast reviewer)
+//      gets 403 from GET /api/rounds/<id> and from POST .../approve. SKIP when
+//      .test-cast-passwords.json is missing or that sign-in does not work.
+// Steps 6 to 10 need a pending draft from step 2 and are skipped without one.
+// The run makes three curator calls (Opus), about $0.15, plus the note writer,
+// Sam's chat replies and, on approve, the small nudge-text call.
+// Rerunning the same day works: every run creates its own brief, and the daily
+// cap (3 curator calls per brief per Pacific day) counts per brief. A 429 can
+// only come if one brief takes a fourth call, which this script never does; if
+// one comes anyway, the affected step prints SKIP with that reason.
+// The maker's email goes to an example.com address, which preview suppresses
+// (`result.suppressed`); the run never emails a real maker.
 // The throwaway brief is deleted at the end, pass or fail, which also runs the
 // delete cascade over round_drafts.
-// Needs .ibuild4you-bypass + .test-admin-password (the admin resolves to owner).
+// Needs .ibuild4you-bypass + .test-admin-password (the admin resolves to owner),
+// and for step 11 .test-cast-passwords.json.
 // Usage: node scripts/e2e-round-draft.mjs
 
-import { launchLoggedIn, BASE } from './lib/preview-login.mjs'
+import { launchLoggedIn, loginWithPassword, readCastPassword, BASE } from './lib/preview-login.mjs'
 
 const stamp = Math.floor(performance.now()).toString(36)
 const TITLE = `E2E round draft ${stamp} — delete me`
@@ -30,21 +59,36 @@ const grade = (ok, label) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}: ${label}`)
   if (!ok) failures++
 }
+const skip = (label) => console.log(`SKIP: ${label}`)
+// Not a failure, but worth a look when reading the run.
+const warn = (label) => console.log(`WARN: ${label}`)
+
+// The maker is an example.com address: preview sends only to @ibuild4you.com
+// and one personal address, so a maker email to this one is suppressed.
+const MAKER = `round-draft-${stamp}@example.com`
+// An approve is cut off by the platform at 100 s and its claim holds 120 s.
+const APPROVE_MS = 110000
+// The text of copy.rounds.page.savedBrief(v) before the number.
+const SAVED_BRIEF = 'The brief is saved as v'
+// A test-cast identity that is on no part of the throwaway brief.
+const OUTSIDER = 'test-reviewer@ibuild4you.com'
 
 const { browser, page } = await launchLoggedIn()
 let projectId = null
 let auth = null
+// Set in step 3 when the first draft is pending: steps 6 to 10 approve it.
+let pendingId = null
 
 // Errors are cut to their first line: Playwright's full error echoes headers
 // (Bearer token, bypass cookie). The curator call may take minutes, so the
-// timeout is just under the route's own 300 s.
-const call = (method, path, data) =>
+// timeout is just under the route's own 300 s; an approve passes APPROVE_MS.
+const call = (method, path, data, timeout = 295000) =>
   page.request
     .fetch(`${BASE}${path}`, {
       method,
       headers: { authorization: auth, 'content-type': 'application/json' },
       data: data ? JSON.stringify(data) : undefined,
-      timeout: 295000,
+      timeout,
     })
     .catch((e) => {
       throw new Error(`${method} ${path}: ${String(e.message).split('\n')[0]}`)
@@ -69,6 +113,8 @@ try {
       _payload_type: 'new-project',
       title: TITLE,
       welcome_message: `Hello ${stamp}, tell me about your idea.`,
+      requester_email: MAKER,
+      requester_first_name: 'Mara',
       brief: BRIEF,
     })
   )
@@ -119,6 +165,7 @@ try {
     grade(draft.trigger === 'manual', `trigger ${draft.trigger}`)
     console.log(`model ${draft.model}, cost $${draft.cost_usd}`)
     if (draft.state === 'pending') {
+      pendingId = body.draft_id
       let payload = null
       try {
         payload = JSON.parse(draft.payload)
@@ -162,6 +209,204 @@ try {
   grade(missing.status() === 404, `GET an unknown draft -> ${missing.status()}`)
   const bad = await call('POST', '/api/rounds', {})
   grade(bad.status() === 400, `POST without project_id -> ${bad.status()}`)
+
+  // --- 6 to 10. Approve, stale and dismiss. They need the pending draft of step 2. ---
+  const id1 = pendingId
+  if (!id1) {
+    skip('steps 6 to 10: the first draft was not pending')
+  } else {
+    const listSessions = async () => {
+      const res = await call('GET', `/api/sessions?project_id=${projectId}`)
+      const list = await res.json().catch(() => [])
+      return Array.isArray(list) ? list : []
+    }
+    const readDraft = async (id) => ((await (await call('GET', `/api/rounds/${id}`)).json().catch(() => ({}))).draft) || {}
+    const readNotes = async () => (await call('GET', `/api/briefs/notes?project_id=${projectId}`)).json().catch(() => ({}))
+    // The project's pointer to its one pending draft (the lookup takes an id too),
+    // with the lookup's status: a failed lookup must not read as "no pointer".
+    const readPointer = async () => {
+      const res = await call('GET', `/api/projects?slug=${projectId}`)
+      const project = await res.json().catch(() => ({}))
+      return { status: res.status(), pointer: project.round_draft_pending_id ?? null }
+    }
+    const noPointer = async (label) => {
+      const { status, pointer } = await readPointer()
+      grade(status === 200 && pointer === null, `${label} (lookup ${status}, pointer ${pointer})`)
+    }
+    const mainText = () => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' ').trim())
+    // The reply is streamed; reading it to the end lets the message and the reply settle.
+    const sendChat = async (content) => {
+      const sessions = await listSessions()
+      const active = sessions.find((s) => s.status === 'active') || sessions[0]
+      const res = await call('POST', '/api/chat', { session_id: active?.id, content })
+      await res.text().catch(() => '')
+      return res.status()
+    }
+    // note_id is null when the note writer found nothing worth a note (brief.note_empty).
+    const writeNote = async () => {
+      const res = await call('POST', '/api/briefs/notes', { project_id: projectId })
+      const out = await res.json().catch(() => ({}))
+      return { status: res.status(), noteId: out.note_id ?? null }
+    }
+    const openApprovalLink = async (id) => {
+      await page.goto(`${BASE}/rounds/${id}?approve=1`, { waitUntil: 'domcontentloaded' })
+      const saved = await page
+        .getByText(SAVED_BRIEF)
+        .first()
+        .waitFor({ timeout: APPROVE_MS })
+        .then(() => true)
+        .catch(() => false)
+      if (!saved) console.log(`page text: ${(await mainText().catch(() => '')).slice(0, 400)}`)
+      return saved
+    }
+
+    // --- 6. The email's link approves the draft ---
+    const sessionsBefore = await listSessions()
+    const tA = Date.now()
+    const saved1 = await openApprovalLink(id1)
+    console.log(`the approve link took ${Math.round((Date.now() - tA) / 1000)} s`)
+    grade(saved1, `the page says "${SAVED_BRIEF}<n>."`)
+    const text1 = await mainText().catch(() => '')
+    const d1 = await readDraft(id1)
+    const r1 = d1.result || {}
+    console.log(`result: ${JSON.stringify(r1)}`)
+    grade(d1.state === 'applied', `GET /api/rounds/<id> state ${d1.state}`)
+    grade(r1.failed_step === null, `no step failed after the brief was saved (${r1.failed_step}: ${r1.failed_message})`)
+    grade(typeof r1.brief_version === 'number' && r1.brief_version > liveVersion, `the brief moved from v${liveVersion} to v${r1.brief_version}`)
+    grade(
+      (r1.step === 'start' && r1.session_number === 2) || r1.step === 'none',
+      `the next step ran as ${r1.step}${r1.step === 'start' ? `, conversation ${r1.session_number}` : ''} (wanted start with conversation 2, or none)`
+    )
+    if (r1.step === 'none') warn('step none: the next step never ran, so no conversation was started and no one was emailed')
+    if (r1.step !== 'none') grade(r1.suppressed === true, `the maker email was suppressed on preview (suppressed ${r1.suppressed})`)
+    grade(
+      Array.isArray(r1.emailed_to) && r1.emailed_to.every((a) => a === MAKER),
+      `no address but the example.com maker was in the send list (${JSON.stringify(r1.emailed_to)})`
+    )
+    // An empty list passes the check above; a started conversation must have emailed the maker.
+    if (r1.step === 'start') {
+      grade(Array.isArray(r1.emailed_to) && r1.emailed_to.includes(MAKER), `the send list has the maker (${JSON.stringify(r1.emailed_to)})`)
+    }
+    grade(!page.url().includes('approve'), `the address bar lost approve (${page.url().replace(BASE, '')})`)
+    await noPointer('the project has no pending draft any more')
+    const afterApprove = await readNotes()
+    grade(Array.isArray(afterApprove.notes) && afterApprove.notes.length === 0, `the note is folded (${afterApprove.notes?.length} unfolded)`)
+    const sessionsApproved = await listSessions()
+    grade(
+      r1.step === 'start' ? sessionsApproved.length === sessionsBefore.length + 1 : sessionsApproved.length === sessionsBefore.length,
+      `conversations ${sessionsBefore.length} -> ${sessionsApproved.length}`
+    )
+
+    if (d1.state !== 'applied') {
+      // Both steps wait for the saved-brief text, which an unapplied draft never shows.
+      skip(`steps 7 and 8: the draft did not reach applied in step 6 (state ${d1.state})`)
+    } else {
+      // --- 7. Opening the link again changes nothing ---
+      const saved2 = await openApprovalLink(id1)
+      const text2 = await mainText().catch(() => '')
+      grade(saved2 && text2 === text1, 'the second visit shows the same result text')
+      const sessionsAgain = await listSessions()
+      grade(sessionsAgain.length === sessionsApproved.length, `the second visit started no conversation (${sessionsAgain.length})`)
+
+      // --- 8. A direct POST returns the stored result ---
+      const direct = await call('POST', `/api/rounds/${id1}/approve`, undefined, APPROVE_MS)
+      const b8 = await direct.json().catch(() => ({}))
+      grade(
+        direct.status() === 200 && b8.state === 'applied' && JSON.stringify(b8.result) === JSON.stringify(r1),
+        `POST approve on an applied draft -> ${direct.status()} with the stored result`
+      )
+    }
+
+    // --- 9. Stale: the brief's notes move after a draft was made ---
+    await sendChat(`One more thing: walkers should be able to mark a dog as nervous around other dogs (${stamp}-a).`)
+    const noteA = await writeNote()
+    if (noteA.status !== 200 || !noteA.noteId) {
+      skip(`step 9: the note writer wrote no note for the first message (POST notes -> ${noteA.status}, note_id ${noteA.noteId}; brief.note_empty)`)
+    } else {
+      const t2 = Date.now()
+      const second = await call('POST', '/api/rounds', { project_id: projectId })
+      const b9 = await second.json().catch(() => ({}))
+      console.log(`second POST /api/rounds took ${Math.round((Date.now() - t2) / 1000)} s -> ${JSON.stringify(b9).slice(0, 200)}`)
+      if (second.status() === 429) {
+        skip('step 9: the daily cap of three curator calls per brief answered 429')
+      } else {
+        grade(second.status() === 200 && b9.state === 'pending' && b9.reused === false, `the second draft is pending and new (${second.status()} ${JSON.stringify(b9).slice(0, 160)})`)
+        const id2 = b9.state === 'pending' ? b9.draft_id : null
+        if (id2) {
+          await sendChat(`Also, a walker should see a dog's feeding notes before the walk (${stamp}-b).`)
+          const noteB = await writeNote()
+          if (noteB.status !== 200 || !noteB.noteId) {
+            skip(`step 9: the note writer wrote no note for the second message (POST notes -> ${noteB.status}, note_id ${noteB.noteId}; brief.note_empty)`)
+          } else {
+            const before = (await readNotes()).brief_version
+            const stale = await call('POST', `/api/rounds/${id2}/approve`, undefined, APPROVE_MS)
+            const b9s = await stale.json().catch(() => ({}))
+            grade(stale.status() === 409 && b9s.error === 'stale', `approve on the outdated draft -> ${stale.status()} ${JSON.stringify(b9s)}`)
+            grade((await readDraft(id2)).state === 'stale', 'the outdated draft is stale')
+            const afterStale = (await readNotes()).brief_version
+            grade(afterStale === before, `the brief did not move (v${before} -> v${afterStale})`)
+          }
+        }
+      }
+    }
+
+    // --- 10. Dismiss ---
+    const t3 = Date.now()
+    const third = await call('POST', '/api/rounds', { project_id: projectId })
+    const b10 = await third.json().catch(() => ({}))
+    console.log(`third POST /api/rounds took ${Math.round((Date.now() - t3) / 1000)} s -> ${JSON.stringify(b10).slice(0, 200)}`)
+    if (third.status() === 429) {
+      skip('step 10: the daily cap of three curator calls per brief answered 429')
+    } else {
+      grade(third.status() === 200 && b10.state === 'pending', `a draft to dismiss is pending (${third.status()} ${JSON.stringify(b10).slice(0, 160)})`)
+      if (b10.reused === true) console.log('step 9 left its draft pending (it was skipped), so this press reused it')
+      const id3 = b10.state === 'pending' ? b10.draft_id : null
+      if (id3) {
+        const dismiss = await call('POST', `/api/rounds/${id3}/dismiss`)
+        const b10d = await dismiss.json().catch(() => ({}))
+        grade(dismiss.status() === 200 && b10d.state === 'dismissed', `dismiss -> ${dismiss.status()} ${JSON.stringify(b10d)}`)
+        grade((await readDraft(id3)).state === 'dismissed', 'the draft is dismissed')
+        await noPointer('the project has no pending draft after the dismiss')
+        const after = await call('POST', `/api/rounds/${id3}/approve`, undefined, APPROVE_MS)
+        const b10a = await after.json().catch(() => ({}))
+        grade(after.status() === 409 && b10a.error === 'not_pending' && b10a.state === 'dismissed', `approve on a dismissed draft -> ${after.status()} ${JSON.stringify(b10a)}`)
+      }
+    }
+  }
+
+  // --- 11. Someone who is not an owner of the brief ---
+  if (!body.draft_id) {
+    skip('step 11: there is no draft to ask for')
+  } else {
+    let outsiderPage = null
+    let outsiderAuth = null
+    let signInFailed = false
+    try {
+      const password = readCastPassword(OUTSIDER)
+      outsiderPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
+      // The dashboard's own API calls carry the Bearer token.
+      outsiderPage.on('request', (r) => {
+        const a = r.headers()['authorization']
+        if (a && r.url().startsWith(`${BASE}/api/`)) outsiderAuth = a
+      })
+      await loginWithPassword(outsiderPage, { email: OUTSIDER, password })
+      for (let i = 0; i < 10 && !outsiderAuth; i++) await outsiderPage.waitForTimeout(1000)
+    } catch (e) {
+      signInFailed = true
+      skip(`step 11: could not sign in as ${OUTSIDER} (${String(e.message).split('\n')[0]})`)
+    }
+    if (outsiderPage && outsiderAuth) {
+      const askAs = (method, path) =>
+        outsiderPage.request.fetch(`${BASE}${path}`, { method, headers: { authorization: outsiderAuth }, timeout: 30000 })
+      const getAs = await askAs('GET', `/api/rounds/${body.draft_id}`)
+      const getBody = await getAs.json().catch(() => ({}))
+      grade(getAs.status() === 403 && !getBody.draft, `a non-owner GET /api/rounds/<id> -> ${getAs.status()}, no draft in the answer`)
+      const postAs = await askAs('POST', `/api/rounds/${body.draft_id}/approve`)
+      grade(postAs.status() === 403, `a non-owner POST .../approve -> ${postAs.status()}`)
+    } else if (outsiderPage && !signInFailed) {
+      skip('step 11: the signed-in page made no API call to take a token from')
+    }
+  }
 } catch (e) {
   grade(false, `threw: ${e.message}`)
 } finally {

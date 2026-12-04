@@ -23,4 +23,5 @@ export const queryKeys = {
   projectEmailMessage: (projectId: string | undefined, emailId: string | null) =>
     ['project-email-message', projectId, emailId] as const,
   fileUrl: (fileId: string | undefined) => ['fileUrl', fileId] as const,
+  roundDraft: (id: string | null) => ['round-draft', id] as const,
 }

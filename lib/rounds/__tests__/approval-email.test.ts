@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 import {
+  approvalEmailHtml,
   approvalLinkLabels,
   approvalMakerName,
+  approvalPageText,
   buildApprovalEmail,
   type ApprovalEmailInput,
 } from '../approval-email'
@@ -68,7 +70,13 @@ function input(over: Partial<ApprovalEmailInput> = {}): ApprovalEmailInput {
   return {
     draftId: 'd1',
     draft: draft(),
-    project: { title: 'Shapes game', slug: 'shapes-game', makerFirstName: 'Danny', language: null },
+    project: {
+      title: 'Shapes game',
+      slug: 'shapes-game',
+      makerFirstName: 'Danny',
+      language: null,
+      sessionMode: null,
+    },
     contestedTopics: [],
     ...over,
   }
@@ -228,6 +236,34 @@ describe('buildApprovalEmail', () => {
     expect(preview).not.toContain('https://ibuild4you.com/')
   })
 
+  it('leaves out the session mode when it does not change', () => {
+    const line = approval.sessionMode('converge')
+    const withMode = (sessionMode: string | null) =>
+      buildApprovalEmail(
+        input({
+          project: {
+            title: 'Shapes game',
+            slug: 'shapes-game',
+            makerFirstName: 'Danny',
+            language: null,
+            sessionMode,
+          },
+        })
+      ).text
+    expect(withMode('converge')).not.toContain(line)
+    expect(withMode('discover')).toContain(line)
+    expect(withMode(null)).toContain(line)
+  })
+
+  it('the HTML shows each link label once', () => {
+    const { text, html } = buildApprovalEmail(input())
+    for (const label of [approval.approveLabel('Danny'), approval.editLabel]) {
+      expect(html.split(label).length - 1).toBe(1)
+      // The text still has the label line above its URL.
+      expect(text).toContain(approval.linkLine(label))
+    }
+  })
+
   it('the footer says what it was made from', () => {
     const footer = approval.footer(4, 2, 1, 0.0512, 'd1')
     expect(buildApprovalEmail(input()).text.endsWith(footer)).toBe(true)
@@ -310,6 +346,28 @@ describe('approvalLinkLabels', () => {
       'https://ibuild4you.com/projects/shapes-game?tab=brief&draft=d1':
         'Open in the Brief tab to edit',
     })
+  })
+})
+
+describe('approvalEmailHtml', () => {
+  it('is what buildApprovalEmail returns as html', () => {
+    const built = buildApprovalEmail(input())
+    expect(approvalEmailHtml(built.text, 'd1', 'Danny')).toBe(built.html)
+  })
+})
+
+describe('approvalPageText', () => {
+  it('drops both links and keeps the rest', () => {
+    const { text } = buildApprovalEmail(input())
+    const page = approvalPageText(text, 'd1')
+    expect(page).toContain(WELCOME)
+    expect(page).toContain(approval.footer(4, 2, 1, 0.0512, 'd1'))
+    expect(page).not.toContain('/rounds/d1?approve=1')
+    expect(page).not.toContain('&draft=d1')
+    expect(page).not.toContain(approval.editLabel)
+    expect(page).not.toContain(approval.approveLabel('Danny'))
+    // No gap is left where the links were.
+    expect(page).not.toContain('\n\n\n')
   })
 })
 

@@ -13,7 +13,15 @@ export interface ApprovalEmailInput {
   // A pending draft: payload, preview_lines, asked_for, curator_notes, next_step,
   // memory_updates, memory_refused, warnings, stamp and cost_usd are read.
   draft: RoundDraft
-  project: { title: string; slug: string; makerFirstName: string | null; language: string | null }
+  project: {
+    title: string
+    slug: string
+    makerFirstName: string | null
+    language: string | null
+    // The project's session mode now; the email lists the payload's mode only
+    // when it differs.
+    sessionMode: string | null
+  }
   // Topics of locked decisions with a contest waiting on the live brief.
   contestedTopics: string[]
 }
@@ -85,6 +93,38 @@ export function approvalLinkLabels(text: string, draftId: string, makerName: str
 }
 
 /**
+ * The HTML of an approval email, from its text. The two label lines above the
+ * links are left out of the HTML, where the link itself carries the label. The
+ * lines are found by their exact text, not by position.
+ */
+export function approvalEmailHtml(text: string, draftId: string, makerName: string): string {
+  let body = text
+  for (const label of [approval.approveLabel(makerName), approval.editLabel]) {
+    body = body.replace(`${approval.linkLine(label)}\n`, '')
+  }
+  return textToEmailHtml(body, { linkLabels: approvalLinkLabels(text, draftId, makerName) })
+}
+
+/**
+ * The email's text for the /rounds/[id] page: the same text without the two
+ * link paragraphs (a label line followed by its URL). The page has its own
+ * buttons. A link paragraph is found by its second line being one of the two
+ * URLs, so no maker name is needed. Free of server-only imports: a client page
+ * uses it.
+ */
+export function approvalPageText(text: string, draftId: string): string {
+  const id = escapeRegExp(draftId)
+  const linkUrl = new RegExp(`^https?://\\S+(?:/rounds/${id}\\?approve=1|&draft=${id})$`)
+  return text
+    .split('\n\n')
+    .filter((paragraph) => {
+      const lines = paragraph.split('\n')
+      return !(lines.length === 2 && linkUrl.test(lines[1]))
+    })
+    .join('\n\n')
+}
+
+/**
  * Throws when the draft has no next step or its payload is not a JSON object
  * (a failed draft has neither); the caller catches.
  */
@@ -140,7 +180,7 @@ export function buildApprovalEmail({
   // 5. What else the payload sets, and what the import would warn about.
   const other: string[] = []
   const sessionMode = nonBlank(fields.session_mode)
-  if (sessionMode) other.push(approval.sessionMode(sessionMode))
+  if (sessionMode && sessionMode !== project.sessionMode) other.push(approval.sessionMode(sessionMode))
   const seedQuestions = stringList(fields.seed_questions)
   if (seedQuestions.length > 0) other.push(approval.seedQuestions, bullets(seedQuestions))
   const directives = stringList(fields.builder_directives)
@@ -186,6 +226,6 @@ export function buildApprovalEmail({
   )
 
   const text = paragraphs.join('\n\n')
-  const html = textToEmailHtml(text, { linkLabels: approvalLinkLabels(text, draftId, name) })
+  const html = approvalEmailHtml(text, draftId, name)
   return { subject: approval.subject(project.title, n, name), text, html }
 }

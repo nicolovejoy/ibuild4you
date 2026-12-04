@@ -127,6 +127,9 @@ export interface Project extends BaseEntity {
   // received_at of the latest stored email from a maker (email-in); written by storeProjectEmail,
   // read through makerAnsweredAt (lib/projects/maker-answered.ts)
   last_maker_email_at?: string | null
+  // The pending round draft of this brief (round_drafts doc id), or null/missing
+  // when none waits. Written by the round-draft code only.
+  round_draft_pending_id?: string | null
   // Enriched by GET /api/projects
   session_count?: number
   last_message_at?: string | null

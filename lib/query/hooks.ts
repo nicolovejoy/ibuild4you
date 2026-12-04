@@ -23,6 +23,7 @@ import type {
   ProjectMemberSummary,
 } from '@/lib/types'
 import type { GarmSyncOutcome } from '@/lib/garm-grants'
+import type { RoundDraft } from '@/lib/rounds/types'
 
 // --- Current user ---
 
@@ -1475,5 +1476,63 @@ export function useCreateProjectEmailIn(projectId: string) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.projectEmailIn(projectId) }),
+  })
+}
+
+// --- Round drafts ---
+
+// What GET /api/rounds/[id] answers: the draft, and its brief's name for the page.
+export type RoundDraftView = {
+  draft: RoundDraft & { id: string }
+  project: { slug: string | null; title: string | null; requester_first_name: string | null }
+}
+
+// One round draft, for an owner of its brief. A 403 or 404 is an HttpError,
+// so the page can say which; no retry, as either answer is final.
+export function useRoundDraft(id: string | null) {
+  return useQuery<RoundDraftView>({
+    queryKey: queryKeys.roundDraft(id),
+    queryFn: async () => {
+      const res = await apiFetch(`/api/rounds/${id}`)
+      if (!res.ok) throw new HttpError('Failed to load the draft', res.status)
+      return res.json()
+    },
+    enabled: !!id,
+    retry: false,
+  })
+}
+
+// Drafts the brief's next round now. No retry: each call is a curator call,
+// and a retry must not spend a second one.
+export function useDraftRound() {
+  return useMutation({
+    mutationFn: async (projectId: string): Promise<Record<string, unknown>> => {
+      const res = await apiFetch('/api/rounds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ project_id: projectId }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new HttpError(data?.error || 'Could not draft the round', res.status)
+      return data
+    },
+    retry: false,
+  })
+}
+
+// Turns a pending draft down. Settled either way, the draft is read again: a
+// 409 means it is no longer pending, and the page shows what it is now.
+export function useDismissRound() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (id: string): Promise<{ draft_id: string; state: 'dismissed' }> => {
+      const res = await apiFetch(`/api/rounds/${id}/dismiss`, { method: 'POST' })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new HttpError(data?.error || 'Could not dismiss the draft', res.status)
+      return data
+    },
+    retry: false,
+    onSettled: (_data, _error, id) =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.roundDraft(id) }),
   })
 }

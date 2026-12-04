@@ -59,6 +59,7 @@ describe('startSession', () => {
       status: 'active',
       created_at: '2026-12-03T10:00:00.000Z',
       session_mode: 'discover',
+      session_number: 1,
     })
     expect(batch.commit).toHaveBeenCalledTimes(1)
   })

@@ -42,6 +42,7 @@ import {
   useGeneratePrep,
   useCurrentUser,
   useBriefNotes,
+  useRoundDraft,
   StalePrepError,
   PatchDropUnmatchedError,
   type StalePrepInfo,
@@ -64,6 +65,7 @@ import { queryKeys } from '@/lib/query/keys'
 import { BuilderFilesTab } from './BuilderFilesTab'
 import { BriefEditor } from './BriefEditor'
 import { FerryDesk } from './FerryDesk'
+import { RoundDraftLine } from './RoundDraftLine'
 import { ConversationComposer } from './ConversationComposer'
 import { SettingsTab } from './SettingsTab'
 import { NextRoundPanel } from './NextRoundPanel'
@@ -581,6 +583,7 @@ function BriefTab({
   // stamp), not just the brief mutation.
   const [importing, setImporting] = useState(false)
   const router = useRouter()
+  const searchParams = useSearchParams()
   const updateBrief = useUpdateBrief()
   const updateProject = useUpdateProject()
   // #121: session id → conversation number, for decision-provenance suffixes in
@@ -623,6 +626,35 @@ function BriefTab({
   // next prep.
   const sizeNotice = briefContent ? briefSizeWarning(briefContent) : null
   const hasBrief = briefContent && hasBriefContent(briefContent)
+
+  // The drafted round (owners only): its line on the desk, and ?draft=<id> from
+  // the review page, which puts the draft's payload in the paste box. Importing
+  // it is an ordinary import; the server marks the draft superseded.
+  const isOwner = project?.viewer_role === 'owner'
+  const draftParam = searchParams.get('draft')
+  // Read only into an empty box, so text already typed or pasted is never replaced.
+  const { data: draftToLoad } = useRoundDraft(isOwner && pasteJson === '' ? draftParam : null)
+  // The draft id already loaded: one load per id, even if the box is emptied later.
+  const loadedDraftRef = useRef<string | null>(null)
+  useEffect(() => {
+    // Only a pending draft of this brief: any other (applied, dismissed, another
+    // brief's) does nothing and leaves ?draft= in the address.
+    const draft = draftToLoad?.draft
+    const payload = draft?.state === 'pending' && draft.project_id === projectId ? draft.payload : undefined
+    if (!draftParam || !payload || pasteJson !== '' || loadedDraftRef.current === draftParam) return
+    loadedDraftRef.current = draftParam
+    // What typing in the box resets (see onPasteChange below).
+    setPasteJson(payload)
+    savedBriefRef.current = null
+    setPasteError(null)
+    setImportWarnings(null)
+    setStalePrep(null)
+    // Drop draft from the address, keep the rest (tab and so on).
+    const params = new URLSearchParams(searchParams.toString())
+    params.delete('draft')
+    const qs = params.toString()
+    router.replace(`/projects/${project?.slug || projectId}${qs ? `?${qs}` : ''}`, { scroll: false })
+  }, [draftToLoad, draftParam, pasteJson, searchParams, router, project?.slug, projectId])
 
   // Arriving via the dispatch modal's "load a payload" link (#115): scroll to
   // the ferry desk + focus its paste box, then consume the one-shot flag.
@@ -1067,6 +1099,9 @@ function BriefTab({
           textareaRef={importTextareaRef}
           openQuestions={
             <OpenQuestionsCard title={project?.title ?? ''} makerName={makerName} questions={questions} />
+          }
+          roundDraft={
+            isOwner ? <RoundDraftLine projectId={projectId} pendingId={project?.round_draft_pending_id} /> : undefined
           }
           notices={
             (copyPrepError || copyPrepNotice || regenNotice || sizeNotice || importWarnings || stalePrep) && (

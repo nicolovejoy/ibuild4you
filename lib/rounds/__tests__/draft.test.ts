@@ -597,6 +597,55 @@ describe('draftRound: a pending draft', () => {
     expect(project().round_draft_pending_id).toBe(r.body.draft_id)
   })
 
+  it('one being approved answers in_progress and is left alone, with no model call', async () => {
+    // The approve has already moved the brief: a freshness check would call it stale.
+    getLatestBriefDoc.mockResolvedValue({ id: 'b1', data: () => ({ version: 5 }) })
+    fake.seed(
+      'round_drafts',
+      'old',
+      pendingDraft({
+        state: 'applying',
+        applying_at: new Date(NOW.getTime() - 10_000).toISOString(),
+      })
+    )
+    seedProject({ round_draft_pending_id: 'old' })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client)
+    expect(r).toEqual({ status: 409, body: { error: 'in_progress' } })
+    expect(fake.get('round_drafts', 'old')!.state).toBe('applying')
+    expect(project().round_draft_pending_id).toBe('old')
+    expect(project().round_draft_calls_today).toBeUndefined()
+    expect(stream).not.toHaveBeenCalled()
+    expect(buildPrepForProject).not.toHaveBeenCalled()
+    expect(fake.all('round_drafts')).toHaveLength(1)
+  })
+
+  it('one whose approve claim is past 120 seconds is closed as interrupted, and drafting goes on', async () => {
+    // The dead approve may have moved the brief: it must not read as stale.
+    getLatestBriefDoc.mockResolvedValue({ id: 'b1', data: () => ({ version: 5 }) })
+    buildPrepForProject.mockResolvedValue(prep({ stamp: { ...stamp, brief_version: 5 } }))
+    fake.seed(
+      'round_drafts',
+      'old',
+      pendingDraft({
+        state: 'applying',
+        applying_at: new Date(NOW.getTime() - 121_000).toISOString(),
+      })
+    )
+    seedProject({ round_draft_pending_id: 'old' })
+    const r = await run(answering(goodAnswer).client)
+
+    const old = fake.get('round_drafts', 'old')!
+    expect(old.state).toBe('apply_failed')
+    expect((old.apply_error as { code: string }).code).toBe('interrupted')
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    expect(r.body.draft_id).not.toBe('old')
+    expect(project().round_draft_pending_id).toBe(r.body.draft_id)
+    const failed = events().filter((e) => e.event === 'round_approve_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ project_id: 'p1', draft_id: 'old', code: 'interrupted' })
+  })
+
   it('one older than seven days is marked expired', async () => {
     fake.seed(
       'round_drafts',

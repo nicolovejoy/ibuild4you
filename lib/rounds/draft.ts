@@ -23,6 +23,7 @@ import {
   pacificDay,
 } from './budget'
 import { draftFreshness } from './freshness'
+import { claimExpired, interruptedClose } from './claim'
 import { readCuratorMemory } from './memory'
 import { ownerEmails } from './owners'
 import { buildRoundFailureEmail } from './failure-email'
@@ -77,7 +78,8 @@ export async function draftRound(
   const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
   if ('result' in reserved) {
     // Logged here, not in the transaction body: a retried transaction would log twice.
-    if (reserved.skipped) log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
+    if (reserved.skipped)
+      log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
     return reserved.result
   }
 
@@ -101,7 +103,12 @@ async function reserveCall(
   liveStamp: Required<PrepStamp>
 ): Promise<{ result: DraftResult; skipped?: string } | Reserved> {
   const projectRef = db.collection('projects').doc(projectId)
-  return db.runTransaction(async (tx) => {
+  // Set by the transaction when it closes a dead approve's claim, and logged
+  // after it: a retried transaction would log twice.
+  let interruptedDraftId: string | null = null
+  type Outcome = { result: DraftResult; skipped?: string } | Reserved
+  const outcome = await db.runTransaction<Outcome>(async (tx) => {
+    interruptedDraftId = null
     const projectSnap = await tx.get(projectRef)
     if (!projectSnap.exists) return { result: { status: 404, body: { error: 'Not found' } } }
     const project = projectSnap.data() as DocumentData
@@ -113,24 +120,38 @@ async function reserveCall(
     const projectPatch: Record<string, unknown> = {}
     if (pendingRef && pendingSnap) {
       const draft = pendingSnap.exists ? (pendingSnap.data() as RoundDraft) : null
-      const freshness = draft
-        ? draftFreshness(
-            draft,
-            {
-              briefVersion: liveStamp.brief_version,
-              unfoldedNoteIds: liveStamp.note_ids,
-              payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
-            },
-            now
-          )
-        : 'stale'
-      if (draft && freshness === 'fresh') {
-        return {
-          result: { status: 200, body: { draft_id: pendingId, state: 'pending', reused: true } },
+      if (draft?.state === 'applying') {
+        // An owner's approve is running on it. Its own paste moves the brief,
+        // so a freshness check would wrongly call it stale. While its claim
+        // holds, leave the draft and its pointer alone and answer as for a
+        // draft being made.
+        if (!claimExpired(draft, now)) {
+          return { result: { status: 409, body: { error: 'in_progress' } } }
         }
+        // Past the claim's time the approve is dead: close it as interrupted,
+        // as approve does (never stale, never run again), and draft anew below.
+        tx.update(pendingRef, interruptedClose())
+        interruptedDraftId = pendingRef.id
+      } else {
+        const freshness = draft
+          ? draftFreshness(
+              draft,
+              {
+                briefVersion: liveStamp.brief_version,
+                unfoldedNoteIds: liveStamp.note_ids,
+                payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
+              },
+              now
+            )
+          : 'stale'
+        if (draft && freshness === 'fresh') {
+          return {
+            result: { status: 200, body: { draft_id: pendingId, state: 'pending', reused: true } },
+          }
+        }
+        // Stale or expired: the old draft is done, and a new one is made below.
+        if (draft) tx.update(pendingRef, { state: freshness })
       }
-      // Stale or expired: the old draft is done, and a new one is made below.
-      if (draft) tx.update(pendingRef, { state: freshness })
       projectPatch.round_draft_pending_id = null
     }
 
@@ -154,6 +175,14 @@ async function reserveCall(
     })
     return { project }
   })
+  if (interruptedDraftId) {
+    log('round_approve_failed', {
+      project_id: projectId,
+      draft_id: interruptedDraftId,
+      code: 'interrupted',
+    })
+  }
+  return outcome
 }
 
 // Steps 2 to 5: the prep, the curator, the check, and the stored result.
@@ -255,6 +284,7 @@ async function makeDraft(
         slug: (project.slug as string | undefined) ?? projectId,
         makerFirstName: (project.requester_first_name as string | undefined) ?? null,
         language: (project.language as string | undefined) ?? null,
+        sessionMode: (project.session_mode as string | undefined) ?? null,
       },
       contestedTopics: contestedLockTopics(prep.currentBrief),
     })

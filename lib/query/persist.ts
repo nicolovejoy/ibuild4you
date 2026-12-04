@@ -13,7 +13,7 @@ export const PERSIST_PREFIX = 'ibuild4you-rq:'
 export const PERSIST_MAX_AGE = 7 * 24 * 60 * 60 * 1000
 // Change this string when the shape of a persisted query changes: every
 // stored copy is then dropped instead of hydrated into the new code.
-export const PERSIST_BUSTER = '1'
+export const PERSIST_BUSTER = '2'
 
 // Only these queries are written to the device. Approval is stored only when
 // it is true: a stored "false" would show a refusal before the server is asked.

@@ -22,6 +22,7 @@ import { scheduleGarmGrantSync } from '@/lib/garm-grants'
 import { isActiveMember } from '@/lib/members/lifecycle'
 import { isBriefModel, briefModelSnapshot, MODEL_ERROR } from '@/lib/agent/model-choices'
 import { applyProjectConfig } from '@/lib/projects/apply-config'
+import { supersedePendingDraft } from '@/lib/rounds/pending'
 import { ensureUniqueSlug } from '@/lib/projects/slug'
 import type { BriefRole, MemberRole } from '@/lib/types'
 
@@ -33,8 +34,16 @@ const EMAIL_IN_FIELDS = ['email_in_address', 'last_email_at', 'email_in_dropped'
 
 // Fields only builder-side viewers get. last_nudged_to holds the maker's
 // address(es); a maker or apprentice keeps last_nudged_at, which their
-// dashboard card shows as "Nudged ...".
-const BUILDER_ONLY_FIELDS = ['last_nudged_to'] as const
+// dashboard card shows as "Nudged ...". The round_draft_* fields are the round
+// drafts' bookkeeping; the owner's Brief tab reads round_draft_pending_id.
+const BUILDER_ONLY_FIELDS = [
+  'last_nudged_to',
+  'round_draft_pending_id',
+  'round_draft_calls_today',
+  'round_draft_last_call_at',
+  'round_draft_failed_key',
+  'round_draft_running_until',
+] as const
 
 function withoutEmailInFields<T extends Record<string, unknown>>(
   project: T,
@@ -230,6 +239,17 @@ export async function PATCH(request: Request) {
   if (roleCheck) return roleCheck
 
   const result = await applyProjectConfig(db, project_id, updates)
+  // A paste by hand wins over a pending round draft. Only this route does it:
+  // the approve path calls applyProjectConfig itself, so it never supersedes
+  // its own draft.
+  if (result.ok && 'payload_pasted_at' in updates) {
+    const supersededId = await supersedePendingDraft(db, project_id)
+    if (supersededId) {
+      console.log(
+        JSON.stringify({ event: 'round_draft_superseded', project_id, draft_id: supersededId })
+      )
+    }
+  }
   return NextResponse.json(result.body, result.ok ? undefined : { status: result.status })
 }
 

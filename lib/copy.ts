@@ -2,7 +2,7 @@
 // Organized by context. Functions accept dynamic values; strings are static.
 
 import type { BriefNoteSource, BriefPatchSummary } from '@/lib/types'
-import type { AskedFor, MemoryRefusal, RoundFailCode } from '@/lib/rounds/types'
+import type { AskedFor, MemoryRefusal, RoundDraftState, RoundFailCode } from '@/lib/rounds/types'
 
 export const copy = {
   // --- Invite & nudge messages ---
@@ -1086,6 +1086,76 @@ export const copy = {
         `Made from brief v${version}, ${notes} ${notes === 1 ? 'note' : 'notes'} and ${reports} ${
           reports === 1 ? 'build report' : 'build reports'
         }. Cost $${costUsd.toFixed(2)}. Draft ${draftId}.`,
+    },
+    // The /rounds/<id> page: the approval link's landing page and the review of a draft.
+    page: {
+      working: 'Applying the round…',
+      savedBrief: (v: number) => `The brief is saved as v${v}.`,
+      started: (n: number) => `Conversation ${n} is started.`,
+      // `list` is the addresses, joined.
+      emailed: (list: string) => `Emailed ${list}.`,
+      emailSuppressed: 'No email went out: this site does not send to that address.',
+      reminded: (list: string) => `The reminder went to ${list}.`,
+      stepNone:
+        'The conversation changed after this draft was made, so nothing was started and no one was emailed. Decide the next step on Conversations.',
+      failedConfig:
+        'The brief is saved, but the conversation settings were not, so nothing was started. Press Draft the round now on the Brief tab for a new draft.',
+      failedStart:
+        'The brief and the settings are saved, but the conversation did not start. Press Start on Conversations.',
+      failedEmail: (n: number) =>
+        `Conversation ${n} is started, but the email did not go. Press Nudge on Conversations.`,
+      // failedEmail for a round whose step was a reminder.
+      failedReminder:
+        'The import is done, but the reminder did not go. Press Nudge on Conversations.',
+      // `names` is the memory file names, joined.
+      memory: (names: string) => `Memory files rewritten: ${names}.`,
+      openConversations: 'Open Conversations',
+      openBrief: 'Open the Brief tab',
+      busy: 'Another approval of this round is still running.',
+      stale:
+        'The brief moved after this draft was made, so it was not applied. A new draft is being made; this can take a few minutes.',
+      rebuilt: 'The new draft is ready. Its email is on its way.',
+      rebuiltLink: 'Review the new draft',
+      rebuildFailed: (reason: string) => `No new draft was made: ${reason}`,
+      // Reasons for rebuildFailed when POST /api/rounds refuses.
+      rebuildBusy: 'another draft of this brief is being made.',
+      rebuildDailyCap: 'the daily limit on drafts is reached.',
+      // Why a draft is closed, one sentence per state that is not pending.
+      closed: {
+        superseded: 'A paste by hand replaced this draft.',
+        dismissed: 'This draft was dismissed.',
+        expired: 'This draft is more than seven days old and has expired.',
+        stale: 'The brief moved after this draft was made.',
+        failed: 'This draft failed and cannot be approved.',
+        apply_failed: 'This draft was not applied.',
+      } satisfies Record<Exclude<RoundDraftState, 'pending' | 'applying' | 'applied'>, string>,
+      interrupted:
+        'The approval was interrupted before it finished. Check the brief and Conversations before doing anything else.',
+      applyFailed: (message: string) => `Nothing was saved: ${message}`,
+      forbidden: 'Only an owner of this brief can approve a round.',
+      notFound: 'This draft does not exist.',
+      approveButton: 'Approve and send',
+      dismissButton: 'Dismiss',
+      retry: 'Try again',
+      network: 'The request did not go through.',
+      // An answer the page cannot read.
+      http: (status: number) => `The server answered with status ${status}.`,
+    },
+    // The Brief tab's line about a drafted round (builders only, so English).
+    desk: {
+      // `day` is a calendar day in Pacific time, like "Dec 3".
+      waiting: (day: string) => `A drafted round waits for your approval, made ${day}.`,
+      review: 'Review',
+      dismiss: 'Dismiss',
+      dismissFailed: 'The dismiss did not go through.',
+      draftNow: 'Draft the round now',
+      drafting: 'Drafting… this can take a few minutes.',
+      ready: 'A draft is ready.',
+      alreadyWaiting: 'A draft is already waiting.',
+      failed: (message: string) => `No draft was made: ${message}`,
+      busy: 'A draft is already being made. Try again in a few minutes.',
+      dailyCap: 'Three drafts have been made for this brief today. The next one is possible tomorrow.',
+      error: 'The draft did not go through.',
     },
   },
 

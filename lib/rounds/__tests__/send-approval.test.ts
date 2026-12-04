@@ -11,7 +11,8 @@ vi.mock('../send-email', () => ({
 import { sendApprovalEmail } from '../send-approval'
 
 const NOW = new Date('2026-12-03T18:00:00.000Z')
-const TEXT = 'T https://ibuild4you.com/rounds/d1?approve=1'
+// As the built email has it: a label line, then the URL.
+const TEXT = 'T\n\nApprove and send to Danny:\nhttps://ibuild4you.com/rounds/d1?approve=1'
 
 let fake: ReturnType<typeof createFakeFirestore>
 let logs: string[]
@@ -58,6 +59,8 @@ describe('sendApprovalEmail', () => {
     // The HTML is rebuilt from the text, with the link under its label.
     expect(email.html).toContain('href="https://ibuild4you.com/rounds/d1?approve=1"')
     expect(email.html).toContain('>Approve and send to Danny</a>')
+    // The label is the link's text, not also a line above it.
+    expect(email.html.split('>Approve and send to').length - 1).toBe(1)
     expect(sentAt()).toBe(NOW.toISOString())
     // Only sent_at changed.
     expect(stored().email).toEqual({ subject: 'S', text: TEXT, sent_at: NOW.toISOString() })

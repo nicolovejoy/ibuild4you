@@ -66,13 +66,21 @@ export type AskedFor = {
 // The step approving the draft would take after the import.
 export type RoundNextStep = { kind: 'start' | 'remind'; conversation_number: number }
 
-// What approving did. Null on the draft until the approve slice fills it.
+// What approving did. Null on the draft until an approve saved the brief.
 export type RoundResult = {
   brief_version: number
-  import_applied: boolean
+  // What the import did to the open conversation; null when that step threw.
+  import_applied: 'no_session' | 'maker_replied' | 'applied' | null
+  // What ran after the import. 'none': the import only, because its answer did
+  // not match the draft's next step.
+  step: 'start' | 'remind' | 'none'
+  // The first step that failed after the brief was saved, or null.
+  failed_step: 'config' | 'start' | 'email' | null
+  failed_message: string | null
   session_number: number | null
-  emailed_to: string | null
+  emailed_to: string[]
   suppressed: boolean
+  memory_written: MemoryName[]
 }
 
 export interface RoundDraft {
@@ -111,4 +119,13 @@ export interface RoundDraft {
   locks_touched: string[]
   result: RoundResult | null
   error: { code: RoundFailCode; message: string; unmatched?: Record<string, string[]> } | null
+  // Written by approve. A draft stored before the approve slice has none of
+  // the three: read a missing one as null.
+  // When the current claim was taken (state `applying`).
+  applying_at?: string | null
+  // The owner's address whose approve claimed the draft.
+  approved_by?: string | null
+  // Why an approve saved nothing (state `apply_failed`). `error` is the
+  // drafting failure; this one is the approve's.
+  apply_error?: { code: string; message: string } | null
 }
