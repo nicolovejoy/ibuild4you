@@ -1,0 +1,153 @@
+// The daily check: for each brief with the switch on, close a pending draft
+// that no longer fits, mail an approval email that never went, and otherwise
+// draft the next round when cronDecision says so. Nothing is applied, no
+// conversation is started and no maker is emailed; the only mail goes to the
+// brief's owners (through draftRound and sendApprovalEmail).
+// Spec: docs/superpowers/specs/2026-12-03-round-draft-approve-design.md, section 3.
+import type { DocumentData, Firestore } from 'firebase-admin/firestore'
+import { buildPrepForProject } from '@/lib/agent/prep-server'
+import type { CuratorClient } from './curator'
+import { draftRound } from './draft'
+import { closeUnfitPending } from './pending'
+import { sendApprovalEmail } from './send-approval'
+import { cronDecision } from './trigger'
+import type { RoundDraft } from './types'
+
+// No new brief is started past this point, so the last draft (one curator
+// call, which can run for minutes) still fits inside the route's 300 seconds.
+export const CRON_BUDGET_MS = 200 * 1000
+
+export interface RoundCronSummary {
+  checked: number // briefs with the switch on
+  drafted: number // draftRound answered with a pending draft that is not reused
+  failed: number // draftRound stored a failed draft
+  skipped: number
+  emailed: number // approval emails that had never gone and went now
+  errors: number // briefs whose check threw
+  deferred: number // briefs not reached within CRON_BUDGET_MS
+}
+
+const log = (event: string, fields: Record<string, unknown>) =>
+  console.log(JSON.stringify({ event, ...fields }))
+
+// One brief at a time, in the order the query returns them.
+export async function runRoundDraftsCron(
+  db: Firestore,
+  opts: { now: Date; client: CuratorClient; elapsedMs?: () => number }
+): Promise<RoundCronSummary> {
+  const started = Date.now()
+  const elapsedMs = opts.elapsedMs ?? (() => Date.now() - started)
+
+  const summary: RoundCronSummary = {
+    checked: 0,
+    drafted: 0,
+    failed: 0,
+    skipped: 0,
+    emailed: 0,
+    errors: 0,
+    deferred: 0,
+  }
+
+  // Only `true` turns the check on; absent or any other value is off.
+  const snap = await db.collection('projects').where('round_autodraft', '==', true).get()
+  summary.checked = snap.docs.length
+
+  const deferredIds: string[] = []
+  for (const doc of snap.docs) {
+    if (deferredIds.length > 0 || elapsedMs() > CRON_BUDGET_MS) {
+      deferredIds.push(doc.id)
+      continue
+    }
+    // One brief that throws must not stop the others.
+    try {
+      await checkProject(db, doc.id, doc.data() as DocumentData, opts, summary)
+    } catch (err) {
+      summary.errors++
+      log('round_cron_project_failed', {
+        project_id: doc.id,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  if (deferredIds.length > 0) {
+    summary.deferred = deferredIds.length
+    log('round_cron_deferred', { count: deferredIds.length, project_ids: deferredIds })
+  }
+  return summary
+}
+
+// The check for one brief. Adds to `summary` as it goes.
+async function checkProject(
+  db: Firestore,
+  projectId: string,
+  project: DocumentData,
+  opts: { now: Date; client: CuratorClient },
+  summary: RoundCronSummary
+) {
+  const { now } = opts
+  const skip = (reason: string) => {
+    summary.skipped++
+    log('round_draft_skipped', { project_id: projectId, reason })
+  }
+
+  // The prep's stamp is the live state the pending draft is checked against.
+  const prep = await buildPrepForProject(db, projectId)
+  const pending = await closeUnfitPending(
+    db,
+    projectId,
+    {
+      briefVersion: prep.stamp.brief_version,
+      unfoldedNoteIds: prep.stamp.note_ids,
+      payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
+    },
+    now
+  )
+
+  // A draft that still fits waits for the owner. Mail its approval email if it
+  // never went; a claim with no send means a send died midway, which is
+  // reported, not retried (it may have gone out).
+  if (pending === 'fresh') {
+    const draftId = project.round_draft_pending_id as string | null | undefined
+    const draftSnap = draftId ? await db.collection('round_drafts').doc(draftId).get() : null
+    const email = draftSnap?.exists ? (draftSnap.data() as RoundDraft).email : null
+    if (draftId && email && !email.sent_at) {
+      if (email.send_claimed_at) {
+        log('round_draft_email_stuck', { project_id: projectId, draft_id: draftId })
+      } else if ((await sendApprovalEmail(db, draftId, now)) === 'sent') {
+        summary.emailed++
+      }
+    }
+  }
+
+  // A draft that was stale, expired or an approve that died has just been
+  // closed: for the decision there is no draft waiting.
+  const decision = cronDecision(
+    {
+      pending: pending === 'fresh' || pending === 'applying' ? pending : 'none',
+      project,
+      stamp: prep.stamp,
+    },
+    now
+  )
+  if (!decision.draft) {
+    skip(decision.reason)
+    return
+  }
+
+  const result = await draftRound(db, projectId, { trigger: 'cron', now, client: opts.client })
+  if (result.status === 200 && result.body.state === 'failed') {
+    summary.failed++
+  } else if (result.status === 200 && result.body.state === 'pending' && !result.body.reused) {
+    summary.drafted++
+  } else if (result.status === 429) {
+    // draftRound has already logged its round_draft_skipped line (daily_cap).
+    summary.skipped++
+  } else if (result.status === 200 && result.body.reused) {
+    // A draft made between our check and draftRound's: it waits for the owner.
+    skip('reused')
+  } else {
+    // 409 in_progress (another draft or an approve is running) or 404.
+    skip(typeof result.body.error === 'string' ? result.body.error : `status_${result.status}`)
+  }
+}
