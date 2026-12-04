@@ -38,3 +38,4 @@ GARM_ADMIN_KEY=op://dev-secrets/garm/password
 #                     (`garm-cron-secret` is Garm's own, NOT this app's — do not wire it here.)
 #   GITHUB_TOKEN    — item `ibuild4you-feedback-to-issues` exists but its field name
 #                     is unconfirmed; add the ref once verified rather than guessing.
+CRON_SECRET=op://dev-secrets/ibuild4you-cron-secret/credential
