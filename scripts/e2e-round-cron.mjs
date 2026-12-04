@@ -52,7 +52,9 @@ const grade = (ok, label) => {
 const secret = process.env.CRON_SECRET
 const sa = process.env.FIREBASE_SERVICE_ACCOUNT
 if (!secret || !sa) {
-  console.error('CRON_SECRET and FIREBASE_SERVICE_ACCOUNT must be set (the preview values).')
+  // Names only, never a value.
+  const missing = [!secret && 'CRON_SECRET', !sa && 'FIREBASE_SERVICE_ACCOUNT'].filter(Boolean)
+  console.error(`Not set: ${missing.join(', ')}. Both are needed, with the preview values.`)
   process.exit(1)
 }
 // The project id is not a secret; nothing else from the key is read here.
