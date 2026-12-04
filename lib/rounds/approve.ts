@@ -22,6 +22,11 @@ import type { MemoryName, RoundDraft, RoundResult } from './types'
 // Kept exported from here, where the claim is taken; it lives in claim.ts.
 export { APPROVE_CLAIM_MS }
 
+// How long the start waits for the prep refresh. It is a model call with the
+// SDK's long defaults, inside a function Vercel stops at 100 seconds, after the
+// brief is saved: past this, the email falls back to the template.
+export const PREP_REFRESH_TIMEOUT_MS = 20_000
+
 export type ApproveResult = { status: 200 | 404 | 409; body: Record<string, unknown> }
 
 // What every step after the claim needs.
@@ -37,6 +42,19 @@ type Ctx = {
 
 const log = (event: string, fields: Record<string, unknown>) =>
   console.log(JSON.stringify({ event, ...fields }))
+
+// Waits for `work` at most `ms`, then goes on; a rejection within `ms` is
+// thrown to the caller. Promise.race subscribes to `work`, so a rejection
+// after `ms` is handled there and never becomes an unhandled rejection. The
+// timer is cleared when `work` settles first, so it does not hold the function open.
+async function withinTimeout(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([work, new Promise<void>((resolve) => (timer = setTimeout(resolve, ms)))])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
@@ -83,7 +101,13 @@ export async function approveRound(
 
   // The reads may have run past the claim's time, and another call may have
   // closed the draft meanwhile. Save nothing then.
-  const lost = await claimLost(ctx)
+  // A throw here comes before anything was saved too: release, as above.
+  let lost: ApproveResult | null
+  try {
+    lost = await claimLost(ctx)
+  } catch (err) {
+    return releaseClaim(ctx, errorText(err))
+  }
   if (lost) return lost
 
   // Step 4.
@@ -333,9 +357,13 @@ async function runNextStep(ctx: Ctx, draft: RoundDraft, result: RoundResult) {
   result.step = 'start'
   // The nudge email takes its text from the prep; refresh it from the payload
   // just imported. A failure is ignored, as the page ignores it: the email
-  // falls back to the template.
+  // falls back to the template. A refresh slower than PREP_REFRESH_TIMEOUT_MS
+  // is given up and counts as a failure.
   try {
-    await refreshPrepNudge(ctx.db, ctx.projectId, { force: false })
+    await withinTimeout(
+      refreshPrepNudge(ctx.db, ctx.projectId, { force: false }),
+      PREP_REFRESH_TIMEOUT_MS
+    )
   } catch {
     // Ignored on purpose, see above.
   }

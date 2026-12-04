@@ -220,9 +220,10 @@ describe('PATCH /api/projects', () => {
 
   it('a refused update does not supersede', async () => {
     mockDocGet.mockResolvedValue({ exists: false })
-    await PATCH(
+    const res = await PATCH(
       makePatchRequest({ project_id: 'proj-1', payload_pasted_at: '2026-12-04T10:00:00.000Z' })
     )
+    expect(res.status).toBe(404)
     expect(mockSupersede).not.toHaveBeenCalled()
   })
 

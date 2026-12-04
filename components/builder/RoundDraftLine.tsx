@@ -62,9 +62,12 @@ export function RoundDraftLine({
   // next pending draft.
   const waiting = data?.draft.state === 'pending' ? data.draft : null
   // A 409 means the draft is no longer pending: the refetch shows what it is, and
-  // that needs no sentence. Any other failure does.
+  // that needs no sentence. Any other failure does, and only under the draft
+  // it was for: the pointer may have moved to another draft since.
   const dismissFailed =
-    dismiss.isError && !(dismiss.error instanceof HttpError && dismiss.error.status === 409)
+    dismiss.isError &&
+    !(dismiss.error instanceof HttpError && dismiss.error.status === 409) &&
+    dismiss.variables === waiting?.id
 
   // The project's pending pointer changed: read it again.
   const refreshProject = () => {

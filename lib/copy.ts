@@ -1099,7 +1099,7 @@ export const copy = {
       stepNone:
         'The conversation changed after this draft was made, so nothing was started and no one was emailed. Decide the next step on Conversations.',
       failedConfig:
-        'The brief is saved, but the conversation settings were not. Open the Brief tab and import the payload from there.',
+        'The brief is saved, but the conversation settings were not, so nothing was started. Press Draft the round now on the Brief tab for a new draft.',
       failedStart:
         'The brief and the settings are saved, but the conversation did not start. Press Start on Conversations.',
       failedEmail: (n: number) =>

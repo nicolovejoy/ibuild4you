@@ -27,6 +27,16 @@ const EMAIL_IN = {
 // "Nudged ..."), the addresses it went to are builder-side only.
 const NUDGE = { last_nudged_at: '2026-11-23T22:10:00.000Z', last_nudged_to: ['sam@example.com'] }
 
+// The round-draft bookkeeping: builder-side only. The owner's Brief tab reads
+// round_draft_pending_id for its waiting line.
+const ROUND_DRAFT = {
+  round_draft_pending_id: 'd1',
+  round_draft_calls_today: { day: '2026-12-04', count: 1 },
+  round_draft_last_call_at: '2026-12-04T18:00:00.000Z',
+  round_draft_failed_key: 'k1',
+  round_draft_running_until: '2026-12-04T18:02:00.000Z',
+}
+
 function docSnap(id: string) {
   const d = projects[id]
   return { id, exists: d !== undefined, data: () => d }
@@ -99,7 +109,7 @@ beforeEach(() => {
   mockGetViewerMembership.mockResolvedValue({ brief_role: null, archived: false })
   auth = { uid: 'u1', email: 'viewer@example.com', systemRoles: [], error: null }
   projects = {
-    p1: { title: 'Cafe', slug: 'cafe', ...EMAIL_IN, ...NUDGE },
+    p1: { title: 'Cafe', slug: 'cafe', ...EMAIL_IN, ...NUDGE, ...ROUND_DRAFT },
     p2: { title: 'Shop', slug: 'shop', ...EMAIL_IN, ...NUDGE },
   }
   members = []
@@ -321,5 +331,22 @@ describe('GET /api/projects: the addresses of the last reminder', () => {
     expect('last_nudged_to' in p1).toBe(false)
     expect(p1.last_nudged_at).toBe(NUDGE.last_nudged_at)
     expect(p2.last_nudged_to).toEqual(NUDGE.last_nudged_to)
+  })
+})
+
+describe('GET /api/projects: the round-draft fields', () => {
+  for (const role of ['maker', 'apprentice']) {
+    it(`leaves the round-draft fields out for role ${role}`, async () => {
+      mockGetProjectRole.mockResolvedValue(role)
+      const body = await get('?slug=cafe')
+      for (const field of Object.keys(ROUND_DRAFT)) expect(field in body).toBe(false)
+    })
+  }
+
+  it('keeps the round-draft fields for an owner', async () => {
+    mockGetProjectRole.mockResolvedValue('owner')
+    const body = await get('?slug=cafe')
+    expect(body.round_draft_pending_id).toBe('d1')
+    for (const field of Object.keys(ROUND_DRAFT)) expect(field in body).toBe(true)
   })
 })

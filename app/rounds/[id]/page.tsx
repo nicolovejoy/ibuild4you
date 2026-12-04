@@ -2,8 +2,8 @@
 
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useApproval } from '@/lib/hooks/useApproval'
-import { useParams, useRouter } from 'next/navigation'
-import { useEffect, useState } from 'react'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
 import { HttpError, useDismissRound, useRoundDraft } from '@/lib/query/hooks'
 import { SectionHeader } from '@/components/section-header'
 import { ApproveOnArrival } from '@/components/rounds/ApproveOnArrival'
@@ -26,17 +26,9 @@ export default function RoundPage() {
   const { approved, loading: approvalLoading } = useApproval()
   const router = useRouter()
 
-  // Whether the link asked to approve. Read once, before ApproveOnArrival
-  // strips the param from the address. Read from window, not
-  // useSearchParams, which would need its own Suspense boundary.
-  const [arrival] = useState(
-    () =>
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get(APPROVE_PARAM) === '1'
-  )
-
   useEffect(() => {
-    // Keeps approve=1 through sign-in. replace, not push, as on the Loop app
+    // Keeps approve=1 through sign-in. Read from window: an effect runs after
+    // Next has written the address to history, as on the Loop app page. replace, not push, as on the Loop app
     // page: the login entry does not stay in history.
     if (!authLoading && !isAuthenticated) {
       router.replace(loginHref(window.location.pathname + window.location.search))
@@ -57,10 +49,27 @@ export default function RoundPage() {
 
   if (!user || !approved) return null
 
-  return <RoundBody id={id} arrival={arrival} />
+  // useSearchParams needs a Suspense boundary for the build.
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-brand-cream flex items-center justify-center">
+          <div className="animate-pulse text-brand-slate">{copy.loading}</div>
+        </div>
+      }
+    >
+      <RoundBody id={id} />
+    </Suspense>
+  )
 }
 
-function RoundBody({ id, arrival }: { id: string; arrival: boolean }) {
+function RoundBody({ id }: { id: string }) {
+  const searchParams = useSearchParams()
+  // Whether the link asked to approve. Read once, before ApproveOnArrival
+  // strips the param from the address. Read from the router, not window: back
+  // from sign-in through router.replace, Next writes the new address to
+  // history only after this first render, so window still shows the login page.
+  const [arrival] = useState(() => searchParams.get(APPROVE_PARAM) === '1')
   const { data, isLoading, error } = useRoundDraft(id)
   const dismiss = useDismissRound()
   // The Review page's Approve button mounts ApproveOnArrival.

@@ -25,6 +25,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const roleCheck = requireRole(role, 'owner')
   if (roleCheck) return roleCheck
 
-  const result = await dismissRound(db, id)
-  return NextResponse.json(result.body, { status: result.status })
+  try {
+    const result = await dismissRound(db, id)
+    return NextResponse.json(result.body, { status: result.status })
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'round_draft_dismiss_failed',
+        project_id: projectId,
+        draft_id: id,
+        message: err instanceof Error ? err.message : String(err),
+      })
+    )
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 })
+  }
 }

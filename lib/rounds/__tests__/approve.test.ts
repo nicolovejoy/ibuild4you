@@ -463,6 +463,63 @@ describe('approveRound', () => {
     expect(result.emailed_to).toEqual(['m@example.com'])
   })
 
+  describe('a prep refresh that hangs', () => {
+    beforeEach(() => {
+      // Only the timers: the fake Firestore and the mocks run on promises.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('is given up after 20 seconds: the conversation starts and the email goes', async () => {
+      refreshPrepNudge.mockImplementation(() => new Promise(() => {}))
+      const pending = approve()
+      await vi.advanceTimersByTimeAsync(20_000)
+      const res = await pending
+      expect(res.status).toBe(200)
+      const result = draft().result as Record<string, unknown>
+      expect(result.step).toBe('start')
+      expect(result.failed_step).toBeNull()
+      expect(result.session_number).toBe(2)
+      expect(result.emailed_to).toEqual(['m@example.com'])
+    })
+
+    it('a rejection after it was given up is not an unhandled rejection', async () => {
+      refreshPrepNudge.mockImplementation(
+        () => new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 30_000))
+      )
+      const unhandled: unknown[] = []
+      const onUnhandled = (reason: unknown) => unhandled.push(reason)
+      process.on('unhandledRejection', onUnhandled)
+      try {
+        const pending = approve()
+        await vi.advanceTimersByTimeAsync(20_000)
+        expect((await pending).status).toBe(200)
+        await vi.advanceTimersByTimeAsync(10_000)
+        // Lets Node report an unhandled rejection, if there is one.
+        await new Promise((resolve) => setImmediate(resolve))
+        expect(unhandled).toEqual([])
+      } finally {
+        process.off('unhandledRejection', onUnhandled)
+      }
+    })
+  })
+
+  it('a re-check of the claim that throws releases the claim', async () => {
+    // The claim is the first transaction, the re-check before the paste the second.
+    failTransactionsAfter(1, 1)
+    const res = await approve()
+    expect(res).toEqual({
+      status: 409,
+      body: { error: 'apply_failed', code: 'read_failed', message: 'deadline exceeded' },
+    })
+    expect(draft().state).toBe('pending')
+    expect(draft().applying_at).toBeNull()
+    expect(project().round_draft_pending_id).toBe('d1')
+    expect(applyBriefPaste).not.toHaveBeenCalled()
+  })
+
   it('a memory write that throws is logged and left out', async () => {
     writeCuratorMemory.mockRejectedValue(new Error('memory down'))
     const res = await approve()

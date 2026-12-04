@@ -181,7 +181,7 @@ export function ApproveOnArrival({
   }
 
   const retryButton = (
-    <button type="button" onClick={retry} disabled={outcome === null} className={BUTTON}>
+    <button type="button" onClick={retry} className={BUTTON}>
       {t.retry}
     </button>
   )

@@ -60,6 +60,8 @@ const grade = (ok, label) => {
   if (!ok) failures++
 }
 const skip = (label) => console.log(`SKIP: ${label}`)
+// Not a failure, but worth a look when reading the run.
+const warn = (label) => console.log(`WARN: ${label}`)
 
 // The maker is an example.com address: preview sends only to @ibuild4you.com
 // and one personal address, so a maker email to this one is suppressed.
@@ -220,9 +222,17 @@ try {
     }
     const readDraft = async (id) => ((await (await call('GET', `/api/rounds/${id}`)).json().catch(() => ({}))).draft) || {}
     const readNotes = async () => (await call('GET', `/api/briefs/notes?project_id=${projectId}`)).json().catch(() => ({}))
-    // The project's pointer to its one pending draft (the lookup takes an id too).
-    const readPointer = async () =>
-      (await (await call('GET', `/api/projects?slug=${projectId}`)).json().catch(() => ({}))).round_draft_pending_id ?? null
+    // The project's pointer to its one pending draft (the lookup takes an id too),
+    // with the lookup's status: a failed lookup must not read as "no pointer".
+    const readPointer = async () => {
+      const res = await call('GET', `/api/projects?slug=${projectId}`)
+      const project = await res.json().catch(() => ({}))
+      return { status: res.status(), pointer: project.round_draft_pending_id ?? null }
+    }
+    const noPointer = async (label) => {
+      const { status, pointer } = await readPointer()
+      grade(status === 200 && pointer === null, `${label} (lookup ${status}, pointer ${pointer})`)
+    }
     const mainText = () => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' ').trim())
     // The reply is streamed; reading it to the end lets the message and the reply settle.
     const sendChat = async (content) => {
@@ -267,14 +277,18 @@ try {
       (r1.step === 'start' && r1.session_number === 2) || r1.step === 'none',
       `the next step ran as ${r1.step}${r1.step === 'start' ? `, conversation ${r1.session_number}` : ''} (wanted start with conversation 2, or none)`
     )
-    if (r1.step === 'none') console.log('step none: the import did not match the draft\'s next step, so no conversation was started')
+    if (r1.step === 'none') warn('step none: the next step never ran, so no conversation was started and no one was emailed')
     if (r1.step !== 'none') grade(r1.suppressed === true, `the maker email was suppressed on preview (suppressed ${r1.suppressed})`)
     grade(
       Array.isArray(r1.emailed_to) && r1.emailed_to.every((a) => a === MAKER),
       `no address but the example.com maker was in the send list (${JSON.stringify(r1.emailed_to)})`
     )
+    // An empty list passes the check above; a started conversation must have emailed the maker.
+    if (r1.step === 'start') {
+      grade(Array.isArray(r1.emailed_to) && r1.emailed_to.includes(MAKER), `the send list has the maker (${JSON.stringify(r1.emailed_to)})`)
+    }
     grade(!page.url().includes('approve'), `the address bar lost approve (${page.url().replace(BASE, '')})`)
-    grade((await readPointer()) === null, 'the project has no pending draft any more')
+    await noPointer('the project has no pending draft any more')
     const afterApprove = await readNotes()
     grade(Array.isArray(afterApprove.notes) && afterApprove.notes.length === 0, `the note is folded (${afterApprove.notes?.length} unfolded)`)
     const sessionsApproved = await listSessions()
@@ -283,20 +297,25 @@ try {
       `conversations ${sessionsBefore.length} -> ${sessionsApproved.length}`
     )
 
-    // --- 7. Opening the link again changes nothing ---
-    const saved2 = await openApprovalLink(id1)
-    const text2 = await mainText().catch(() => '')
-    grade(saved2 && text2 === text1, 'the second visit shows the same result text')
-    const sessionsAgain = await listSessions()
-    grade(sessionsAgain.length === sessionsApproved.length, `the second visit started no conversation (${sessionsAgain.length})`)
+    if (d1.state !== 'applied') {
+      // Both steps wait for the saved-brief text, which an unapplied draft never shows.
+      skip(`steps 7 and 8: the draft did not reach applied in step 6 (state ${d1.state})`)
+    } else {
+      // --- 7. Opening the link again changes nothing ---
+      const saved2 = await openApprovalLink(id1)
+      const text2 = await mainText().catch(() => '')
+      grade(saved2 && text2 === text1, 'the second visit shows the same result text')
+      const sessionsAgain = await listSessions()
+      grade(sessionsAgain.length === sessionsApproved.length, `the second visit started no conversation (${sessionsAgain.length})`)
 
-    // --- 8. A direct POST returns the stored result ---
-    const direct = await call('POST', `/api/rounds/${id1}/approve`, undefined, APPROVE_MS)
-    const b8 = await direct.json().catch(() => ({}))
-    grade(
-      direct.status() === 200 && b8.state === 'applied' && JSON.stringify(b8.result) === JSON.stringify(r1),
-      `POST approve on an applied draft -> ${direct.status()} with the stored result`
-    )
+      // --- 8. A direct POST returns the stored result ---
+      const direct = await call('POST', `/api/rounds/${id1}/approve`, undefined, APPROVE_MS)
+      const b8 = await direct.json().catch(() => ({}))
+      grade(
+        direct.status() === 200 && b8.state === 'applied' && JSON.stringify(b8.result) === JSON.stringify(r1),
+        `POST approve on an applied draft -> ${direct.status()} with the stored result`
+      )
+    }
 
     // --- 9. Stale: the brief's notes move after a draft was made ---
     await sendChat(`One more thing: walkers should be able to mark a dog as nervous around other dogs (${stamp}-a).`)
@@ -347,7 +366,7 @@ try {
         const b10d = await dismiss.json().catch(() => ({}))
         grade(dismiss.status() === 200 && b10d.state === 'dismissed', `dismiss -> ${dismiss.status()} ${JSON.stringify(b10d)}`)
         grade((await readDraft(id3)).state === 'dismissed', 'the draft is dismissed')
-        grade((await readPointer()) === null, 'the project has no pending draft after the dismiss')
+        await noPointer('the project has no pending draft after the dismiss')
         const after = await call('POST', `/api/rounds/${id3}/approve`, undefined, APPROVE_MS)
         const b10a = await after.json().catch(() => ({}))
         grade(after.status() === 409 && b10a.error === 'not_pending' && b10a.state === 'dismissed', `approve on a dismissed draft -> ${after.status()} ${JSON.stringify(b10a)}`)
@@ -361,6 +380,7 @@ try {
   } else {
     let outsiderPage = null
     let outsiderAuth = null
+    let signInFailed = false
     try {
       const password = readCastPassword(OUTSIDER)
       outsiderPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
@@ -372,6 +392,7 @@ try {
       await loginWithPassword(outsiderPage, { email: OUTSIDER, password })
       for (let i = 0; i < 10 && !outsiderAuth; i++) await outsiderPage.waitForTimeout(1000)
     } catch (e) {
+      signInFailed = true
       skip(`step 11: could not sign in as ${OUTSIDER} (${String(e.message).split('\n')[0]})`)
     }
     if (outsiderPage && outsiderAuth) {
@@ -382,7 +403,7 @@ try {
       grade(getAs.status() === 403 && !getBody.draft, `a non-owner GET /api/rounds/<id> -> ${getAs.status()}, no draft in the answer`)
       const postAs = await askAs('POST', `/api/rounds/${body.draft_id}/approve`)
       grade(postAs.status() === 403, `a non-owner POST .../approve -> ${postAs.status()}`)
-    } else if (outsiderPage) {
+    } else if (outsiderPage && !signInFailed) {
       skip('step 11: the signed-in page made no API call to take a token from')
     }
   }

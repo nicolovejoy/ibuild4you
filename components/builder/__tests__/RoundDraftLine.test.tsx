@@ -141,6 +141,19 @@ describe('RoundDraftLine, Dismiss', () => {
     expect(screen.getByText(/waits for your approval/)).toBeTruthy()
   })
 
+  it('a failed dismiss of one draft shows no failure under the next one', async () => {
+    dismissPost = { status: 500, body: { error: 'boom' } }
+    draftReads.d2 = view('pending', '2026-12-04T20:00:00.000Z', 'd2')
+    const { setPendingId } = renderLine('d1')
+    fireEvent.click(await screen.findByRole('button', { name: t.dismiss }))
+    expect(await screen.findByText(t.dismissFailed)).toBeTruthy()
+
+    // The project now points at another pending draft.
+    setPendingId('d2')
+    expect(await screen.findByText(t.waiting('Dec 4'))).toBeTruthy()
+    expect(screen.queryByText(t.dismissFailed)).toBeNull()
+  })
+
   it('shows no failure for a 409: the draft is read again and the line goes', async () => {
     dismissPost = { status: 409, body: { error: 'not pending' } }
     renderLine('d1')

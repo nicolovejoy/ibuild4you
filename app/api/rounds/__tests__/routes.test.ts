@@ -311,3 +311,25 @@ describe('POST /api/rounds/[id]/approve when it throws', () => {
     }
   })
 })
+
+describe('POST /api/rounds/[id]/dismiss when it throws', () => {
+  it('500 and one log line when dismissRound throws', async () => {
+    mockDraftGet.mockResolvedValue(draftSnap)
+    mockDismissRound.mockRejectedValue(new Error('firestore down'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const res = await DISMISS(postDraftReq('dismiss'), params('draft-1'))
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ error: 'Internal error' })
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(errorSpy.mock.calls[0][0] as string)).toEqual({
+        event: 'round_draft_dismiss_failed',
+        project_id: 'p1',
+        draft_id: 'draft-1',
+        message: 'firestore down',
+      })
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+})

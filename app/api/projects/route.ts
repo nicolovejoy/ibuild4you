@@ -34,8 +34,16 @@ const EMAIL_IN_FIELDS = ['email_in_address', 'last_email_at', 'email_in_dropped'
 
 // Fields only builder-side viewers get. last_nudged_to holds the maker's
 // address(es); a maker or apprentice keeps last_nudged_at, which their
-// dashboard card shows as "Nudged ...".
-const BUILDER_ONLY_FIELDS = ['last_nudged_to'] as const
+// dashboard card shows as "Nudged ...". The round_draft_* fields are the round
+// drafts' bookkeeping; the owner's Brief tab reads round_draft_pending_id.
+const BUILDER_ONLY_FIELDS = [
+  'last_nudged_to',
+  'round_draft_pending_id',
+  'round_draft_calls_today',
+  'round_draft_last_call_at',
+  'round_draft_failed_key',
+  'round_draft_running_until',
+] as const
 
 function withoutEmailInFields<T extends Record<string, unknown>>(
   project: T,

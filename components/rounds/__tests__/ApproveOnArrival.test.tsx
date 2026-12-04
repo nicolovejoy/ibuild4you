@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react'
 import React from 'react'
 import { ApproveOnArrival } from '../ApproveOnArrival'
 import { copy } from '@/lib/copy'
@@ -178,7 +178,7 @@ describe('ApproveOnArrival', () => {
     expect(screen.queryByText(/Forbidden/)).toBeNull()
   })
 
-  it('Try again is disabled while its request runs', async () => {
+  it('two presses of Try again in one batch make one further POST', async () => {
     let answer: (value: unknown) => void = () => {}
     apiFetch
       .mockRejectedValueOnce(new Error('offline'))
@@ -186,12 +186,12 @@ describe('ApproveOnArrival', () => {
     render(<ApproveOnArrival draftId="d-retry-guard" projectId="p1" slug="shapes" />)
     await screen.findByRole('alert')
     const button = screen.getByRole('button', { name: t.retry }) as HTMLButtonElement
-    fireEvent.click(button)
-    fireEvent.click(button)
+    // Both presses land before React renders the working box in its place.
+    act(() => {
+      button.click()
+      button.click()
+    })
     expect(apiFetch).toHaveBeenCalledTimes(2)
-    // While the retry runs, no Try again can be pressed.
-    const again = screen.queryByRole('button', { name: t.retry }) as HTMLButtonElement | null
-    expect(again === null || again.disabled).toBe(true)
     answer(applied('d-retry-guard'))
     expect(await screen.findByText(t.savedBrief(4))).toBeTruthy()
     expect(apiFetch).toHaveBeenCalledTimes(2)

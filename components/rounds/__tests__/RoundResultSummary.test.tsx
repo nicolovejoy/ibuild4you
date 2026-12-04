@@ -76,6 +76,10 @@ describe('RoundResultSummary', () => {
       />
     )
     expect(screen.getByText(t.failedConfig)).toBeTruthy()
+    // It points at a new draft, never at a paste by hand: the draft is applied.
+    expect(t.failedConfig).toBe(
+      'The brief is saved, but the conversation settings were not, so nothing was started. Press Draft the round now on the Brief tab for a new draft.'
+    )
     expect(screen.queryByText(t.stepNone)).toBeNull()
     expect(linkTo(t.openBrief)).toBe('/projects/shapes?tab=brief')
   })
