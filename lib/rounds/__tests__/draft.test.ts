@@ -30,6 +30,11 @@ const sendRoundEmail = vi.fn()
 vi.mock('../send-email', () => ({
   sendRoundEmail: (...a: unknown[]) => sendRoundEmail(...a),
 }))
+// Mocked so these tests see the call, not the mail.
+const sendApprovalEmail = vi.fn()
+vi.mock('../send-approval', () => ({
+  sendApprovalEmail: (...a: unknown[]) => sendApprovalEmail(...a),
+}))
 const validateSubmission = vi.fn()
 vi.mock('../validate', async (orig) => ({
   ...(await orig<typeof import('../validate')>()),
@@ -137,6 +142,7 @@ beforeEach(async () => {
   readCuratorMemory.mockReset().mockResolvedValue({ about: '', voice: '', promises: '' })
   ownerEmails.mockReset().mockResolvedValue(['nico@example.com'])
   sendRoundEmail.mockReset().mockResolvedValue('sent')
+  sendApprovalEmail.mockReset().mockResolvedValue('sent')
   seedProject()
 })
 
@@ -158,7 +164,6 @@ describe('draftRound: a valid answer', () => {
     expect(d.state).toBe('pending')
     expect(d.stamp).toEqual(stamp)
     expect(JSON.parse(d.payload as string)._prep_stamp).toEqual(stamp)
-    expect(d.email).toBeNull()
     // What the check derived from the patch is stored as it came.
     const checked = validateSubmission.mock.results[0].value as { askedFor: unknown }
     expect(checked.askedFor).toMatchObject({ new_decisions: ['Sounds: Soft pop on a match'] })
@@ -235,6 +240,105 @@ describe('draftRound: a valid answer', () => {
     await run(answering(goodAnswer).client)
     const second = fake.all('round_drafts').find((d) => d.id !== fake.all('round_drafts')[0].id)!
     expect(second.next_step).toEqual({ kind: 'start', conversation_number: 2 })
+  })
+})
+
+describe('draftRound: the approval email', () => {
+  type StoredEmail = { subject: string; text: string; sent_at: string | null }
+
+  it.each(['cron', 'manual'] as const)(
+    'a pending draft stores its approval email and sends it once (%s)',
+    async (trigger) => {
+      seedProject({ requester_first_name: 'Danny' })
+      const r = await run(answering(goodAnswer).client, trigger)
+
+      expect(r.body).toMatchObject({ state: 'pending', reused: false })
+      const d = fake.all('round_drafts')[0]
+      expect(r.body.draft_id).toBe(d.id)
+      const email = d.email as StoredEmail
+      expect(email.subject).toBe('Round ready: Shapes game, conversation 2 for Danny')
+      expect(email.text).toContain(welcome)
+      expect(email.text).toContain(`/rounds/${d.id}?approve=1`)
+      expect(email.text).toContain(`/projects/shapes-game?tab=brief&draft=${d.id}`)
+      expect(email.text).toContain('- Sounds: Soft pop on a match')
+      // The sender is mocked, so this is the draft as first written.
+      expect(email.sent_at).toBeNull()
+      expect(Object.keys(email).sort()).toEqual(['sent_at', 'subject', 'text'])
+      expect(sendApprovalEmail).toHaveBeenCalledTimes(1)
+      expect(sendApprovalEmail).toHaveBeenCalledWith(fake.db, d.id, NOW)
+      // The owners' failure email is not sent for a good draft.
+      expect(sendRoundEmail).not.toHaveBeenCalled()
+    }
+  )
+
+  it('a send that fails does not change the response or the draft', async () => {
+    sendApprovalEmail.mockResolvedValue('failed')
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    expect(fake.all('round_drafts')[0].state).toBe('pending')
+  })
+
+  it('a reused pending draft sends nothing', async () => {
+    await run(answering(goodAnswer).client)
+    sendApprovalEmail.mockClear()
+    const again = await run(answering(goodAnswer).client)
+    expect(again.body).toMatchObject({ reused: true })
+    expect(sendApprovalEmail).not.toHaveBeenCalled()
+  })
+
+  it('a failed draft stores no email and sends none', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    await run(answering(goodAnswer).client)
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('failed')
+    expect(d.email).toBeNull()
+    expect(sendApprovalEmail).not.toHaveBeenCalled()
+  })
+
+  it('an email that cannot be built still stores the paid draft', async () => {
+    const realValidate = (await vi.importActual<typeof import('../validate')>('../validate'))
+      .validateSubmission
+    // An ok check whose payload the email builder cannot read.
+    validateSubmission.mockImplementation((input: Parameters<typeof realValidate>[0]) => ({
+      ...realValidate(input),
+      payload: 'not json',
+    }))
+    const r = await run(answering(goodAnswer).client)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('pending')
+    expect(d.email).toBeNull()
+    expect(d.cost_usd).toBeGreaterThan(0)
+    expect(project().round_draft_pending_id).toBe(d.id)
+    const failed = events().filter((e) => e.event === 'round_draft_email_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ project_id: 'p1', draft_id: d.id })
+    expect(sendApprovalEmail).not.toHaveBeenCalled()
+  })
+
+  it('a contested lock on the live brief is named in the email', async () => {
+    buildPrepForProject.mockResolvedValue(
+      prep({
+        currentBrief: {
+          ...brief,
+          decisions: [
+            ...brief.decisions!,
+            {
+              topic: 'Colour palette',
+              decision: 'Pastels only',
+              locked: true,
+              contested: { proposed: 'x', reason: 'y' },
+            },
+          ],
+        },
+      })
+    )
+    await run(answering(goodAnswer).client)
+    const email = fake.all('round_drafts')[0].email as StoredEmail
+    expect(email.text).toContain('A contested lock is waiting on the brief: Colour palette')
   })
 })
 

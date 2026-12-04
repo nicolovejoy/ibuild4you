@@ -94,7 +94,10 @@ export interface RoundDraft {
   memory_refused: MemoryRefusal[]
   // Null on a draft that failed: nothing will be approved.
   next_step: RoundNextStep | null
-  // Null until the email slice stores the approval email's subject and text.
+  // The approval email of a pending draft: its subject and text as built at
+  // draft time (the HTML is rebuilt from the text at send). `sent_at` is null
+  // until it was really mailed. Null on a failed draft, or when the email
+  // could not be built.
   email: null | { subject: string; text: string; sent_at: string | null }
   model: string
   usage: AnthropicUsage

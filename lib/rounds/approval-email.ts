@@ -54,11 +54,19 @@ function escapeRegExp(s: string): string {
 }
 
 /**
+ * The maker's name as the email shows it: the trimmed first name, or the
+ * fallback words. The builder and the sender both use it, so a link label
+ * rebuilt at send time matches the text.
+ */
+export function approvalMakerName(firstName: string | null | undefined): string {
+  return firstName?.trim() || approval.makerFallback
+}
+
+/**
  * The link labels for an approval email's HTML, read from its text. The two
  * URLs are found by their fixed shapes, `/rounds/<draftId>?approve=1` and
  * `&draft=<draftId>`, so a caller that stored only the text gets the same HTML.
- * `makerName` is the name as the email shows it (the first name, or the
- * fallback words).
+ * `makerName` is the name as the email shows it (approvalMakerName).
  */
 export function approvalLinkLabels(text: string, draftId: string, makerName: string): LinkLabels {
   const id = escapeRegExp(draftId)
@@ -88,7 +96,7 @@ export function buildApprovalEmail({
   const fields = payload as Record<string, unknown>
 
   const base = process.env.NEXT_PUBLIC_APP_URL || 'https://ibuild4you.com'
-  const name = project.makerFirstName?.trim() || approval.makerFallback
+  const name = approvalMakerName(project.makerFirstName)
   const { kind, conversation_number: n } = draft.next_step
 
   // 1. What Approve does.
@@ -96,11 +104,12 @@ export function buildApprovalEmail({
 
   // 2. What is new, from the lists code derived; then the curator's own words.
   paragraphs.push(approval.newFrom(name))
-  const askedFor = draft.asked_for
-  const changed = ASKED_ORDER.filter((key) => askedFor && askedFor[key].length > 0)
-  if (askedFor && changed.length > 0) {
+  // A stored draft may lack a list (or all of them): that reads as empty.
+  const askedList = (key: keyof AskedFor): string[] => draft.asked_for?.[key] ?? []
+  const changed = ASKED_ORDER.filter((key) => askedList(key).length > 0)
+  if (changed.length > 0) {
     for (const key of changed) {
-      paragraphs.push(approval.askedLabels[key], bullets(askedFor[key]))
+      paragraphs.push(approval.askedLabels[key], bullets(askedList(key)))
     }
   } else {
     paragraphs.push(approval.nothingChanges)

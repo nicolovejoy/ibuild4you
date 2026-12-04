@@ -1,6 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-import { approvalLinkLabels, buildApprovalEmail, type ApprovalEmailInput } from '../approval-email'
+import {
+  approvalLinkLabels,
+  approvalMakerName,
+  buildApprovalEmail,
+  type ApprovalEmailInput,
+} from '../approval-email'
 import { copy } from '@/lib/copy'
 import type { AskedFor, RoundDraft } from '../types'
 
@@ -215,6 +220,17 @@ describe('buildApprovalEmail', () => {
     expect(text).toContain(approval.nothingChanges)
   })
 
+  it('reads a stored draft with an asked_for list missing as an empty list', () => {
+    // A draft stored before a list existed: only one of the nine keys.
+    const partial = { new_decisions: ['Sounds: Soft pop'] } as unknown as AskedFor
+    const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: partial }) }))
+    expect(text).toContain('- Sounds: Soft pop')
+    expect(text).not.toContain(approval.askedLabels.risks_settled)
+
+    const none = buildApprovalEmail(input({ draft: draft({ asked_for: {} as AskedFor }) })).text
+    expect(none).toContain(approval.nothingChanges)
+  })
+
   it('throws for a draft with no next step', () => {
     expect(() => buildApprovalEmail(input({ draft: draft({ next_step: null }) }))).toThrow()
   })
@@ -237,5 +253,14 @@ describe('approvalLinkLabels', () => {
       'https://ibuild4you.com/projects/shapes-game?tab=brief&draft=d1':
         'Open in the Brief tab to edit',
     })
+  })
+})
+
+describe('approvalMakerName', () => {
+  it('is the trimmed first name, or the fallback words', () => {
+    expect(approvalMakerName(' Danny ')).toBe('Danny')
+    for (const none of [null, undefined, '', '  ']) {
+      expect(approvalMakerName(none)).toBe(approval.makerFallback)
+    }
   })
 })
