@@ -1,0 +1,238 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import type Anthropic from '@anthropic-ai/sdk'
+
+const logAnthropicCall = vi.fn(async () => {})
+vi.mock('@/lib/observability/anthropic', () => ({
+  logAnthropicCall: (...a: unknown[]) => (logAnthropicCall as (...x: unknown[]) => Promise<void>)(...a),
+}))
+
+import {
+  CURATOR_MAX_TOKENS,
+  CURATOR_MODEL,
+  CURATOR_PREAMBLE,
+  SUBMIT_ROUND_TOOL,
+  buildCuratorSystemPrompt,
+  callCurator,
+  type CuratorClient,
+} from '../curator'
+import { NEXT_CONVO_DISCUSSION_CLOSING, NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
+import type { MemoryName } from '../types'
+
+const EMPTY: Record<MemoryName, string> = { about: '', voice: '', promises: '' }
+
+function message(over: Partial<Anthropic.Message>): Anthropic.Message {
+  return {
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: CURATOR_MODEL,
+    content: [],
+    stop_reason: 'tool_use',
+    stop_sequence: null,
+    usage: { input_tokens: 1000, output_tokens: 200 },
+    ...over,
+  } as Anthropic.Message
+}
+
+function toolUse(input: Record<string, unknown>, id = 'tu_1'): Anthropic.ContentBlock {
+  return { type: 'tool_use', id, name: 'submit_round', input } as Anthropic.ContentBlock
+}
+
+function fakeClient(result: Anthropic.Message | Error): {
+  client: CuratorClient
+  calls: Anthropic.MessageStreamParams[]
+} {
+  const calls: Anthropic.MessageStreamParams[] = []
+  const client: CuratorClient = {
+    messages: {
+      stream(params) {
+        calls.push(params)
+        if (result instanceof Error) throw result
+        return { finalMessage: async () => result }
+      },
+    },
+  }
+  return { client, calls }
+}
+
+const args = (client: CuratorClient) => ({
+  client,
+  projectId: 'p1',
+  memory: EMPTY,
+  userContent: 'the prep text',
+})
+
+beforeEach(() => {
+  logAnthropicCall.mockClear()
+})
+
+describe('the request', () => {
+  it('has the model, effort, tool and one user message', async () => {
+    const { client, calls } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    await callCurator(args(client))
+    const p = calls[0] as unknown as Record<string, unknown>
+    expect(p.model).toBe('claude-opus-5-5')
+    expect(p.max_tokens).toBe(32000)
+    expect(CURATOR_MAX_TOKENS).toBe(32000)
+    expect(p.output_config).toEqual({ effort: 'medium' })
+    expect(p.tool_choice).toEqual({ type: 'auto' })
+    expect(p.tools).toEqual([SUBMIT_ROUND_TOOL])
+    expect('temperature' in p).toBe(false)
+    expect(JSON.stringify(p)).not.toContain('cache_control')
+    expect(p.messages).toEqual([{ role: 'user', content: 'the prep text' }])
+  })
+})
+
+describe('the system prompt', () => {
+  it('starts with the preamble, holds the body and not the discussion closing', () => {
+    const s = buildCuratorSystemPrompt(EMPTY)
+    expect(s.startsWith(CURATOR_PREAMBLE)).toBe(true)
+    expect(s).toContain(NEXT_CONVO_PROMPT_BODY)
+    expect(s).not.toContain(NEXT_CONVO_DISCUSSION_CLOSING)
+  })
+
+  it('says three empty memory files are empty, not missing', () => {
+    const s = buildCuratorSystemPrompt(EMPTY)
+    expect(s.split('(empty: nothing recorded yet)')).toHaveLength(4)
+    expect(s).toContain('<memory>')
+    expect(s).toContain('<about>')
+    expect(s).toContain('<voice>')
+    expect(s).toContain('<promises>')
+  })
+
+  it('renders memory text where there is some', () => {
+    const s = buildCuratorSystemPrompt({ ...EMPTY, voice: 'Danny writes short.' })
+    expect(s).toContain('<voice>\nDanny writes short.\n</voice>')
+    expect(s.split('(empty: nothing recorded yet)')).toHaveLength(3)
+  })
+
+  it('is what the request sends as system', async () => {
+    const { client, calls } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    await callCurator(args(client))
+    expect(calls[0].system).toBe(buildCuratorSystemPrompt(EMPTY))
+  })
+})
+
+describe('reading the answer', () => {
+  it('takes a submit_round call after a text block', async () => {
+    const input = { brief_patch: {}, welcome_message: 'Hi', summary_for_builder: 's' }
+    const { client } = fakeClient(
+      message({ content: [{ type: 'text', text: 'Here it is.' } as Anthropic.ContentBlock, toolUse(input)] })
+    )
+    const r = await callCurator(args(client))
+    expect(r.ok).toBe(true)
+    if (r.ok) {
+      expect(r.input).toEqual(input)
+      expect(r.usage.input_tokens).toBe(1000)
+      expect(r.costUsd).toBeGreaterThan(0)
+    }
+  })
+
+  it('takes the first of two submit_round calls', async () => {
+    const { client } = fakeClient(message({ content: [toolUse({ n: 1 }, 'a'), toolUse({ n: 2 }, 'b')] }))
+    const r = await callCurator(args(client))
+    expect(r.ok && r.input).toEqual({ n: 1 })
+  })
+
+  it('fails on text only', async () => {
+    const { client } = fakeClient(
+      message({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'Sure.' } as Anthropic.ContentBlock] })
+    )
+    expect((await callCurator(args(client))).ok).toBe(false)
+  })
+
+  it('fails on a tool_use stop whose only tool block has another name', async () => {
+    const other = { type: 'tool_use', id: 'x', name: 'other', input: {} } as Anthropic.ContentBlock
+    const { client } = fakeClient(message({ content: [other] }))
+    expect((await callCurator(args(client))).ok).toBe(false)
+  })
+
+  it.each(['max_tokens', 'refusal', 'end_turn', 'pause_turn'] as const)(
+    'fails on stop_reason %s even with a tool block',
+    async (stop_reason) => {
+      const { client } = fakeClient(message({ stop_reason, content: [toolUse({ brief_patch: {} })] }))
+      const r = await callCurator(args(client))
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.usage).not.toBeNull()
+    }
+  )
+
+  it('fails with null usage when the stream throws', async () => {
+    const { client } = fakeClient(new Error('timeout'))
+    const r = await callCurator(args(client))
+    expect(r.ok).toBe(false)
+    if (!r.ok) {
+      expect(r.usage).toBeNull()
+      expect(r.costUsd).toBe(0)
+      expect(r.message).toContain('timeout')
+    }
+    expect(logAnthropicCall).not.toHaveBeenCalled()
+  })
+
+  it('fails when finalMessage rejects', async () => {
+    const client: CuratorClient = {
+      messages: { stream: () => ({ finalMessage: async () => Promise.reject(new Error('aborted')) }) },
+    }
+    const r = await callCurator(args(client))
+    expect(r.ok).toBe(false)
+  })
+})
+
+describe('logging', () => {
+  it('logs one round.curate call on success', async () => {
+    const { client } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    await callCurator(args(client))
+    expect(logAnthropicCall).toHaveBeenCalledTimes(1)
+    expect(logAnthropicCall).toHaveBeenCalledWith(
+      expect.objectContaining({
+        project_id: 'p1',
+        route: 'round.curate',
+        model: 'claude-opus-5-5',
+        usage: expect.objectContaining({ input_tokens: 1000, output_tokens: 200 }),
+      })
+    )
+  })
+
+  it('logs when the answer is a failure but a message came back', async () => {
+    const { client } = fakeClient(message({ stop_reason: 'max_tokens', content: [] }))
+    await callCurator(args(client))
+    expect(logAnthropicCall).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('SUBMIT_ROUND_TOOL', () => {
+  const schema = SUBMIT_ROUND_TOOL.input_schema as {
+    properties: Record<string, unknown>
+    required: string[]
+  }
+
+  it('is named submit_round', () => {
+    expect(SUBMIT_ROUND_TOOL.name).toBe('submit_round')
+  })
+
+  it('offers neither a whole brief nor the fields code owns', () => {
+    for (const k of ['brief', '_prep_stamp', 'identity', 'nudge_message']) {
+      expect(schema.properties).not.toHaveProperty(k)
+    }
+  })
+
+  it('offers the spec properties', () => {
+    for (const k of [
+      'brief_patch',
+      'welcome_message',
+      'summary_for_builder',
+      'session_mode',
+      'seed_questions',
+      'builder_directives',
+      'context',
+      'memory_updates',
+      'concerns',
+    ]) {
+      expect(schema.properties).toHaveProperty(k)
+    }
+  })
+
+  it('requires brief_patch, welcome_message and summary_for_builder', () => {
+    expect(schema.required).toEqual(['brief_patch', 'welcome_message', 'summary_for_builder'])
+  })
+})
