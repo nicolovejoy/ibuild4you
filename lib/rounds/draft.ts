@@ -74,7 +74,7 @@ export async function draftRound(
     report_ids: [],
   }
 
-  const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
+  const reserved = await reserveCall(db, projectId, opts.trigger, opts.now, liveStamp)
   if ('result' in reserved) {
     // Logged here, not in the transaction body: a retried transaction would log twice.
     if (reserved.skipped)
@@ -98,6 +98,7 @@ export async function draftRound(
 async function reserveCall(
   db: Firestore,
   projectId: string,
+  trigger: DraftOptions['trigger'],
   now: Date,
   liveStamp: Required<PrepStamp>
 ): Promise<{ result: DraftResult; skipped?: string } | Reserved> {
@@ -152,6 +153,14 @@ async function reserveCall(
     }
 
     const spent = callsToday(project, now)
+    // The cron makes at most one call per project per Pacific day. The runner
+    // checks this before calling, but two deliveries of the same cron event can
+    // both pass that check; this one, inside the transaction, lets only the
+    // first take the slot. A manual press is held only by the cap below.
+    if (trigger === 'cron' && spent > 0) {
+      if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
+      return { result: { status: 429, body: { error: 'called_today' } }, skipped: 'called_today' }
+    }
     if (spent >= ROUND_DAILY_CALL_CAP) {
       if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
       return { result: { status: 429, body: { error: 'daily_cap' } }, skipped: 'daily_cap' }

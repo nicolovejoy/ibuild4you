@@ -55,18 +55,38 @@ describe('GET /api/cron/round-drafts', () => {
 
   it('401 when CRON_SECRET is unset, even with a header', async () => {
     delete process.env.CRON_SECRET
-    const res = await GET(new Request(ROUTE_URL, { headers: { Authorization: 'Bearer undefined' } }))
+    const res = await GET(
+      new Request(ROUTE_URL, { headers: { Authorization: 'Bearer undefined' } })
+    )
     expect(res.status).toBe(401)
     expect(mockRun).not.toHaveBeenCalled()
   })
 
   it('200 with the runner summary for the right secret', async () => {
-    const res = await GET(new Request(ROUTE_URL, { headers: { Authorization: 'Bearer test-secret' } }))
+    const res = await GET(
+      new Request(ROUTE_URL, { headers: { Authorization: 'Bearer test-secret' } })
+    )
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(SUMMARY)
     expect(mockRun).toHaveBeenCalledTimes(1)
     expect(mockRun.mock.calls[0][0]).toBe(mockDb)
     expect(mockRun.mock.calls[0][1]).toMatchObject({ client: mockClient })
     expect(mockRun.mock.calls[0][1].now).toBeInstanceOf(Date)
+  })
+
+  it('500 with a round_cron_failed line when the runner throws', async () => {
+    const lines: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      lines.push(line)
+    })
+    mockRun.mockRejectedValue(new Error('firestore down'))
+    const res = await GET(
+      new Request(ROUTE_URL, { headers: { Authorization: 'Bearer test-secret' } })
+    )
+    expect(res.status).toBe(500)
+    expect(await res.json()).toEqual({ error: 'round_cron_failed' })
+    expect(lines.map((l) => JSON.parse(l))).toEqual([
+      { event: 'round_cron_failed', error: 'firestore down' },
+    ])
   })
 })

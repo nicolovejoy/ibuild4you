@@ -16,10 +16,23 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
 
-  const summary = await runRoundDraftsCron(getAdminDb(), {
-    now: new Date(),
-    client: newCuratorClient(),
-  })
+  // One brief's throw is caught inside the runner. A throw that reaches here
+  // (the first query, Firestore down) gets a named line, as notify-digest does.
+  let summary: Awaited<ReturnType<typeof runRoundDraftsCron>>
+  try {
+    summary = await runRoundDraftsCron(getAdminDb(), {
+      now: new Date(),
+      client: newCuratorClient(),
+    })
+  } catch (err) {
+    console.log(
+      JSON.stringify({
+        event: 'round_cron_failed',
+        error: err instanceof Error ? err.message : String(err),
+      })
+    )
+    return NextResponse.json({ error: 'round_cron_failed' }, { status: 500 })
+  }
   console.log(JSON.stringify({ event: 'round_cron_done', ...summary }))
   return NextResponse.json(summary, { status: 200 })
 }

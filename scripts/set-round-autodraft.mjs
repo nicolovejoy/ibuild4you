@@ -32,8 +32,13 @@ if (!sa) {
   console.error('Set FIREBASE_SERVICE_ACCOUNT')
   process.exit(1)
 }
-initializeApp({ credential: cert(JSON.parse(sa)) })
+const serviceAccount = JSON.parse(sa)
+initializeApp({ credential: cert(serviceAccount) })
 const db = getFirestore()
+// The preview and production keys both work and the rest of the output looks
+// the same, so say which Firebase project this is. The project id is not a
+// secret; nothing else from the key is printed.
+console.log(`Firebase project: ${serviceAccount.project_id}`)
 
 const projects = await db.collection('projects').where('slug', '==', slug).get()
 if (projects.size !== 1) {

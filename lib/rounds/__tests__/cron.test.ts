@@ -25,7 +25,7 @@ vi.mock('../failure-email', () => ({
   buildRoundFailureEmail: (...args: unknown[]) => mockBuildFailureEmail(...args),
 }))
 
-import { runRoundDraftsCron, CRON_BUDGET_MS } from '../cron'
+import { runRoundDraftsCron, CRON_BUDGET_MS, EMAIL_STUCK_AFTER_MS } from '../cron'
 
 const NOW = new Date('2026-12-04T14:00:00.000Z')
 const PASTED = '2026-12-01T10:00:00.000Z'
@@ -130,7 +130,9 @@ describe('runRoundDraftsCron', () => {
 
   it('a skip logs its reason and calls nothing', async () => {
     seedProject('p1')
-    mockBuildPrep.mockResolvedValue(prep({ stamp: { brief_version: 5, note_ids: [], report_ids: [] } }))
+    mockBuildPrep.mockResolvedValue(
+      prep({ stamp: { brief_version: 5, note_ids: [], report_ids: [] } })
+    )
     const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(mockDraftRound).not.toHaveBeenCalled()
     expect(eventsNamed('round_draft_skipped')).toEqual([
@@ -141,7 +143,10 @@ describe('runRoundDraftsCron', () => {
 
   it('a failed draft is counted, not thrown', async () => {
     seedProject('p1')
-    mockDraftRound.mockResolvedValue({ status: 200, body: { state: 'failed', code: 'over_budget' } })
+    mockDraftRound.mockResolvedValue({
+      status: 200,
+      body: { state: 'failed', code: 'over_budget' },
+    })
     const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(summary.failed).toBe(1)
     expect(summary.drafted).toBe(0)
@@ -171,10 +176,15 @@ describe('runRoundDraftsCron', () => {
     expect(fake.get('round_drafts', 'd1')!.state).toBe('pending')
   })
 
-  it('a claimed, unsent email is reported, not mailed', async () => {
+  it('a claimed, unsent email older than the stuck age is reported, not mailed', async () => {
     seedProject('p1')
     seedDraft('d1', 'p1', {
-      email: { subject: 'S', text: 'T', sent_at: null, send_claimed_at: '2026-12-03T14:00:00.000Z' },
+      email: {
+        subject: 'S',
+        text: 'T',
+        sent_at: null,
+        send_claimed_at: new Date(NOW.getTime() - EMAIL_STUCK_AFTER_MS - 1000).toISOString(),
+      },
     })
     await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(eventsNamed('round_draft_email_stuck')).toEqual([
@@ -184,11 +194,29 @@ describe('runRoundDraftsCron', () => {
     expect(mockDraftRound).not.toHaveBeenCalled()
   })
 
+  it('a claim younger than the stuck age is a send in progress: not reported, not mailed', async () => {
+    seedProject('p1')
+    seedDraft('d1', 'p1', {
+      email: {
+        subject: 'S',
+        text: 'T',
+        sent_at: null,
+        send_claimed_at: new Date(NOW.getTime() - 30 * 1000).toISOString(),
+      },
+    })
+    await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(eventsNamed('round_draft_email_stuck')).toEqual([])
+    expect(mockSendApproval).not.toHaveBeenCalled()
+    expect(mockDraftRound).not.toHaveBeenCalled()
+  })
+
   it('a stale pending draft is closed and a new one drafted', async () => {
     seedProject('p1')
     // The brief has moved on to v6 since the draft was made.
     seedDraft('d1', 'p1')
-    mockBuildPrep.mockResolvedValue(prep({ stamp: { brief_version: 6, note_ids: ['n1'], report_ids: [] } }))
+    mockBuildPrep.mockResolvedValue(
+      prep({ stamp: { brief_version: 6, note_ids: ['n1'], report_ids: [] } })
+    )
     const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(fake.get('round_drafts', 'd1')!.state).toBe('stale')
     expect(mockDraftRound).toHaveBeenCalledTimes(1)
@@ -198,7 +226,9 @@ describe('runRoundDraftsCron', () => {
   it('a stale pending draft is closed when no draft is due', async () => {
     seedProject('p1', { round_draft_calls_today: { day: pacificDay(NOW), count: 1 } })
     seedDraft('d1', 'p1')
-    mockBuildPrep.mockResolvedValue(prep({ stamp: { brief_version: 6, note_ids: ['n1'], report_ids: [] } }))
+    mockBuildPrep.mockResolvedValue(
+      prep({ stamp: { brief_version: 6, note_ids: ['n1'], report_ids: [] } })
+    )
     await runRoundDraftsCron(fake.db, { now: NOW, client })
     expect(fake.get('round_drafts', 'd1')!.state).toBe('stale')
     expect(fake.get('projects', 'p1')!.round_draft_pending_id).toBeNull()
@@ -304,6 +334,29 @@ describe('runRoundDraftsCron', () => {
       { event: 'round_draft_skipped', project_id: 'p3', reason: 'not_found' },
     ])
     expect(summary).toMatchObject({ checked: 3, drafted: 1, skipped: 2, errors: 0 })
+  })
+
+  it("draftRound's 429 called_today counts as skipped, with draftRound's own log line only", async () => {
+    seedProject('p1')
+    // The other delivery of the same cron event took today's slot first.
+    mockDraftRound.mockResolvedValue({ status: 429, body: { error: 'called_today' } })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(summary).toMatchObject({ drafted: 0, failed: 0, skipped: 1, errors: 0 })
+    expect(eventsNamed('round_draft_skipped')).toEqual([])
+  })
+
+  it("draftRound's 404 is skipped with the reason not_found", async () => {
+    seedProject('p1')
+    mockDraftRound.mockResolvedValue({ status: 404, body: { error: 'Not found' } })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(summary.skipped).toBe(1)
+    expect(eventsNamed('round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p1', reason: 'not_found' },
+    ])
+  })
+
+  it('the budget leaves room for one curator call inside the route limit', () => {
+    expect(CRON_BUDGET_MS).toBe(45 * 1000)
   })
 
   it('a second run the same morning drafts nothing', async () => {

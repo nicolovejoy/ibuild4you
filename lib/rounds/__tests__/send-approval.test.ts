@@ -201,6 +201,16 @@ describe('sendApprovalEmail: the send claim', () => {
     expect(sentAt()).toBeNull()
   })
 
+  it('an owner lookup that throws releases the claim, so a later call can mail it', async () => {
+    ownerEmails.mockRejectedValueOnce(new Error('firestore down'))
+    seedDraft()
+    expect(await send()).toBe('failed')
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+    expect(claimedAt()).toBeNull()
+    expect(await send()).toBe('sent')
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+  })
+
   it('a sent mail that cannot be recorded keeps the claim', async () => {
     seedDraft()
     failTheSentAtWrite()
