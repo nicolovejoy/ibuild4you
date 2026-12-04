@@ -298,6 +298,25 @@ export async function DELETE(request: Request) {
     .get()
   reportsSnap.docs.forEach((r) => docsToDelete.push(r.ref))
 
+  // Round drafts (top-level, keyed by project_id) and the curator's memory
+  // files under the project doc, whose archived versions are one level deeper.
+  const draftsSnap = await db
+    .collection('round_drafts')
+    .where('project_id', '==', projectId)
+    .get()
+  draftsSnap.docs.forEach((d) => docsToDelete.push(d.ref))
+
+  const memorySnap = await db
+    .collection('projects')
+    .doc(projectId)
+    .collection('curator_memory')
+    .get()
+  for (const memoryDoc of memorySnap.docs) {
+    const versionsSnap = await memoryDoc.ref.collection('versions').get()
+    versionsSnap.docs.forEach((v) => docsToDelete.push(v.ref))
+    docsToDelete.push(memoryDoc.ref)
+  }
+
   // Emails members sent to the project's address (email-in). A top-level
   // collection keyed by project_id, so it goes with the project too.
   const emailsSnap = await db

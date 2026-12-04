@@ -1,0 +1,93 @@
+// Shared types for round drafts: the app drafts a brief's next round and the
+// owner approves it. One `round_drafts` document per attempt. Spec:
+// docs/superpowers/specs/2026-12-03-round-draft-approve-design.md
+import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
+import type { PrepStamp } from '@/lib/types'
+
+// `pending` waits for the owner. `failed` never became pending (the curator
+// call or its validation failed). The rest are what happens to a pending draft;
+// `applying`, `applied`, `apply_failed`, `superseded` and `dismissed` are
+// written by the approve slice, not by drafting.
+export type RoundDraftState =
+  | 'pending'
+  | 'applying'
+  | 'applied'
+  | 'apply_failed'
+  | 'stale'
+  | 'superseded'
+  | 'dismissed'
+  | 'expired'
+  | 'failed'
+
+export type RoundFailCode =
+  | 'no_brief'
+  | 'over_budget'
+  | 'model_failed'
+  | 'invalid_payload'
+  | 'drop_unmatched'
+  | 'no_welcome'
+
+// The curator's three memory files, per brief. Fixed names.
+export type MemoryName = 'about' | 'voice' | 'promises'
+export const MEMORY_NAMES: readonly MemoryName[] = ['about', 'voice', 'promises']
+
+// Characters, per file and for the three together.
+export const MEMORY_FILE_CAP = 4000
+export const MEMORY_TOTAL_CAP = 10000
+
+// One whole new text for one memory file, as the model returns it.
+export type MemoryUpdate = { file: MemoryName; text: string }
+
+// An update code did not accept. `file` is a string because an unknown name is
+// one of the reasons.
+export type MemoryRefusal = {
+  file: string
+  reason: 'unknown_file' | 'over_file_cap' | 'over_total_cap'
+}
+
+// The step approving the draft would take after the import.
+export type RoundNextStep = { kind: 'start' | 'remind'; conversation_number: number }
+
+// What approving did. Null on the draft until the approve slice fills it.
+export type RoundResult = {
+  brief_version: number
+  import_applied: boolean
+  session_number: number | null
+  emailed_to: string | null
+  suppressed: boolean
+}
+
+export interface RoundDraft {
+  project_id: string
+  state: RoundDraftState
+  created_at: string
+  trigger: 'cron' | 'manual'
+  // Built by code from what the draft read, never from the model.
+  stamp: Required<PrepStamp>
+  // The two timestamps the draft's "something to do" condition rested on, as
+  // read at draft time. A change to payload_pasted_at makes the draft stale.
+  basis: { payload_pasted_at: string | null; maker_answered_at: string | null }
+  // The next-convo JSON as a string, exactly the shape a paste takes, with
+  // _payload_type and _prep_stamp added by code.
+  payload: string
+  // The texts of pastePreviewLines for this payload.
+  preview_lines: string[]
+  // Code-derived lists of what is new in the patch. Filled by a later slice.
+  asked_for: Record<string, string[]> | null
+  curator_notes: { summary_for_builder: string; concerns: string[] } | null
+  // Held until approve; nothing is written to memory while a draft is pending.
+  memory_updates: MemoryUpdate[]
+  memory_refused: MemoryRefusal[]
+  // Null on a draft that failed: nothing will be approved.
+  next_step: RoundNextStep | null
+  // Null until the email slice stores the approval email's subject and text.
+  email: null | { subject: string; text: string; sent_at: string | null }
+  model: string
+  usage: AnthropicUsage
+  cost_usd: number
+  warnings: string[]
+  // Topics of locked decisions the patch touched; the server keeps the locks.
+  locks_touched: string[]
+  result: RoundResult | null
+  error: { code: RoundFailCode; message: string; unmatched?: Record<string, string[]> } | null
+}

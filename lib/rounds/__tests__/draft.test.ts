@@ -1,0 +1,530 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type Anthropic from '@anthropic-ai/sdk'
+import { createFakeFirestore } from '@/lib/integration/__tests__/fake-firestore'
+import type { BriefContent } from '@/lib/types'
+
+const buildPrepForProject = vi.fn()
+vi.mock('@/lib/agent/prep-server', () => ({
+  buildPrepForProject: (...a: unknown[]) => buildPrepForProject(...a),
+}))
+const getLatestBriefDoc = vi.fn()
+vi.mock('@/lib/api/latest-brief', () => ({
+  getLatestBriefDoc: (...a: unknown[]) => getLatestBriefDoc(...a),
+}))
+const listUnfoldedNotes = vi.fn()
+vi.mock('@/lib/api/brief-notes', async (orig) => ({
+  ...(await orig<typeof import('@/lib/api/brief-notes')>()),
+  listUnfoldedNotes: (...a: unknown[]) => listUnfoldedNotes(...a),
+}))
+const readCuratorMemory = vi.fn()
+vi.mock('../memory', async (orig) => ({
+  ...(await orig<typeof import('../memory')>()),
+  readCuratorMemory: (...a: unknown[]) => readCuratorMemory(...a),
+  writeCuratorMemory: vi.fn(async () => {
+    throw new Error('drafting must not write memory')
+  }),
+}))
+const ownerEmails = vi.fn()
+vi.mock('../owners', () => ({ ownerEmails: (...a: unknown[]) => ownerEmails(...a) }))
+const sendRoundFailureEmail = vi.fn()
+vi.mock('../failure-email', async (orig) => ({
+  ...(await orig<typeof import('../failure-email')>()),
+  sendRoundFailureEmail: (...a: unknown[]) => sendRoundFailureEmail(...a),
+}))
+const validateSubmission = vi.fn()
+vi.mock('../validate', async (orig) => ({
+  ...(await orig<typeof import('../validate')>()),
+  validateSubmission: (...a: unknown[]) => validateSubmission(...a),
+}))
+vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
+
+import { draftRound } from '../draft'
+import { CURATOR_MODEL, type CuratorClient } from '../curator'
+import { failedInputKey, pacificDay } from '../budget'
+
+const NOW = new Date('2026-12-03T18:00:00.000Z')
+const brief: BriefContent = {
+  problem: 'Kids learn shapes',
+  target_users: 'Grade 1',
+  features: ['Drag shapes'],
+  constraints: '',
+  additional_context: '',
+  decisions: [{ topic: 'Levels', decision: 'Three levels' }],
+  open_risks: ['Will the tablets cope?'],
+  queued: ['Add sound effects'],
+}
+const stamp = { brief_version: 4, note_ids: ['n1'], report_ids: ['r1'] }
+const welcome = 'Hi Danny, here is round two.'
+const goodAnswer = {
+  brief_patch: { decisions: [{ topic: 'Sounds', decision: 'Soft pop on a match' }] },
+  welcome_message: welcome,
+  summary_for_builder: 'Added sounds.',
+  memory_updates: [{ file: 'voice', text: 'Short sentences.' }],
+}
+
+function prep(over: Record<string, unknown> = {}) {
+  return {
+    userContent: 'prep text',
+    stamp,
+    hasBriefContent: true,
+    sizeMode: 'under',
+    projectTitle: 'Shapes game',
+    sessionCount: 1,
+    currentBrief: brief,
+    notes: [],
+    reports: [],
+    ...over,
+  }
+}
+
+function message(over: Partial<Anthropic.Message>): Anthropic.Message {
+  return {
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: CURATOR_MODEL,
+    content: [],
+    stop_reason: 'tool_use',
+    stop_sequence: null,
+    usage: { input_tokens: 1000, output_tokens: 200 },
+    ...over,
+  } as Anthropic.Message
+}
+
+function toolUse(input: Record<string, unknown>): Anthropic.ContentBlock {
+  return { type: 'tool_use', id: 'tu_1', name: 'submit_round', input } as Anthropic.ContentBlock
+}
+
+function clientReturning(msg: Anthropic.Message) {
+  const stream = vi.fn(() => ({ finalMessage: async () => msg }))
+  return { client: { messages: { stream } } as unknown as CuratorClient, stream }
+}
+
+const answering = (input: Record<string, unknown>) =>
+  clientReturning(message({ content: [toolUse(input)] }))
+
+let fake: ReturnType<typeof createFakeFirestore>
+let logs: string[]
+
+function seedProject(extra: Record<string, unknown> = {}) {
+  fake.seed('projects', 'p1', {
+    title: 'Shapes game',
+    slug: 'shapes-game',
+    session_mode: 'discover',
+    payload_pasted_at: '2026-12-01T10:00:00.000Z',
+    last_maker_message_at: '2026-12-02T10:00:00.000Z',
+    ...extra,
+  })
+}
+
+const run = (client: CuratorClient, trigger: 'manual' | 'cron' = 'manual') =>
+  draftRound(fake.db, 'p1', { trigger, now: NOW, client })
+const project = () => fake.get('projects', 'p1')!
+const events = () => logs.map((l) => JSON.parse(l) as Record<string, unknown>)
+
+beforeEach(async () => {
+  fake = createFakeFirestore()
+  logs = []
+  vi.spyOn(console, 'log').mockImplementation((line: string) => {
+    logs.push(line)
+  })
+  // The real check unless a test makes it throw.
+  const realValidate = (await vi.importActual<typeof import('../validate')>('../validate'))
+    .validateSubmission
+  validateSubmission.mockReset().mockImplementation(realValidate)
+  buildPrepForProject.mockReset().mockResolvedValue(prep())
+  getLatestBriefDoc.mockReset().mockResolvedValue({ id: 'b1', data: () => ({ version: 4 }) })
+  listUnfoldedNotes.mockReset().mockResolvedValue([{ id: 'n1' }])
+  readCuratorMemory.mockReset().mockResolvedValue({ about: '', voice: '', promises: '' })
+  ownerEmails.mockReset().mockResolvedValue(['nico@example.com'])
+  sendRoundFailureEmail.mockReset().mockResolvedValue('sent')
+  seedProject()
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('draftRound: a valid answer', () => {
+  it('stores a pending draft with the prep stamp and holds the memory updates', async () => {
+    const { client } = answering(goodAnswer)
+    const r = await run(client)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    const drafts = fake.all('round_drafts')
+    expect(drafts).toHaveLength(1)
+    const d = drafts[0]
+    expect(r.body.draft_id).toBe(d.id)
+    expect(d.state).toBe('pending')
+    expect(d.stamp).toEqual(stamp)
+    expect(JSON.parse(d.payload as string)._prep_stamp).toEqual(stamp)
+    expect(d.email).toBeNull()
+    expect(d.asked_for).toBeNull()
+    expect(d.result).toBeNull()
+    expect(d.error).toBeNull()
+    expect(d.trigger).toBe('manual')
+    expect(d.model).toBe(CURATOR_MODEL)
+    expect(d.basis).toEqual({
+      payload_pasted_at: '2026-12-01T10:00:00.000Z',
+      maker_answered_at: '2026-12-02T10:00:00.000Z',
+    })
+    expect(d.memory_updates).toEqual([{ file: 'voice', text: 'Short sentences.' }])
+    expect((d.preview_lines as string[]).length).toBeGreaterThan(0)
+    expect(d.cost_usd).toBeGreaterThan(0)
+    // Nothing was written to curator_memory: the writer is mocked to throw.
+    expect(fake.all('curator_memory')).toHaveLength(0)
+
+    const p = project()
+    expect(p.round_draft_pending_id).toBe(d.id)
+    expect(p.round_draft_running_until).toBeNull()
+    expect(p.round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+    expect(p.round_draft_last_call_at).toBe(NOW.toISOString())
+    expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({
+      project_id: 'p1',
+      draft_id: d.id,
+    })
+  })
+
+  it('reads the prep user content into the model call and the memory for the prompt', async () => {
+    readCuratorMemory.mockResolvedValue({ about: 'Danny teaches.', voice: '', promises: '' })
+    const { client, stream } = answering(goodAnswer)
+    await run(client)
+    const params = (stream.mock.calls[0] as unknown as [Anthropic.MessageStreamParams])[0]
+    expect(params.messages[0].content).toBe('prep text')
+    expect(String(params.system)).toContain('Danny teaches.')
+  })
+
+  it('guesses start with the next conversation number when there is no open conversation', async () => {
+    const { client } = answering(goodAnswer)
+    await run(client)
+    expect(fake.all('round_drafts')[0].next_step).toEqual({ kind: 'start', conversation_number: 2 })
+  })
+
+  it('guesses remind when the open conversation is not answered, start when it is', async () => {
+    fake.seed('sessions', 's1', {
+      project_id: 'p1',
+      status: 'active',
+      created_at: '2026-12-01T09:00:00.000Z',
+    })
+    fake.seed('messages', 'm1', {
+      session_id: 's1',
+      role: 'agent',
+      kind: 'welcome',
+      created_at: '2026-12-01T10:00:00.000Z',
+    })
+    await run(answering(goodAnswer).client)
+    expect(fake.all('round_drafts')[0].next_step).toEqual({
+      kind: 'remind',
+      conversation_number: 1,
+    })
+
+    // The maker answers the opening: the conversation is done, the next starts.
+    fake.seed('messages', 'm2', {
+      session_id: 's1',
+      role: 'user',
+      created_at: '2026-12-01T11:00:00.000Z',
+    })
+    fake.seed('projects', 'p1', {
+      ...project(),
+      round_draft_pending_id: null,
+      round_draft_calls_today: null,
+    })
+    await run(answering(goodAnswer).client)
+    const second = fake.all('round_drafts').find((d) => d.id !== fake.all('round_drafts')[0].id)!
+    expect(second.next_step).toEqual({ kind: 'start', conversation_number: 2 })
+  })
+})
+
+describe('draftRound: failures before the model', () => {
+  it('over_budget: failed draft, no model call, one email under cron', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client, 'cron')
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'over_budget' })
+    expect(stream).not.toHaveBeenCalled()
+    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
+    expect(sendRoundFailureEmail.mock.calls[0][0]).toEqual(['nico@example.com'])
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('failed')
+    expect(d.cost_usd).toBe(0)
+    expect(d.model).toBe('')
+    expect(d.usage).toEqual({
+      input_tokens: 0,
+      output_tokens: 0,
+      cache_read_input_tokens: 0,
+      cache_creation_input_tokens: 0,
+    })
+    expect(d.next_step).toBeNull()
+    expect((d.error as { code: string }).code).toBe('over_budget')
+    // The slot was counted, the lock is released, and the input is remembered.
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+    expect(project().round_draft_running_until).toBeNull()
+    expect(project().round_draft_pending_id).toBeUndefined()
+  })
+
+  it('over_budget under a manual press sends no email', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    await run(answering(goodAnswer).client, 'manual')
+    expect(sendRoundFailureEmail).not.toHaveBeenCalled()
+  })
+
+  it('no_brief: failed draft, no model call, one email under cron', async () => {
+    buildPrepForProject.mockResolvedValue(
+      prep({ sizeMode: 'no_brief', currentBrief: null, hasBriefContent: false })
+    )
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client, 'cron')
+    expect(r.body).toMatchObject({ state: 'failed', code: 'no_brief' })
+    expect(stream).not.toHaveBeenCalled()
+    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('records the failed-input key from the prep stamp, the maker answer and the paste time', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    await run(answering(goodAnswer).client)
+    expect(project().round_draft_failed_key).toBe(
+      failedInputKey({
+        briefVersion: 4,
+        noteIds: ['n1'],
+        reportIds: ['r1'],
+        makerAnsweredAt: '2026-12-02T10:00:00.000Z',
+        payloadPastedAt: '2026-12-01T10:00:00.000Z',
+      })
+    )
+  })
+})
+
+describe('draftRound: failures after the model', () => {
+  it('an unmatched drop is drop_unmatched, keeps its cost, and sends one email under cron', async () => {
+    const { client } = answering({
+      ...goodAnswer,
+      brief_patch: { drop: { decisions: ['A decision that is not there'] } },
+    })
+    const r = await run(client, 'cron')
+    expect(r.body).toMatchObject({ state: 'failed', code: 'drop_unmatched' })
+    const d = fake.all('round_drafts')[0]
+    expect((d.error as { unmatched: unknown }).unmatched).toEqual({
+      decisions: ['A decision that is not there'],
+    })
+    expect(d.cost_usd).toBeGreaterThan(0)
+    expect(d.model).toBe(CURATOR_MODEL)
+    expect(project().round_draft_failed_key).toEqual(expect.any(String))
+    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
+    expect((sendRoundFailureEmail.mock.calls[0] as unknown[])[1]).toMatchObject({
+      text: expect.stringContaining('A decision that is not there'),
+    })
+  })
+
+  it('a blank welcome is no_welcome', async () => {
+    const r = await run(answering({ ...goodAnswer, welcome_message: '   ' }).client)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'no_welcome' })
+  })
+
+  it('an answer with no tool call is model_failed', async () => {
+    const { client } = clientReturning(
+      message({ content: [{ type: 'text', text: 'Here is the round.' } as Anthropic.ContentBlock] })
+    )
+    const r = await run(client)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'model_failed' })
+  })
+
+  it('max_tokens is model_failed even with a complete-looking tool call', async () => {
+    const { client } = clientReturning(
+      message({ stop_reason: 'max_tokens', content: [toolUse(goodAnswer)] })
+    )
+    const r = await run(client)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'model_failed' })
+    expect(fake.all('round_drafts')[0].cost_usd).toBeGreaterThan(0)
+  })
+
+  it('a client that throws is model_failed and the lock is cleared', async () => {
+    const client = {
+      messages: {
+        stream: () => {
+          throw new Error('socket hang up')
+        },
+      },
+    } as unknown as CuratorClient
+    const r = await run(client)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'model_failed' })
+    expect(project().round_draft_running_until).toBeNull()
+  })
+
+  it('a check that throws after a paid call is a failed invalid_payload draft that keeps the cost', async () => {
+    validateSubmission.mockImplementation(() => {
+      throw new Error('preview blew up')
+    })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'invalid_payload' })
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('failed')
+    expect(d.cost_usd).toBeGreaterThan(0)
+    expect(d.model).toBe(CURATOR_MODEL)
+    expect(d.usage).toMatchObject({ input_tokens: 1000, output_tokens: 200 })
+    expect((d.error as { code: string; message: string }).code).toBe('invalid_payload')
+    expect((d.error as { message: string }).message).toContain('preview blew up')
+    expect(project().round_draft_running_until).toBeNull()
+    expect(project().round_draft_pending_id ?? null).toBeNull()
+  })
+
+  it('cron with no owner rows and a send that throws is still a 200 failed draft', async () => {
+    ownerEmails.mockResolvedValue(['ops@example.com'])
+    sendRoundFailureEmail.mockRejectedValue(new Error('resend 500'))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    const r = await run(answering(goodAnswer).client, 'cron')
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'over_budget' })
+    expect(events().find((e) => e.event === 'round_draft_failure_email_failed')).toMatchObject({
+      project_id: 'p1',
+    })
+    expect(fake.all('round_drafts')[0].state).toBe('failed')
+  })
+
+  it('a failure to look up the owners does not change the response either', async () => {
+    ownerEmails.mockRejectedValue(new Error('firestore down'))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    const r = await run(answering(goodAnswer).client, 'cron')
+    expect(r.body).toMatchObject({ state: 'failed' })
+  })
+})
+
+describe('draftRound: reservation', () => {
+  it('answers 404 for a project that does not exist', async () => {
+    const r = await draftRound(fake.db, 'nope', {
+      trigger: 'manual',
+      now: NOW,
+      client: answering(goodAnswer).client,
+    })
+    expect(r).toEqual({ status: 404, body: { error: 'Not found' } })
+    expect(fake.all('round_drafts')).toHaveLength(0)
+  })
+
+  it('answers 429 at the daily cap without calling the model', async () => {
+    seedProject({ round_draft_calls_today: { day: pacificDay(NOW), count: 3 } })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client)
+    expect(r).toEqual({ status: 429, body: { error: 'daily_cap' } })
+    expect(stream).not.toHaveBeenCalled()
+    expect(buildPrepForProject).not.toHaveBeenCalled()
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 3 })
+    // One line, written after the reservation transaction returned.
+    expect(events().filter((e) => e.event === 'round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p1', reason: 'daily_cap' },
+    ])
+  })
+
+  it('counts from zero on a new Pacific day', async () => {
+    seedProject({ round_draft_calls_today: { day: '2026-12-02', count: 3 } })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(200)
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+  })
+
+  it('answers 409 in_progress while another call runs, with no model call and no extra count', async () => {
+    seedProject({
+      round_draft_calls_today: { day: pacificDay(NOW), count: 1 },
+      round_draft_running_until: new Date(NOW.getTime() + 60_000).toISOString(),
+    })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client)
+    expect(r).toEqual({ status: 409, body: { error: 'in_progress' } })
+    expect(stream).not.toHaveBeenCalled()
+    expect(buildPrepForProject).not.toHaveBeenCalled()
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+  })
+
+  it('an expired lock does not block', async () => {
+    seedProject({ round_draft_running_until: new Date(NOW.getTime() - 1000).toISOString() })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(200)
+  })
+
+  it('two presses in a row make one call: the second finds the draft pending and fresh', async () => {
+    const first = answering(goodAnswer)
+    const a = await run(first.client)
+    const second = answering(goodAnswer)
+    const b = await run(second.client)
+    expect(b.body).toEqual({ draft_id: a.body.draft_id, state: 'pending', reused: true })
+    expect(second.stream).not.toHaveBeenCalled()
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+  })
+})
+
+describe('draftRound: a pending draft', () => {
+  const pendingDraft = (over: Record<string, unknown> = {}) => ({
+    project_id: 'p1',
+    state: 'pending',
+    created_at: new Date(NOW.getTime() - 3600_000).toISOString(),
+    stamp,
+    basis: { payload_pasted_at: '2026-12-01T10:00:00.000Z', maker_answered_at: null },
+    ...over,
+  })
+
+  it('a fresh one is returned as is, with no model call and no count', async () => {
+    fake.seed('round_drafts', 'old', pendingDraft())
+    seedProject({ round_draft_pending_id: 'old' })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client)
+    expect(r).toEqual({ status: 200, body: { draft_id: 'old', state: 'pending', reused: true } })
+    expect(stream).not.toHaveBeenCalled()
+    expect(project().round_draft_calls_today).toBeUndefined()
+  })
+
+  it('one made for an older brief version is marked stale and a new draft is made', async () => {
+    getLatestBriefDoc.mockResolvedValue({ id: 'b1', data: () => ({ version: 5 }) })
+    buildPrepForProject.mockResolvedValue(prep({ stamp: { ...stamp, brief_version: 5 } }))
+    fake.seed('round_drafts', 'old', pendingDraft())
+    seedProject({ round_draft_pending_id: 'old' })
+    const r = await run(answering(goodAnswer).client)
+
+    expect(fake.get('round_drafts', 'old')!.state).toBe('stale')
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    expect(r.body.draft_id).not.toBe('old')
+    expect(project().round_draft_pending_id).toBe(r.body.draft_id)
+  })
+
+  it('one older than seven days is marked expired', async () => {
+    fake.seed(
+      'round_drafts',
+      'old',
+      pendingDraft({ created_at: new Date(NOW.getTime() - 8 * 86400_000).toISOString() })
+    )
+    seedProject({ round_draft_pending_id: 'old' })
+    await run(answering(goodAnswer).client)
+    expect(fake.get('round_drafts', 'old')!.state).toBe('expired')
+  })
+
+  it('a pointer to a draft that no longer exists is cleared and a new draft is made', async () => {
+    seedProject({ round_draft_pending_id: 'gone' })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    expect(project().round_draft_pending_id).toBe(r.body.draft_id)
+  })
+
+  it('a stale draft is still marked when the press then answers 429', async () => {
+    getLatestBriefDoc.mockResolvedValue({ id: 'b1', data: () => ({ version: 5 }) })
+    fake.seed('round_drafts', 'old', pendingDraft())
+    seedProject({
+      round_draft_pending_id: 'old',
+      round_draft_calls_today: { day: pacificDay(NOW), count: 3 },
+    })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(429)
+    expect(fake.get('round_drafts', 'old')!.state).toBe('stale')
+    expect(project().round_draft_pending_id).toBeNull()
+  })
+})
+
+describe('draftRound: an unexpected throw', () => {
+  it('clears the running lock and rethrows', async () => {
+    buildPrepForProject.mockRejectedValue(new Error('firestore unavailable'))
+    await expect(run(answering(goodAnswer).client)).rejects.toThrow('firestore unavailable')
+    expect(project().round_draft_running_until).toBeNull()
+    expect(fake.all('round_drafts')).toHaveLength(0)
+  })
+})

@@ -2,6 +2,7 @@
 // Organized by context. Functions accept dynamic values; strings are static.
 
 import type { BriefNoteSource, BriefPatchSummary } from '@/lib/types'
+import type { RoundFailCode } from '@/lib/rounds/types'
 
 export const copy = {
   // --- Invite & nudge messages ---
@@ -993,6 +994,23 @@ export const copy = {
     openContext: 'Already recorded, shown for context',
     openInside: (by: string) => `Written inside the quote by ${by}`,
     openError: 'Could not load this email.',
+  },
+
+  // Round drafts: the app drafts a brief's next round for its owner. Builder side, English only.
+  rounds: {
+    failureSubject: (title: string) => `No round drafted for ${title}`,
+    // `reason` is one of failureReason: lower case, no full stop.
+    failureBody: (reason: string) =>
+      `No round drafted for this brief: ${reason}. The manual path works as before.`,
+    failureReason: {
+      no_brief: 'the brief has no content yet',
+      over_budget:
+        'the brief is too long to draft from, so a compaction round by hand is needed first',
+      model_failed: 'the drafting model did not return a usable answer',
+      invalid_payload: 'the drafted round was not a valid paste',
+      drop_unmatched: 'the drafted round dropped text that is not in the brief',
+      no_welcome: 'the drafted round had no welcome message for the maker',
+    } satisfies Record<RoundFailCode, string>,
   },
 
   // --- General ---

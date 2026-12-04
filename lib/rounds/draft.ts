@@ -1,0 +1,407 @@
+// Drafts a brief's next round: reserve a call slot, build the prep, ask the
+// curator, check its answer the way a paste would be checked, and store the
+// result as a `round_drafts` document. Nothing is applied to the brief here and
+// no memory file is written; the owner approves a pending draft later.
+// Spec: docs/superpowers/specs/2026-12-03-round-draft-approve-design.md
+import type { DocumentData, Firestore } from 'firebase-admin/firestore'
+import { listUnfoldedNotes } from '@/lib/api/brief-notes'
+import { getLatestBriefDoc } from '@/lib/api/latest-brief'
+import { buildPrepForProject, type ServerPrep } from '@/lib/agent/prep-server'
+import { makerAnsweredAt } from '@/lib/projects/maker-answered'
+import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
+import { listVisibleSessions } from '@/lib/sessions/list'
+import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
+import type { PrepStamp } from '@/lib/types'
+import { callCurator, CURATOR_MODEL, type CuratorClient } from './curator'
+import {
+  ROUND_DAILY_CALL_CAP,
+  RUNNING_LOCK_MS,
+  callsToday,
+  failedInputKey,
+  pacificDay,
+} from './budget'
+import { draftFreshness } from './freshness'
+import { readCuratorMemory } from './memory'
+import { ownerEmails } from './owners'
+import { buildRoundFailureEmail, sendRoundFailureEmail } from './failure-email'
+import type { RoundDraft, RoundFailCode, RoundNextStep } from './types'
+import { validateSubmission } from './validate'
+
+export type DraftResult = { status: 200 | 404 | 409 | 429; body: Record<string, unknown> }
+
+type DraftOptions = { trigger: 'manual' | 'cron'; now: Date; client: CuratorClient }
+
+const ZERO_USAGE: AnthropicUsage = {
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_input_tokens: 0,
+  cache_creation_input_tokens: 0,
+}
+
+// What a failed attempt carries into its document and its email.
+type Failure = {
+  code: RoundFailCode
+  message: string
+  unmatched?: Record<string, string[]>
+  // Set only when the curator was called.
+  usage?: AnthropicUsage | null
+  costUsd?: number
+}
+
+// What step 1 hands on: the project as it read it.
+type Reserved = { project: DocumentData }
+
+const log = (event: string, fields: Record<string, unknown>) =>
+  console.log(JSON.stringify({ event, ...fields }))
+
+export async function draftRound(
+  db: Firestore,
+  projectId: string,
+  opts: DraftOptions
+): Promise<DraftResult> {
+  // Read outside the transaction: these helpers take `db`, not a transaction.
+  // They tell us whether a pending draft still fits the live brief.
+  const briefDoc = await getLatestBriefDoc(db, projectId)
+  const liveVersion = briefDoc ? (briefDoc.data().version as number) || 0 : 0
+  const liveNotes = briefDoc ? await listUnfoldedNotes(db, briefDoc.id) : []
+  const liveStamp = {
+    brief_version: liveVersion,
+    note_ids: liveNotes.map((n) => n.id),
+    report_ids: [],
+  }
+
+  const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
+  if ('result' in reserved) {
+    // Logged here, not in the transaction body: a retried transaction would log twice.
+    if (reserved.skipped) log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
+    return reserved.result
+  }
+
+  // From here the call slot is spent and `round_draft_running_until` is set.
+  // Success and failure clear it in their own writes; an unexpected throw
+  // clears it here so a press is not locked out for five minutes.
+  try {
+    return await makeDraft(db, projectId, opts, reserved)
+  } catch (err) {
+    await clearRunningLock(db, projectId)
+    throw err
+  }
+}
+
+// Step 1. One transaction that reads the project and its pending draft only.
+// Returns the answer to give straight away, or the project to go on with.
+async function reserveCall(
+  db: Firestore,
+  projectId: string,
+  now: Date,
+  liveStamp: Required<PrepStamp>
+): Promise<{ result: DraftResult; skipped?: string } | Reserved> {
+  const projectRef = db.collection('projects').doc(projectId)
+  return db.runTransaction(async (tx) => {
+    const projectSnap = await tx.get(projectRef)
+    if (!projectSnap.exists) return { result: { status: 404, body: { error: 'Not found' } } }
+    const project = projectSnap.data() as DocumentData
+
+    const pendingId = project.round_draft_pending_id as string | null | undefined
+    const pendingRef = pendingId ? db.collection('round_drafts').doc(pendingId) : null
+    const pendingSnap = pendingRef ? await tx.get(pendingRef) : null
+
+    const projectPatch: Record<string, unknown> = {}
+    if (pendingRef && pendingSnap) {
+      const draft = pendingSnap.exists ? (pendingSnap.data() as RoundDraft) : null
+      const freshness = draft
+        ? draftFreshness(
+            draft,
+            {
+              briefVersion: liveStamp.brief_version,
+              unfoldedNoteIds: liveStamp.note_ids,
+              payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
+            },
+            now
+          )
+        : 'stale'
+      if (draft && freshness === 'fresh') {
+        return {
+          result: { status: 200, body: { draft_id: pendingId, state: 'pending', reused: true } },
+        }
+      }
+      // Stale or expired: the old draft is done, and a new one is made below.
+      if (draft) tx.update(pendingRef, { state: freshness })
+      projectPatch.round_draft_pending_id = null
+    }
+
+    const runningUntil = project.round_draft_running_until as string | null | undefined
+    if (runningUntil && runningUntil > now.toISOString()) {
+      if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
+      return { result: { status: 409, body: { error: 'in_progress' } } }
+    }
+
+    const spent = callsToday(project, now)
+    if (spent >= ROUND_DAILY_CALL_CAP) {
+      if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
+      return { result: { status: 429, body: { error: 'daily_cap' } }, skipped: 'daily_cap' }
+    }
+
+    tx.update(projectRef, {
+      ...projectPatch,
+      round_draft_calls_today: { day: pacificDay(now), count: spent + 1 },
+      round_draft_last_call_at: now.toISOString(),
+      round_draft_running_until: new Date(now.getTime() + RUNNING_LOCK_MS).toISOString(),
+    })
+    return { project }
+  })
+}
+
+// Steps 2 to 5: the prep, the curator, the check, and the stored result.
+async function makeDraft(
+  db: Firestore,
+  projectId: string,
+  opts: DraftOptions,
+  { project }: Reserved
+): Promise<DraftResult> {
+  const prep = await buildPrepForProject(db, projectId)
+  const ctx: Ctx = { db, projectId, project, prep, trigger: opts.trigger, now: opts.now }
+
+  // Both stop before any model call. The call slot stays counted: the cap is
+  // about attempts.
+  if (prep.sizeMode === 'no_brief' || !prep.currentBrief) {
+    return recordFailure(ctx, { code: 'no_brief', message: 'The brief has no content to patch.' })
+  }
+  if (prep.sizeMode === 'over_budget') {
+    return recordFailure(ctx, {
+      code: 'over_budget',
+      message: 'The brief is over the size budget and needs a compaction round by hand.',
+    })
+  }
+
+  const memory = await readCuratorMemory(db, projectId)
+  // Read before the call: anything that throws after it would lose a paid draft.
+  const nextStep = await guessNextStep(db, projectId, project, prep)
+  const curated = await callCurator({
+    client: opts.client,
+    projectId,
+    memory,
+    userContent: prep.userContent,
+  })
+  if (!curated.ok) {
+    return recordFailure(ctx, {
+      code: 'model_failed',
+      message: curated.message,
+      usage: curated.usage,
+      costUsd: curated.costUsd,
+    })
+  }
+
+  // The call is paid for. If checking its answer throws, keep the cost as a
+  // failed draft instead of losing it to a 500.
+  let checked: ReturnType<typeof validateSubmission>
+  try {
+    // The dry run and the stamp describe the prep's own brief, never a second read.
+    checked = validateSubmission({
+      input: curated.input,
+      stamp: prep.stamp,
+      liveBrief: prep.currentBrief,
+      liveVersion: prep.stamp.brief_version,
+      currentMode: project.session_mode as 'discover' | 'converge' | undefined,
+      memory,
+    })
+  } catch (err) {
+    return recordFailure(ctx, {
+      code: 'invalid_payload',
+      message: `The answer could not be checked: ${err instanceof Error ? err.message : String(err)}`,
+      usage: curated.usage,
+      costUsd: curated.costUsd,
+    })
+  }
+  if (!checked.ok) {
+    return recordFailure(ctx, {
+      code: checked.code,
+      message: checked.message,
+      unmatched: checked.unmatched,
+      usage: curated.usage,
+      costUsd: curated.costUsd,
+    })
+  }
+
+  const draft: RoundDraft = {
+    ...draftBase(ctx, curated.usage),
+    state: 'pending',
+    payload: checked.payload,
+    preview_lines: checked.previewLines.map((line) => line.text),
+    curator_notes: checked.curatorNotes,
+    memory_updates: checked.memory.accepted,
+    memory_refused: checked.memory.refused,
+    next_step: nextStep,
+    model: CURATOR_MODEL,
+    cost_usd: curated.costUsd,
+    warnings: checked.warnings,
+    locks_touched: checked.locksTouched,
+  }
+  // The draft and the project's pointer to it change together.
+  const draftRef = db.collection('round_drafts').doc()
+  await db.runTransaction(async (tx) => {
+    tx.set(draftRef, draft)
+    tx.update(db.collection('projects').doc(projectId), {
+      round_draft_pending_id: draftRef.id,
+      round_draft_running_until: null,
+    })
+  })
+  log('round_draft_created', {
+    project_id: projectId,
+    draft_id: draftRef.id,
+    cost_usd: draft.cost_usd,
+  })
+  return { status: 200, body: { draft_id: draftRef.id, state: 'pending', reused: false } }
+}
+
+// Every failure comes after the prep is built (a prep that throws stores no
+// draft), so a failed draft's stamp is always the prep's.
+type Ctx = {
+  db: Firestore
+  projectId: string
+  project: DocumentData
+  prep: ServerPrep
+  trigger: 'manual' | 'cron'
+  now: Date
+}
+
+// The fields every draft document has, whatever its state. A draft that
+// failed leaves the rest empty.
+function draftBase(ctx: Ctx, usage: AnthropicUsage | null): RoundDraft {
+  return {
+    project_id: ctx.projectId,
+    state: 'failed',
+    created_at: ctx.now.toISOString(),
+    trigger: ctx.trigger,
+    // The prep's own stamp, built by code. Never the model's.
+    stamp: ctx.prep.stamp,
+    basis: {
+      payload_pasted_at: (ctx.project.payload_pasted_at as string | undefined) ?? null,
+      maker_answered_at: makerAnsweredAt(ctx.project),
+    },
+    payload: '',
+    preview_lines: [],
+    asked_for: null,
+    curator_notes: null,
+    memory_updates: [],
+    memory_refused: [],
+    next_step: null,
+    email: null,
+    // A draft with no call carries no model and zero usage.
+    model: usage ? CURATOR_MODEL : '',
+    usage: usage ?? ZERO_USAGE,
+    cost_usd: 0,
+    warnings: [],
+    locks_touched: [],
+    result: null,
+    error: null,
+  }
+}
+
+// Step 5. Stores the failed attempt, remembers what it read so the cron does
+// not retry the same input, and (cron only) tells the owners.
+async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
+  const { db, projectId, project, prep } = ctx
+  const draft: RoundDraft = {
+    ...draftBase(ctx, failure.usage ?? null),
+    cost_usd: failure.costUsd ?? 0,
+    error: {
+      code: failure.code,
+      message: failure.message,
+      ...(failure.unmatched ? { unmatched: failure.unmatched } : {}),
+    },
+  }
+  const draftRef = db.collection('round_drafts').doc()
+  await db.runTransaction(async (tx) => {
+    tx.set(draftRef, draft)
+    tx.update(db.collection('projects').doc(projectId), {
+      round_draft_failed_key: failedInputKey({
+        briefVersion: prep.stamp.brief_version,
+        noteIds: prep.stamp.note_ids,
+        reportIds: prep.stamp.report_ids,
+        makerAnsweredAt: makerAnsweredAt(project),
+        payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
+      }),
+      round_draft_running_until: null,
+    })
+  })
+  log('round_draft_failed', {
+    project_id: projectId,
+    draft_id: draftRef.id,
+    code: failure.code,
+    cost_usd: draft.cost_usd,
+  })
+  if (ctx.trigger === 'cron') await sendFailureEmail(db, projectId, project, failure)
+  return {
+    status: 200,
+    body: { draft_id: draftRef.id, state: 'failed', code: failure.code, message: failure.message },
+  }
+}
+
+// A send problem is logged and changes nothing: the failed draft is stored and
+// the response is the same.
+async function sendFailureEmail(
+  db: Firestore,
+  projectId: string,
+  project: DocumentData,
+  failure: Failure
+) {
+  try {
+    const to = await ownerEmails(db, projectId)
+    const email = buildRoundFailureEmail({
+      projectTitle: (project.title as string | undefined) ?? '',
+      slug: (project.slug as string | undefined) ?? projectId,
+      code: failure.code,
+      message: failure.message,
+      unmatched: failure.unmatched,
+    })
+    await sendRoundFailureEmail(to, email)
+  } catch (err) {
+    log('round_draft_failure_email_failed', {
+      project_id: projectId,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+}
+
+// Step 6. Best effort: the original error is the one that matters.
+async function clearRunningLock(db: Firestore, projectId: string) {
+  try {
+    await db.collection('projects').doc(projectId).update({ round_draft_running_until: null })
+  } catch (err) {
+    log('round_draft_lock_clear_failed', {
+      project_id: projectId,
+      error: err instanceof Error ? err.message : String(err),
+    })
+  }
+}
+
+// The step the Brief tab would offer after importing this draft, by the same
+// rule as the Conversations header (getDispatchState): an open conversation
+// whose opening the maker has not answered gets a reminder; anything else
+// starts the next conversation. The approve slice re-checks this against what
+// the import actually did.
+async function guessNextStep(
+  db: Firestore,
+  projectId: string,
+  project: DocumentData,
+  prep: ServerPrep
+): Promise<RoundNextStep> {
+  const sessions = await listVisibleSessions(db, projectId)
+  const active = sessions.find((s) => s.status === 'active')
+  if (!active) return { kind: 'start', conversation_number: prep.sessionCount + 1 }
+
+  const snap = await db
+    .collection('messages')
+    .where('session_id', '==', active.id)
+    .orderBy('created_at', 'asc')
+    .get()
+  const messages = snap.docs.map((d) => d.data() as ReplyCheckMessage)
+  const answered = makerAnsweredOpening(messages, {
+    at: project.last_maker_email_at as string | null | undefined,
+    sessionStart: (active as { created_at?: string }).created_at,
+  })
+  return answered
+    ? { kind: 'start', conversation_number: prep.sessionCount + 1 }
+    : { kind: 'remind', conversation_number: prep.sessionCount }
+}
