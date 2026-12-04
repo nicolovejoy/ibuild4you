@@ -6,8 +6,9 @@ import { nextConvoImportWarnings, parseNextConvoPayload } from '@/lib/api/import
 import { applyBriefPatch, normalizeBriefPatch } from '@/lib/brief/patch'
 import { pastePreviewLines, type PastePreviewLine } from '@/lib/brief/paste-preview'
 import type { BriefContent, PrepStamp } from '@/lib/types'
+import { deriveAskedFor } from './asked-for'
 import { checkMemoryUpdates } from './memory'
-import type { MemoryName, MemoryRefusal, MemoryUpdate } from './types'
+import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate } from './types'
 
 export type RoundValidation =
   | {
@@ -16,6 +17,8 @@ export type RoundValidation =
       previewLines: PastePreviewLine[]
       warnings: string[]
       locksTouched: string[]
+      // What the patch changes in the brief, as text lists.
+      askedFor: AskedFor
       memory: { accepted: MemoryUpdate[]; refused: MemoryRefusal[] }
       curatorNotes: { summary_for_builder: string; concerns: string[] }
     }
@@ -97,6 +100,7 @@ export function validateSubmission(args: {
     previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
     warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
     locksTouched: applied.locksTouched,
+    askedFor: deriveAskedFor(liveBrief, patch),
     memory: checkMemoryUpdates(memory, input.memory_updates),
     curatorNotes: {
       summary_for_builder: typeof input.summary_for_builder === 'string' ? input.summary_for_builder : '',

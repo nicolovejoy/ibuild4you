@@ -45,6 +45,20 @@ export type MemoryRefusal = {
   reason: 'unknown_file' | 'over_file_cap' | 'over_total_cap'
 }
 
+// What the patch changes in the brief, as text, derived by code. Every entry is
+// one display line.
+export type AskedFor = {
+  new_decisions: string[] // "Topic: text"
+  revised_decisions: string[] // "Topic: was OLD / now NEW" (wording from copy)
+  decisions_dropped: string[] // topics
+  new_queued: string[]
+  queued_dropped: string[]
+  new_features: string[]
+  features_dropped: string[]
+  risks_settled: string[] // risk texts dropped
+  shipped_added: string[] // "DATE: item"
+}
+
 // The step approving the draft would take after the import.
 export type RoundNextStep = { kind: 'start' | 'remind'; conversation_number: number }
 
@@ -72,8 +86,8 @@ export interface RoundDraft {
   payload: string
   // The texts of pastePreviewLines for this payload.
   preview_lines: string[]
-  // Code-derived lists of what is new in the patch. Filled by a later slice.
-  asked_for: Record<string, string[]> | null
+  // Code-derived lists of what the patch changes. Null on a draft that failed.
+  asked_for: AskedFor | null
   curator_notes: { summary_for_builder: string; concerns: string[] } | null
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]

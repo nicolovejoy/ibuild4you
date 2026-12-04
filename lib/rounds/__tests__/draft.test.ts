@@ -160,7 +160,10 @@ describe('draftRound: a valid answer', () => {
     expect(d.stamp).toEqual(stamp)
     expect(JSON.parse(d.payload as string)._prep_stamp).toEqual(stamp)
     expect(d.email).toBeNull()
-    expect(d.asked_for).toBeNull()
+    // What the check derived from the patch is stored as it came.
+    const checked = validateSubmission.mock.results[0].value as { askedFor: unknown }
+    expect(checked.askedFor).toMatchObject({ new_decisions: ['Sounds: Soft pop on a match'] })
+    expect(d.asked_for).toEqual(checked.askedFor)
     expect(d.result).toBeNull()
     expect(d.error).toBeNull()
     expect(d.trigger).toBe('manual')

@@ -228,6 +228,7 @@ async function makeDraft(
     state: 'pending',
     payload: checked.payload,
     preview_lines: checked.previewLines.map((line) => line.text),
+    asked_for: checked.askedFor,
     curator_notes: checked.curatorNotes,
     memory_updates: checked.memory.accepted,
     memory_refused: checked.memory.refused,

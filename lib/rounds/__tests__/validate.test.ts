@@ -50,6 +50,13 @@ describe('validateSubmission', () => {
     expect(r.locksTouched).toEqual([])
   })
 
+  it('a valid answer carries what the patch changes', () => {
+    const r = run({ brief_patch: { decisions: [newDecision] }, welcome_message: welcome })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.askedFor.new_decisions).toEqual(['Sounds: Soft pop on a match'])
+  })
+
   it('removes a locked flag from a new decision', () => {
     const r = run({ brief_patch: { decisions: [{ ...newDecision, locked: true }] }, welcome_message: welcome })
     expect(r.ok).toBe(true)

@@ -1011,6 +1011,11 @@ export const copy = {
       drop_unmatched: 'the drafted round dropped text that is not in the brief',
       no_welcome: 'the drafted round had no welcome message for the maker',
     } satisfies Record<RoundFailCode, string>,
+    // The approval email: what a drafted round asks the owner to approve.
+    approval: {
+      // One revised decision: the topic, the text it had and the text it gets.
+      revised: (topic: string, was: string, now: string) => `${topic}: was "${was}", now "${now}"`,
+    },
   },
 
   // --- General ---
