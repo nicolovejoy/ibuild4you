@@ -265,7 +265,10 @@ describe('draftRound: the approval email', () => {
       expect(email.sent_at).toBeNull()
       expect(Object.keys(email).sort()).toEqual(['sent_at', 'subject', 'text'])
       expect(sendApprovalEmail).toHaveBeenCalledTimes(1)
-      expect(sendApprovalEmail).toHaveBeenCalledWith(fake.db, d.id, NOW)
+      // The send time is read at the send, not the `now` taken before the
+      // curator call, so sent_at is not created_at.
+      expect(sendApprovalEmail).toHaveBeenCalledWith(fake.db, d.id, expect.any(Date))
+      expect(sendApprovalEmail.mock.calls[0][2]).not.toBe(NOW)
       // The owners' failure email is not sent for a good draft.
       expect(sendRoundEmail).not.toHaveBeenCalled()
     }

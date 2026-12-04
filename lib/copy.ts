@@ -1024,7 +1024,16 @@ export const copy = {
           : `Approve imports this round into conversation ${n} and emails ${name} a reminder.`,
       // Stands in for the maker's first name when there is none.
       makerFallback: 'the maker',
-      newFrom: (name: string) => `New from ${name}`,
+      // One risk whose owner changed: its text and who has it now.
+      reassigned: (text: string, owner: 'maker' | 'builder') => `${text}: now with the ${owner}`,
+      // The brief's text fields, as fields_replaced names them.
+      fieldLabels: {
+        problem: 'Problem',
+        target_users: 'Target users',
+        constraints: 'Constraints',
+        additional_context: 'Additional context',
+      },
+      newFrom: (name: string) => `New from ${name}:`,
       // One label per list of what the patch changes, in the order shown.
       askedLabels: {
         new_decisions: 'New decisions',
@@ -1034,8 +1043,11 @@ export const copy = {
         queued_dropped: 'Queued items dropped',
         new_features: 'New features',
         features_dropped: 'Features dropped',
+        new_risks: 'New risks',
+        risks_reassigned: 'Risks reassigned',
         risks_settled: 'Risks settled',
         shipped_added: 'Shipped',
+        fields_replaced: 'Brief fields replaced',
       } satisfies Record<keyof AskedFor, string>,
       nothingChanges: 'Nothing in the brief changes.',
       // The model's own words, shown after the lists code derived.

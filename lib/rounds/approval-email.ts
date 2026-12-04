@@ -29,14 +29,20 @@ const ASKED_ORDER: (keyof AskedFor)[] = [
   'queued_dropped',
   'new_features',
   'features_dropped',
+  'new_risks',
+  'risks_reassigned',
   'risks_settled',
   'shipped_added',
+  'fields_replaced',
 ]
 
 // One paragraph of list items. textToEmailHtml makes a list of a paragraph
 // whose lines all start with "- ", so the label above it is its own paragraph.
+// An item with a newline in it would end that list (and a blank line would end
+// the paragraph), so its later lines are indented: textToEmailHtml reads an
+// indented line as part of the bullet above it.
 function bullets(items: string[]): string {
-  return items.map((item) => `- ${item}`).join('\n')
+  return items.map((item) => `- ${item.trim().replace(/\s*\n\s*/g, '\n  ')}`).join('\n')
 }
 
 // The payload's values that are not empty strings, as a list of strings.

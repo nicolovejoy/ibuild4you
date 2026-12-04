@@ -19,8 +19,11 @@ const emptyAskedFor: AskedFor = {
   queued_dropped: [],
   new_features: [],
   features_dropped: [],
+  new_risks: [],
+  risks_reassigned: [],
   risks_settled: [],
   shipped_added: [],
+  fields_replaced: [],
 }
 
 const WELCOME = 'Hi Danny,\n\n- one\n- two\n\nSee https://example.com/x.'
@@ -124,6 +127,60 @@ describe('buildApprovalEmail', () => {
     expect(nothing.split('He wants a timer.')).toHaveLength(2)
   })
 
+  it('a draft that only adds a risk does not say nothing changes', () => {
+    const { text } = buildApprovalEmail(
+      input({ draft: draft({ asked_for: { ...emptyAskedFor, new_risks: ['Is the font readable?'] } }) })
+    )
+    expect(text).not.toContain(approval.nothingChanges)
+    expect(text).toContain(`${approval.askedLabels.new_risks}\n\n- Is the font readable?`)
+    expect(approval.askedLabels.new_risks).toBe('New risks')
+  })
+
+  it('shows the risk lists before the settled risks and the replaced fields last', () => {
+    const { text } = buildApprovalEmail(
+      input({
+        draft: draft({
+          asked_for: {
+            ...emptyAskedFor,
+            new_risks: ['r1'],
+            risks_reassigned: ['r2'],
+            risks_settled: ['r3'],
+            shipped_added: ['s1'],
+            fields_replaced: ['Constraints'],
+          },
+        }),
+      })
+    )
+    const at = (key: keyof AskedFor) => text.indexOf(approval.askedLabels[key])
+    expect(at('new_risks')).toBeGreaterThan(-1)
+    expect(at('new_risks')).toBeLessThan(at('risks_reassigned'))
+    expect(at('risks_reassigned')).toBeLessThan(at('risks_settled'))
+    expect(at('risks_settled')).toBeLessThan(at('shipped_added'))
+    expect(at('shipped_added')).toBeLessThan(at('fields_replaced'))
+  })
+
+  it('the heading over the lists ends with a colon', () => {
+    expect(buildApprovalEmail(input()).text).toContain('\n\nNew from Danny:\n\n')
+  })
+
+  it('a concern with a newline in it stays one list', () => {
+    const { text, html } = buildApprovalEmail(
+      input({
+        draft: draft({
+          curator_notes: {
+            summary_for_builder: '',
+            concerns: ['The timer is not scoped.\nNeither is the score.', 'Second concern.'],
+          },
+        }),
+      })
+    )
+    expect(text).toContain('- The timer is not scoped.\n  Neither is the score.\n- Second concern.')
+    const list = html.split('<ul').find((part) => part.includes('The timer is not scoped.')) ?? ''
+    const inList = list.slice(0, list.indexOf('</ul>'))
+    expect(inList).toContain('The timer is not scoped.<br>Neither is the score.')
+    expect(inList).toContain('Second concern.')
+  })
+
   it('carries the welcome word for word', () => {
     expect(buildApprovalEmail(input()).text).toContain(WELCOME)
   })
@@ -221,7 +278,7 @@ describe('buildApprovalEmail', () => {
   })
 
   it('reads a stored draft with an asked_for list missing as an empty list', () => {
-    // A draft stored before a list existed: only one of the nine keys.
+    // A draft stored before a list existed: only one of the twelve keys.
     const partial = { new_decisions: ['Sounds: Soft pop'] } as unknown as AskedFor
     const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: partial }) }))
     expect(text).toContain('- Sounds: Soft pop')

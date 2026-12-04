@@ -282,8 +282,10 @@ async function makeDraft(
     cost_usd: draft.cost_usd,
   })
   // Both triggers. Never throws: a send problem leaves the draft pending with
-  // `email.sent_at` null, and the response is the same.
-  if (draft.email) await sendApprovalEmail(db, draftRef.id, opts.now)
+  // `email.sent_at` null, and the response is the same. The time is read here:
+  // `opts.now` was taken before the curator call, so it is the draft's
+  // created_at, not when the email went.
+  if (draft.email) await sendApprovalEmail(db, draftRef.id, new Date())
   return { status: 200, body: { draft_id: draftRef.id, state: 'pending', reused: false } }
 }
 

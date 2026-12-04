@@ -9,8 +9,8 @@ class AlreadyExists extends Error {
 }
 
 // Supports exactly what lib/integration/store.ts uses: doc get/create/set/
-// update (dotted keys too)/delete, add, where (==, array-contains), orderBy, limit, batch,
-// runTransaction. Transactions apply immediately; tests are single-threaded.
+// update (dotted keys too)/delete, add, where (==, array-contains), orderBy,
+// limit, batch, runTransaction. Transactions apply immediately; tests are single-threaded.
 export function createFakeFirestore() {
   const data = new Map<string, Map<string, Doc>>()
   let auto = 0

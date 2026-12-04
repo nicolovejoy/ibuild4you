@@ -4,7 +4,8 @@
 //   1. Throwaway brief with a small brief, one user message through /api/chat,
 //      one note written by POST /api/briefs/notes (one real model call).
 //   2. POST /api/rounds -> 200 with a draft: `pending`, or `failed` with one of
-//      the six codes. This makes ONE real curator call (Opus, about $0.30).
+//      the six codes. This makes ONE real curator call (Opus, about $0.05;
+//      $0.045 measured on preview).
 //   3. GET /api/rounds/<id> -> the stored draft. A pending draft's payload
 //      parses as a next-convo paste and its stamp names the live brief
 //      version and the note. Its approval email is stored (subject, text
