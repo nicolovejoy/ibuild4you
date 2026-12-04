@@ -22,6 +22,7 @@ import { scheduleGarmGrantSync } from '@/lib/garm-grants'
 import { isActiveMember } from '@/lib/members/lifecycle'
 import { isBriefModel, briefModelSnapshot, MODEL_ERROR } from '@/lib/agent/model-choices'
 import { applyProjectConfig } from '@/lib/projects/apply-config'
+import { supersedePendingDraft } from '@/lib/rounds/pending'
 import { ensureUniqueSlug } from '@/lib/projects/slug'
 import type { BriefRole, MemberRole } from '@/lib/types'
 
@@ -230,6 +231,17 @@ export async function PATCH(request: Request) {
   if (roleCheck) return roleCheck
 
   const result = await applyProjectConfig(db, project_id, updates)
+  // A paste by hand wins over a pending round draft. Only this route does it:
+  // the approve path calls applyProjectConfig itself, so it never supersedes
+  // its own draft.
+  if (result.ok && 'payload_pasted_at' in updates) {
+    const supersededId = await supersedePendingDraft(db, project_id)
+    if (supersededId) {
+      console.log(
+        JSON.stringify({ event: 'round_draft_superseded', project_id, draft_id: supersededId })
+      )
+    }
+  }
   return NextResponse.json(result.body, result.ok ? undefined : { status: result.status })
 }
 

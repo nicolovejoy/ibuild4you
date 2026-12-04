@@ -3,6 +3,11 @@ import { NextResponse } from 'next/server'
 import { PATCH, DELETE } from '../route'
 
 const mockApplyImport = vi.fn(async () => ({ result: 'applied', welcomePosted: true }))
+const mockSupersede = vi.fn<(...args: unknown[]) => Promise<string | null>>(async () => null)
+vi.mock('@/lib/rounds/pending', () => ({
+  supersedePendingDraft: (...args: unknown[]) => mockSupersede(...args),
+}))
+
 vi.mock('@/lib/sessions/apply-import', () => ({
   applyImportToOpenSession: (...args: unknown[]) => (mockApplyImport as (...a: unknown[]) => unknown)(...args),
 }))
@@ -180,6 +185,45 @@ describe('PATCH /api/projects', () => {
     const data = await res.json()
     expect(data.nudge_message).toBe('Hand-written nudge text.')
     expect(data.voice_sample).toBeUndefined()
+  })
+
+  it('a paste supersedes a pending draft', async () => {
+    mockSupersede.mockResolvedValueOnce('draft-9')
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    try {
+      const res = await PATCH(
+        makePatchRequest({ project_id: 'proj-1', payload_pasted_at: '2026-12-04T10:00:00.000Z' })
+      )
+      expect(res.status).toBe(200)
+      expect(mockSupersede).toHaveBeenCalledTimes(1)
+      expect(mockSupersede.mock.calls[0][1]).toBe('proj-1')
+      // Other lines in this route are plain text; the structured ones are JSON.
+      const lines = logSpy.mock.calls
+        .map((c) => String(c[0]))
+        .filter((line) => line.startsWith('{'))
+        .map((line) => JSON.parse(line))
+      expect(lines).toContainEqual({
+        event: 'round_draft_superseded',
+        project_id: 'proj-1',
+        draft_id: 'draft-9',
+      })
+    } finally {
+      logSpy.mockRestore()
+    }
+  })
+
+  it('an update without a paste does not', async () => {
+    const res = await PATCH(makePatchRequest({ project_id: 'proj-1', context: 'New context' }))
+    expect(res.status).toBe(200)
+    expect(mockSupersede).not.toHaveBeenCalled()
+  })
+
+  it('a refused update does not supersede', async () => {
+    mockDocGet.mockResolvedValue({ exists: false })
+    await PATCH(
+      makePatchRequest({ project_id: 'proj-1', payload_pasted_at: '2026-12-04T10:00:00.000Z' })
+    )
+    expect(mockSupersede).not.toHaveBeenCalled()
   })
 
   it('persists prep_copied_at, payload_pasted_at and payload_pasted_version verbatim', async () => {
