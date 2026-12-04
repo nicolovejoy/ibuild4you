@@ -1,0 +1,143 @@
+import { describe, it, expect } from 'vitest'
+import { validateSubmission } from '../validate'
+import type { BriefContent } from '@/lib/types'
+
+const liveBrief: BriefContent = {
+  problem: 'Kids learn shapes',
+  target_users: 'Grade 1',
+  features: ['Drag shapes'],
+  constraints: '',
+  additional_context: '',
+  decisions: [
+    { topic: 'Colours', decision: 'Primary only', locked: true },
+    { topic: 'Levels', decision: 'Three levels' },
+  ],
+  open_risks: ['Will the tablets cope?'],
+  queued: ['Add sound effects'],
+}
+
+const stamp = { brief_version: 4, note_ids: ['n1'], report_ids: [] as string[] }
+const memory = { about: '', voice: '', promises: '' }
+
+function run(input: Record<string, unknown>, currentMode: 'discover' | 'converge' | undefined = 'discover') {
+  return validateSubmission({ input, stamp, liveBrief, liveVersion: 4, currentMode, memory })
+}
+
+const welcome = 'Hi Danny, here is round two.'
+const newDecision = { topic: 'Sounds', decision: 'Soft pop on a match' }
+
+describe('validateSubmission', () => {
+  it('accepts a valid answer and builds the payload a paste would take', () => {
+    const r = run({
+      brief_patch: { decisions: [newDecision] },
+      welcome_message: welcome,
+      memory_updates: [],
+      summary_for_builder: 'Added sounds.',
+      concerns: ['x'],
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const obj = JSON.parse(r.payload)
+    expect(Object.keys(obj)[0]).toBe('_payload_type')
+    expect(obj._payload_type).toBe('next-convo')
+    expect(obj._prep_stamp).toEqual(stamp)
+    expect(obj).not.toHaveProperty('memory_updates')
+    expect(obj).not.toHaveProperty('summary_for_builder')
+    expect(obj).not.toHaveProperty('concerns')
+    expect(obj.welcome_message).toBe(welcome)
+    expect(r.previewLines[0].id).toBe('changes')
+    expect(r.curatorNotes).toEqual({ summary_for_builder: 'Added sounds.', concerns: ['x'] })
+    expect(r.locksTouched).toEqual([])
+  })
+
+  it('removes a locked flag from a new decision', () => {
+    const r = run({ brief_patch: { decisions: [{ ...newDecision, locked: true }] }, welcome_message: welcome })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(JSON.parse(r.payload).brief_patch.decisions[0]).toEqual(newDecision)
+  })
+
+  it('reports a patch on a locked decision in locksTouched', () => {
+    const r = run({ brief_patch: { decisions: [{ topic: 'Colours', decision: 'Pastels' }] }, welcome_message: welcome })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.locksTouched).toContain('Colours')
+  })
+
+  it('refuses a drop that matches nothing and says which', () => {
+    const r = run({ brief_patch: { drop: { queued: ['nothing like this'] } }, welcome_message: welcome })
+    expect(r).toMatchObject({ ok: false, code: 'drop_unmatched', unmatched: { queued: ['nothing like this'] } })
+    if (r.ok) return
+    expect(Object.keys(r.unmatched ?? {})).toEqual(['queued'])
+  })
+
+  it('refuses a blank or missing welcome', () => {
+    expect(run({ brief_patch: {}, welcome_message: '   ' })).toMatchObject({ ok: false, code: 'no_welcome' })
+    expect(run({ brief_patch: {} })).toMatchObject({ ok: false, code: 'no_welcome' })
+    expect(run({ brief_patch: {}, welcome_message: 5 })).toMatchObject({ ok: false, code: 'no_welcome' })
+  })
+
+  it('refuses a brief_patch that is not an object', () => {
+    expect(run({ brief_patch: 'text', welcome_message: welcome })).toMatchObject({ ok: false, code: 'invalid_payload' })
+  })
+
+  it('accepts an empty patch with a welcome (an empty round)', () => {
+    expect(run({ brief_patch: {}, welcome_message: welcome }).ok).toBe(true)
+  })
+
+  it('warns when seed questions come in converge mode', () => {
+    const r = run({ brief_patch: {}, welcome_message: welcome, seed_questions: ['q'], session_mode: 'converge' })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.warnings).toHaveLength(1)
+  })
+
+  it('uses the current mode when the answer sets none', () => {
+    const r = run({ brief_patch: {}, welcome_message: welcome, seed_questions: ['q'] }, 'converge')
+    expect(r.ok && r.warnings).toHaveLength(1)
+  })
+
+  it('ignores fields that are not round config', () => {
+    const r = run({ brief_patch: {}, welcome_message: welcome, identity: 'x' })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(JSON.parse(r.payload)).not.toHaveProperty('identity')
+  })
+
+  it('copies the optional config fields that are present', () => {
+    const r = run({
+      brief_patch: {},
+      welcome_message: welcome,
+      session_mode: 'discover',
+      seed_questions: ['q'],
+      builder_directives: ['d'],
+      context: 'c',
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    const obj = JSON.parse(r.payload)
+    expect(obj).toMatchObject({ session_mode: 'discover', seed_questions: ['q'], builder_directives: ['d'], context: 'c' })
+  })
+
+  it('sorts memory updates into accepted and refused', () => {
+    const r = run({
+      brief_patch: {},
+      welcome_message: welcome,
+      memory_updates: [
+        { file: 'voice', text: 'short' },
+        { file: 'x', text: 'y' },
+      ],
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.memory.accepted).toEqual([{ file: 'voice', text: 'short' }])
+    expect(r.memory.refused).toEqual([{ file: 'x', reason: 'unknown_file' }])
+  })
+
+  it('does not change the live brief or the input', () => {
+    const input = { brief_patch: { decisions: [{ ...newDecision, locked: true }] }, welcome_message: welcome }
+    const before = JSON.stringify(input)
+    run(input)
+    expect(JSON.stringify(input)).toBe(before)
+  })
+})
