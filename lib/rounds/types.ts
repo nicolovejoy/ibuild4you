@@ -78,7 +78,8 @@ export interface RoundDraft {
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]
   memory_refused: MemoryRefusal[]
-  next_step: RoundNextStep
+  // Null on a draft that failed: nothing will be approved.
+  next_step: RoundNextStep | null
   // Null until the email slice stores the approval email's subject and text.
   email: null | { subject: string; text: string; sent_at: string | null }
   model: string
