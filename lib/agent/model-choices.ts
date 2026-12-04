@@ -19,3 +19,6 @@ export function isBriefModel(v: unknown): v is BriefModel {
 export function briefModelSnapshot(project: Record<string, unknown>): BriefModel | null {
   return isBriefModel(project.model) ? project.model : null
 }
+
+// The 400 message for a model id that is not allowed.
+export const MODEL_ERROR = `model must be one of: ${BRIEF_MODELS.join(', ')}`
