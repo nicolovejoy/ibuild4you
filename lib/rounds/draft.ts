@@ -23,7 +23,8 @@ import {
 import { draftFreshness } from './freshness'
 import { readCuratorMemory } from './memory'
 import { ownerEmails } from './owners'
-import { buildRoundFailureEmail, sendRoundFailureEmail } from './failure-email'
+import { buildRoundFailureEmail } from './failure-email'
+import { sendRoundEmail } from './send-email'
 import type { RoundDraft, RoundFailCode, RoundNextStep } from './types'
 import { validateSubmission } from './validate'
 
@@ -356,7 +357,7 @@ async function sendFailureEmail(
       message: failure.message,
       unmatched: failure.unmatched,
     })
-    await sendRoundFailureEmail(to, email)
+    await sendRoundEmail(to, email)
   } catch (err) {
     log('round_draft_failure_email_failed', {
       project_id: projectId,

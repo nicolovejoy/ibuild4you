@@ -26,10 +26,9 @@ vi.mock('../memory', async (orig) => ({
 }))
 const ownerEmails = vi.fn()
 vi.mock('../owners', () => ({ ownerEmails: (...a: unknown[]) => ownerEmails(...a) }))
-const sendRoundFailureEmail = vi.fn()
-vi.mock('../failure-email', async (orig) => ({
-  ...(await orig<typeof import('../failure-email')>()),
-  sendRoundFailureEmail: (...a: unknown[]) => sendRoundFailureEmail(...a),
+const sendRoundEmail = vi.fn()
+vi.mock('../send-email', () => ({
+  sendRoundEmail: (...a: unknown[]) => sendRoundEmail(...a),
 }))
 const validateSubmission = vi.fn()
 vi.mock('../validate', async (orig) => ({
@@ -137,7 +136,7 @@ beforeEach(async () => {
   listUnfoldedNotes.mockReset().mockResolvedValue([{ id: 'n1' }])
   readCuratorMemory.mockReset().mockResolvedValue({ about: '', voice: '', promises: '' })
   ownerEmails.mockReset().mockResolvedValue(['nico@example.com'])
-  sendRoundFailureEmail.mockReset().mockResolvedValue('sent')
+  sendRoundEmail.mockReset().mockResolvedValue('sent')
   seedProject()
 })
 
@@ -248,8 +247,8 @@ describe('draftRound: failures before the model', () => {
     expect(r.status).toBe(200)
     expect(r.body).toMatchObject({ state: 'failed', code: 'over_budget' })
     expect(stream).not.toHaveBeenCalled()
-    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
-    expect(sendRoundFailureEmail.mock.calls[0][0]).toEqual(['nico@example.com'])
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+    expect(sendRoundEmail.mock.calls[0][0]).toEqual(['nico@example.com'])
     const d = fake.all('round_drafts')[0]
     expect(d.state).toBe('failed')
     expect(d.cost_usd).toBe(0)
@@ -271,7 +270,7 @@ describe('draftRound: failures before the model', () => {
   it('over_budget under a manual press sends no email', async () => {
     buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
     await run(answering(goodAnswer).client, 'manual')
-    expect(sendRoundFailureEmail).not.toHaveBeenCalled()
+    expect(sendRoundEmail).not.toHaveBeenCalled()
   })
 
   it('no_brief: failed draft, no model call, one email under cron', async () => {
@@ -282,7 +281,7 @@ describe('draftRound: failures before the model', () => {
     const r = await run(client, 'cron')
     expect(r.body).toMatchObject({ state: 'failed', code: 'no_brief' })
     expect(stream).not.toHaveBeenCalled()
-    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
   })
 
   it('records the failed-input key from the prep stamp, the maker answer and the paste time', async () => {
@@ -315,8 +314,8 @@ describe('draftRound: failures after the model', () => {
     expect(d.cost_usd).toBeGreaterThan(0)
     expect(d.model).toBe(CURATOR_MODEL)
     expect(project().round_draft_failed_key).toEqual(expect.any(String))
-    expect(sendRoundFailureEmail).toHaveBeenCalledTimes(1)
-    expect((sendRoundFailureEmail.mock.calls[0] as unknown[])[1]).toMatchObject({
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
+    expect((sendRoundEmail.mock.calls[0] as unknown[])[1]).toMatchObject({
       text: expect.stringContaining('A decision that is not there'),
     })
   })
@@ -377,7 +376,7 @@ describe('draftRound: failures after the model', () => {
 
   it('cron with no owner rows and a send that throws is still a 200 failed draft', async () => {
     ownerEmails.mockResolvedValue(['ops@example.com'])
-    sendRoundFailureEmail.mockRejectedValue(new Error('resend 500'))
+    sendRoundEmail.mockRejectedValue(new Error('resend 500'))
     buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
     const r = await run(answering(goodAnswer).client, 'cron')
     expect(r.status).toBe(200)
