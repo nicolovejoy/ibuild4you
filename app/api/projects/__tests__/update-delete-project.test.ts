@@ -608,6 +608,42 @@ describe('DELETE /api/projects', () => {
     expect(deleted).toContain(r2)
   })
 
+  it("deletes the project's round drafts (top-level round_drafts)", async () => {
+    const d1 = { id: 'draft-1' }
+    const d2 = { id: 'draft-2' }
+    mockWhereGet.mockImplementation(async () => {
+      if (lastCollectionName === 'round_drafts') return { docs: [{ ref: d1 }, { ref: d2 }] }
+      return { docs: [] }
+    })
+
+    const res = await DELETE(makeDeleteRequest('proj-1'))
+    expect(res.status).toBe(200)
+    const deleted = mockBatchDelete.mock.calls.map((c) => c[0])
+    expect(deleted).toContain(d1)
+    expect(deleted).toContain(d2)
+  })
+
+  it("deletes the curator's memory files and each one's archived versions", async () => {
+    const v1 = { id: 'v1' }
+    const aboutRef = {
+      id: 'about',
+      collection: (name: string) => ({
+        get: async () => ({ docs: name === 'versions' ? [{ ref: v1 }] : [] }),
+      }),
+    }
+    mockSubcollectionGet.mockImplementation(async (parent: string, sub: string) => ({
+      docs: parent === 'projects/proj-1' && sub === 'curator_memory' ? [{ ref: aboutRef }] : [],
+    }))
+    mockWhereGet.mockResolvedValue({ docs: [] })
+
+    const res = await DELETE(makeDeleteRequest('proj-1'))
+    expect(res.status).toBe(200)
+    expect(mockSubcollectionGet).toHaveBeenCalledWith('projects/proj-1', 'curator_memory')
+    const deleted = mockBatchDelete.mock.calls.map((c) => c[0])
+    expect(deleted).toContain(aboutRef)
+    expect(deleted).toContain(v1)
+  })
+
   it("deletes the project's emails (top-level project_emails, email-in)", async () => {
     const e1 = { id: 'em1_proj-1' }
     const e2 = { id: 'em2_proj-1' }
