@@ -19,6 +19,10 @@
     {
       "path": "/api/cron/garm-reconcile",
       "schedule": "0 * * * *"
+    },
+    {
+      "path": "/api/cron/round-drafts",
+      "schedule": "0 14 * * *"
     }
   ]
 }

@@ -22,8 +22,7 @@ import {
   failedInputKey,
   pacificDay,
 } from './budget'
-import { draftFreshness } from './freshness'
-import { claimExpired, interruptedClose } from './claim'
+import { pendingFit } from './freshness'
 import { readCuratorMemory } from './memory'
 import { ownerEmails } from './owners'
 import { buildRoundFailureEmail } from './failure-email'
@@ -75,7 +74,7 @@ export async function draftRound(
     report_ids: [],
   }
 
-  const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
+  const reserved = await reserveCall(db, projectId, opts.trigger, opts.now, liveStamp)
   if ('result' in reserved) {
     // Logged here, not in the transaction body: a retried transaction would log twice.
     if (reserved.skipped)
@@ -99,6 +98,7 @@ export async function draftRound(
 async function reserveCall(
   db: Firestore,
   projectId: string,
+  trigger: DraftOptions['trigger'],
   now: Date,
   liveStamp: Required<PrepStamp>
 ): Promise<{ result: DraftResult; skipped?: string } | Reserved> {
@@ -120,38 +120,29 @@ async function reserveCall(
     const projectPatch: Record<string, unknown> = {}
     if (pendingRef && pendingSnap) {
       const draft = pendingSnap.exists ? (pendingSnap.data() as RoundDraft) : null
-      if (draft?.state === 'applying') {
-        // An owner's approve is running on it. Its own paste moves the brief,
-        // so a freshness check would wrongly call it stale. While its claim
-        // holds, leave the draft and its pointer alone and answer as for a
-        // draft being made.
-        if (!claimExpired(draft, now)) {
-          return { result: { status: 409, body: { error: 'in_progress' } } }
-        }
-        // Past the claim's time the approve is dead: close it as interrupted,
-        // as approve does (never stale, never run again), and draft anew below.
-        tx.update(pendingRef, interruptedClose())
-        interruptedDraftId = pendingRef.id
-      } else {
-        const freshness = draft
-          ? draftFreshness(
-              draft,
-              {
-                briefVersion: liveStamp.brief_version,
-                unfoldedNoteIds: liveStamp.note_ids,
-                payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
-              },
-              now
-            )
-          : 'stale'
-        if (draft && freshness === 'fresh') {
-          return {
-            result: { status: 200, body: { draft_id: pendingId, state: 'pending', reused: true } },
-          }
-        }
-        // Stale or expired: the old draft is done, and a new one is made below.
-        if (draft) tx.update(pendingRef, { state: freshness })
+      const fit = pendingFit(
+        draft,
+        {
+          briefVersion: liveStamp.brief_version,
+          unfoldedNoteIds: liveStamp.note_ids,
+          payloadPastedAt: (project.payload_pasted_at as string | undefined) ?? null,
+        },
+        now
+      )
+      // An owner's approve is running on it. While its claim holds, leave the
+      // draft and its pointer alone and answer as for a draft being made.
+      if (fit.outcome === 'applying') {
+        return { result: { status: 409, body: { error: 'in_progress' } } }
       }
+      if (fit.outcome === 'fresh') {
+        return {
+          result: { status: 200, body: { draft_id: pendingId, state: 'pending', reused: true } },
+        }
+      }
+      // Stale, expired or interrupted (a dead approve, closed as approve does,
+      // never run again): the old draft is done, and a new one is made below.
+      if (fit.close) tx.update(pendingRef, fit.close)
+      if (fit.outcome === 'interrupted') interruptedDraftId = pendingRef.id
       projectPatch.round_draft_pending_id = null
     }
 
@@ -162,6 +153,14 @@ async function reserveCall(
     }
 
     const spent = callsToday(project, now)
+    // The cron makes at most one call per project per Pacific day. The runner
+    // checks this before calling, but two deliveries of the same cron event can
+    // both pass that check; this one, inside the transaction, lets only the
+    // first take the slot. A manual press is held only by the cap below.
+    if (trigger === 'cron' && spent > 0) {
+      if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
+      return { result: { status: 429, body: { error: 'called_today' } }, skipped: 'called_today' }
+    }
     if (spent >= ROUND_DAILY_CALL_CAP) {
       if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
       return { result: { status: 429, body: { error: 'daily_cap' } }, skipped: 'daily_cap' }

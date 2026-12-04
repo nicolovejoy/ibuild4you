@@ -62,6 +62,14 @@ describe('applyProjectConfig', () => {
     expect(mockUpdate.mock.calls[0][0].model).toBeNull()
   })
 
+  it('round_autodraft is not a config field', async () => {
+    const result = await applyProjectConfig(db, 'proj-1', { round_autodraft: true, title: 'T' })
+    expect(result.ok).toBe(true)
+    const written = mockUpdate.mock.calls[0][0]
+    expect(written.title).toBe('T')
+    expect(written).not.toHaveProperty('round_autodraft')
+  })
+
   it('a title change regenerates the slug', async () => {
     const result = await applyProjectConfig(db, 'proj-1', { title: "Sam's Cafe App" })
     expect(result.ok).toBe(true)

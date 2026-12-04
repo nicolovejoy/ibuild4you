@@ -109,8 +109,18 @@ export interface RoundDraft {
   // The approval email of a pending draft: its subject and text as built at
   // draft time (the HTML is rebuilt from the text at send). `sent_at` is null
   // until it was really mailed. Null on a failed draft, or when the email
-  // could not be built.
-  email: null | { subject: string; text: string; sent_at: string | null }
+  // could not be built. `send_claimed_at` is set while one call is sending it
+  // (so it is mailed at most once), cleared to null when that send did not go;
+  // it stays set when the mail went but `sent_at` could not be written, or when
+  // the send died midway. `resend_claimed_at` is set, and never cleared, when
+  // the cron took over such a dead claim to mail the draft one more time.
+  email: null | {
+    subject: string
+    text: string
+    sent_at: string | null
+    send_claimed_at?: string | null
+    resend_claimed_at?: string | null
+  }
   model: string
   usage: AnthropicUsage
   cost_usd: number

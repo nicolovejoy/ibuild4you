@@ -130,6 +130,9 @@ export interface Project extends BaseEntity {
   // The pending round draft of this brief (round_drafts doc id), or null/missing
   // when none waits. Written by the round-draft code only.
   round_draft_pending_id?: string | null
+  // The per-brief switch: true lets the daily cron draft this brief's rounds.
+  // Missing or false means drafts come only from "Draft the round now".
+  round_autodraft?: boolean
   // Enriched by GET /api/projects
   session_count?: number
   last_message_at?: string | null

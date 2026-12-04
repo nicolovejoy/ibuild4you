@@ -527,6 +527,32 @@ describe('draftRound: reservation', () => {
     ])
   })
 
+  it('a cron call with a call already counted today answers 429 called_today, with no model call', async () => {
+    // Another delivery of the same cron event reserved first and failed fast.
+    seedProject({ round_draft_calls_today: { day: pacificDay(NOW), count: 1 } })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client, 'cron')
+    expect(r).toEqual({ status: 429, body: { error: 'called_today' } })
+    expect(stream).not.toHaveBeenCalled()
+    expect(buildPrepForProject).not.toHaveBeenCalled()
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+    expect(fake.all('round_drafts')).toHaveLength(0)
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
+    expect(events().filter((e) => e.event === 'round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p1', reason: 'called_today' },
+    ])
+  })
+
+  it('a manual press with a call already counted today, below the cap, still goes through', async () => {
+    seedProject({ round_draft_calls_today: { day: pacificDay(NOW), count: 2 } })
+    const { client, stream } = answering(goodAnswer)
+    const r = await run(client, 'manual')
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'pending' })
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 3 })
+  })
+
   it('counts from zero on a new Pacific day', async () => {
     seedProject({ round_draft_calls_today: { day: '2026-12-02', count: 3 } })
     const r = await run(answering(goodAnswer).client)

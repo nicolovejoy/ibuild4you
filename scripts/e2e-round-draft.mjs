@@ -12,7 +12,8 @@
 //      parses as a next-convo paste and its stamp names the live brief
 //      version and the note. Its approval email is stored (subject, text
 //      with the welcome, the paste-box lines and both links) and printed;
-//      `sent_at` is null because preview suppresses the send.
+//      `sent_at` is null because preview suppresses the send, and
+//      `send_claimed_at` is null or missing because the claim was released.
 //   4. POST /api/rounds again -> the same pending draft, `reused: true`, with
 //      no second model call. (Skipped when the first draft failed.)
 //   5. GET /api/rounds/<unknown id> -> 404; POST without project_id -> 400.
@@ -191,6 +192,11 @@ try {
       grade(emailText.includes(`/rounds/${body.draft_id}?approve=1`), 'the email has the approve link for this draft')
       grade(emailText.includes(`&draft=${body.draft_id}`), 'the email has the Brief tab link for this draft')
       grade(draft.email?.sent_at === null, `email.sent_at is null on preview (${draft.email?.sent_at})`)
+      // Preview suppresses the send, so the send claim must have been released.
+      grade(
+        draft.email?.send_claimed_at == null,
+        `email.send_claimed_at is null or missing on preview (${draft.email?.send_claimed_at})`
+      )
       console.log(`curator summary: ${draft.curator_notes?.summary_for_builder}`)
 
       // --- 4. A second press returns the same draft, with no model call ---
