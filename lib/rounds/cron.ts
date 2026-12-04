@@ -60,7 +60,7 @@ export async function runRoundDraftsCron(
     }
     // One brief that throws must not stop the others.
     try {
-      await checkProject(db, doc.id, doc.data() as DocumentData, opts, summary)
+      await checkProject(db, doc.id, opts, summary)
     } catch (err) {
       summary.errors++
       log('round_cron_project_failed', {
@@ -81,7 +81,6 @@ export async function runRoundDraftsCron(
 async function checkProject(
   db: Firestore,
   projectId: string,
-  project: DocumentData,
   opts: { now: Date; client: CuratorClient },
   summary: RoundCronSummary
 ) {
@@ -89,6 +88,20 @@ async function checkProject(
   const skip = (reason: string) => {
     summary.skipped++
     log('round_draft_skipped', { project_id: projectId, reason })
+  }
+
+  // Read the project now, not from the query at the start of the run: a brief
+  // reached minutes later may have had a call since (a press, or the other run
+  // of a duplicate cron delivery), and cronDecision must see it.
+  const projectSnap = await db.collection('projects').doc(projectId).get()
+  if (!projectSnap.exists) {
+    skip('not_found')
+    return
+  }
+  const project = projectSnap.data() as DocumentData
+  if (project.round_autodraft !== true) {
+    skip('switch_off')
+    return
   }
 
   // The prep's stamp is the live state the pending draft is checked against.

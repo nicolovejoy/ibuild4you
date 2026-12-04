@@ -267,6 +267,45 @@ describe('runRoundDraftsCron', () => {
     expect(eventsNamed('round_cron_deferred')).toHaveLength(1)
   })
 
+  it('decides from the project as it stands when its turn comes, not from the query', async () => {
+    seedProject('p1')
+    seedProject('p2')
+    // While p1 is drafted, another run (or a press) fails a call on p2.
+    mockDraftRound.mockImplementationOnce(async () => {
+      await fake.db
+        .collection('projects')
+        .doc('p2')
+        .update({ round_draft_calls_today: { day: pacificDay(NOW), count: 1 } })
+      return NEW_DRAFT
+    })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(mockDraftRound).toHaveBeenCalledTimes(1)
+    expect(mockDraftRound.mock.calls[0][1]).toBe('p1')
+    expect(eventsNamed('round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p2', reason: 'called_today' },
+    ])
+    expect(summary).toMatchObject({ drafted: 1, skipped: 1 })
+  })
+
+  it('a brief switched off or gone by its turn is skipped unread', async () => {
+    seedProject('p1')
+    seedProject('p2')
+    seedProject('p3')
+    mockDraftRound.mockImplementationOnce(async () => {
+      await fake.db.collection('projects').doc('p2').update({ round_autodraft: false })
+      await fake.db.collection('projects').doc('p3').delete()
+      return NEW_DRAFT
+    })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(mockBuildPrep).toHaveBeenCalledTimes(1)
+    expect(mockDraftRound).toHaveBeenCalledTimes(1)
+    expect(eventsNamed('round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p2', reason: 'switch_off' },
+      { event: 'round_draft_skipped', project_id: 'p3', reason: 'not_found' },
+    ])
+    expect(summary).toMatchObject({ checked: 3, drafted: 1, skipped: 2, errors: 0 })
+  })
+
   it('a second run the same morning drafts nothing', async () => {
     seedProject('p1')
     // As draftRound does: the call is counted on the project for today.
