@@ -68,6 +68,7 @@ One line per collection. Fields, limits and history are in `docs/data-model.md`;
 - **reviews** — builder annotations on a brief
 - **apps**, **loop_read_keys**, `loop_signing_secrets` — Loop host apps and their keys. App admins live only in Garm
 - **build_status_keys**, **projects/{id}/build_reports** — the per-repo key and the status reports Claude Code posts from a build repo
+- **round_drafts** — the app's drafts of a brief's next round, one doc per attempt (`pending`, `failed`, `stale`, `expired` so far); the curator's three memory files live at `projects/{id}/curator_memory/{name}`
 - **garm_denials** — counts-only sign-in denials, no addresses
 - **integration_groups / _participants / _messages / _ops** — stars-demo round two, server-to-server only, kept apart from `messages` on purpose
 
