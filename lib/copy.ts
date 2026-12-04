@@ -1147,6 +1147,7 @@ export const copy = {
       waiting: (day: string) => `A drafted round waits for your approval, made ${day}.`,
       review: 'Review',
       dismiss: 'Dismiss',
+      dismissFailed: 'The dismiss did not go through.',
       draftNow: 'Draft the round now',
       drafting: 'Drafting… this can take a few minutes.',
       ready: 'A draft is ready.',

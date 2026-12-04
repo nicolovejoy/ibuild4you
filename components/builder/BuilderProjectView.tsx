@@ -637,7 +637,10 @@ function BriefTab({
   // The draft id already loaded: one load per id, even if the box is emptied later.
   const loadedDraftRef = useRef<string | null>(null)
   useEffect(() => {
-    const payload = draftToLoad?.draft.payload
+    // Only a pending draft of this brief: any other (applied, dismissed, another
+    // brief's) does nothing and leaves ?draft= in the address.
+    const draft = draftToLoad?.draft
+    const payload = draft?.state === 'pending' && draft.project_id === projectId ? draft.payload : undefined
     if (!draftParam || !payload || pasteJson !== '' || loadedDraftRef.current === draftParam) return
     loadedDraftRef.current = draftParam
     // What typing in the box resets (see onPasteChange below).

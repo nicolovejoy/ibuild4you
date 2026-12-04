@@ -56,23 +56,36 @@ export function RoundDraftLine({
   // null until a press has been answered; cleared when the next press starts
   const [outcome, setOutcome] = useState<Outcome | null>(null)
 
-  // The project says a draft is pending; the draft itself says whether it still is.
-  const waiting = data?.draft.state === 'pending' && !dismiss.isSuccess ? data.draft : null
+  // The project says a draft is pending; the draft itself says whether it still
+  // is. A dismiss refetches the draft (useDismissRound), which then reads
+  // dismissed, so no flag about the dismiss is kept here: it would also hide the
+  // next pending draft.
+  const waiting = data?.draft.state === 'pending' ? data.draft : null
+  // A 409 means the draft is no longer pending: the refetch shows what it is, and
+  // that needs no sentence. Any other failure does.
+  const dismissFailed =
+    dismiss.isError && !(dismiss.error instanceof HttpError && dismiss.error.status === 409)
+
+  // The project's pending pointer changed: read it again.
+  const refreshProject = () => {
+    queryClient.invalidateQueries({ queryKey: ['resolveProject'] })
+    queryClient.invalidateQueries({ queryKey: ['projects'] })
+  }
 
   const handleDismiss = (id: string) => {
-    dismiss.mutate(id, {
-      onSuccess: () => {
-        // The project's pending pointer is now null on the server.
-        queryClient.invalidateQueries({ queryKey: ['resolveProject'] })
-        queryClient.invalidateQueries({ queryKey: ['projects'] })
-      },
-    })
+    // The pointer is null on the server once the dismiss went through.
+    dismiss.mutate(id, { onSuccess: refreshProject })
   }
 
   const handleDraft = () => {
     setOutcome(null)
     draftRound.mutate(projectId, {
-      onSuccess: (answer) => setOutcome(outcomeOfSuccess(answer)),
+      onSuccess: (answer) => {
+        const next = outcomeOfSuccess(answer)
+        setOutcome(next)
+        // A pending draft is now the project's pointer: the waiting line shows it.
+        if (next.reviewId) refreshProject()
+      },
       onError: (error) => setOutcome(outcomeOfError(error)),
     })
   }
@@ -95,6 +108,7 @@ export function RoundDraftLine({
           >
             {t.dismiss}
           </button>
+          {dismissFailed && <p className="text-sm text-red-700">{t.dismissFailed}</p>}
         </div>
       )}
 
@@ -111,7 +125,8 @@ export function RoundDraftLine({
         {outcome && (
           <p className="text-sm text-brand-ink-soft">
             {outcome.text}
-            {outcome.reviewId && (
+            {/* The waiting line has the Review link when it shows this draft. */}
+            {outcome.reviewId && outcome.reviewId !== waiting?.id && (
               <>
                 {' '}
                 <Link href={`/rounds/${outcome.reviewId}`} className={LINK_CLASS}>

@@ -2,10 +2,11 @@
 // The Brief tab and a drafted round: the line and the button for owners only,
 // and ?draft=<id> putting the draft's payload in the paste box once.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, fireEvent, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import { copy } from '@/lib/copy'
+import { queryKeys } from '@/lib/query/keys'
 
 const answers: Record<string, { status: number; body: unknown }> = {}
 // Held back until a test lets it go, to type into the box before the draft arrives.
@@ -42,22 +43,34 @@ const DRAFT_PAYLOAD = JSON.stringify({
   _payload_type: 'next-convo',
   brief_patch: { problem: 'Drafted' },
 })
-const draftAnswer = (payload: string, state = 'pending') => ({
+const draftAnswer = (payload: string, state = 'pending', projectId = 'p1') => ({
   status: 200,
   body: {
-    draft: { id: 'd1', project_id: 'p1', state, created_at: '2026-12-03T20:00:00.000Z', payload },
+    draft: {
+      id: 'd1',
+      project_id: projectId,
+      state,
+      created_at: '2026-12-03T20:00:00.000Z',
+      payload,
+    },
     project: { slug: 'cafe', title: 'Cafe', requester_first_name: 'Maya' },
   },
 })
 
 function renderView() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
+    <QueryClientProvider client={client}>
       <BuilderProjectView projectId="p1" />
     </QueryClientProvider>
   )
+  return client
+}
+// A query has been answered (either way) and the page has had its render: the
+// positive signal to wait for before asserting that something did not happen.
+async function settled(client: QueryClient, key: readonly unknown[]) {
+  await waitFor(() => expect(['success', 'error']).toContain(client.getQueryState(key)?.status))
+  await act(async () => {})
 }
 const pasteBox = () =>
   screen.findByLabelText(copy.brief.pastePlaceholder) as Promise<HTMLTextAreaElement>
@@ -102,9 +115,8 @@ describe('Brief tab, the drafted round line (owners only)', () => {
 
   it('shows neither to a builder who is not an owner, and reads no draft', async () => {
     setViewerRole('builder', { round_draft_pending_id: 'd1' })
-    renderView()
-    await pasteBox()
-    await new Promise((r) => setTimeout(r, 30))
+    const client = renderView()
+    await settled(client, queryKeys.resolveProject('p1'))
     expect(screen.queryByRole('button', { name: copy.rounds.desk.draftNow })).toBeNull()
     expect(screen.queryByText(/waits for your approval/)).toBeNull()
     expect(draftReads()).toBe(0)
@@ -127,11 +139,13 @@ describe('Brief tab, ?draft=<id>', () => {
       release = resolve
     })
     search = 'draft=d1'
-    renderView()
+    const client = renderView()
     const box = await pasteBox()
+    // The draft is being read (held back) when the owner types.
+    await waitFor(() => expect(draftReads()).toBe(1))
     fireEvent.change(box, { target: { value: 'my own text' } })
     release()
-    await new Promise((r) => setTimeout(r, 50))
+    await settled(client, queryKeys.roundDraft('d1'))
     expect((await pasteBox()).value).toBe('my own text')
     expect(replace).not.toHaveBeenCalled()
   })
@@ -143,23 +157,25 @@ describe('Brief tab, ?draft=<id>', () => {
     // The address is rewritten without draft; the box is then cleared by hand.
     search = 'draft=d1'
     fireEvent.change(await pasteBox(), { target: { value: '' } })
-    await new Promise((r) => setTimeout(r, 50))
+    // The draft is cached, so a second load would happen within this render.
+    await act(async () => {})
     expect((await pasteBox()).value).toBe('')
     expect(replace).toHaveBeenCalledTimes(1)
   })
 
-  it('does nothing for a 403, a 404 or an empty payload', async () => {
+  it("does nothing for a 403, a 404, an empty payload, a closed draft or another brief's draft", async () => {
     for (const answer of [
       { status: 403, body: { error: 'Forbidden' } },
       { status: 404, body: { error: 'Not found' } },
       draftAnswer(''),
+      draftAnswer(DRAFT_PAYLOAD, 'applied'),
+      draftAnswer(DRAFT_PAYLOAD, 'pending', 'p2'),
     ]) {
       answers['/api/rounds/d1'] = answer
       search = 'draft=d1'
       replace.mockClear()
-      renderView()
-      await waitFor(() => expect(draftReads()).toBeGreaterThan(0))
-      await new Promise((r) => setTimeout(r, 30))
+      const client = renderView()
+      await settled(client, queryKeys.roundDraft('d1'))
       expect((await pasteBox()).value).toBe('')
       expect(replace).not.toHaveBeenCalled()
       cleanup()
@@ -170,9 +186,8 @@ describe('Brief tab, ?draft=<id>', () => {
   it('does not read the draft for a viewer who is not an owner', async () => {
     setViewerRole('builder')
     search = 'draft=d1'
-    renderView()
-    await pasteBox()
-    await new Promise((r) => setTimeout(r, 30))
+    const client = renderView()
+    await settled(client, queryKeys.resolveProject('p1'))
     expect(draftReads()).toBe(0)
     expect((await pasteBox()).value).toBe('')
     expect(replace).not.toHaveBeenCalled()

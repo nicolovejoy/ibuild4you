@@ -3,7 +3,7 @@
 // Dismiss, and the "Draft the round now" button with one sentence per outcome.
 // The real hooks run; only the network is scripted.
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, waitFor, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import { RoundDraftLine } from '../RoundDraftLine'
@@ -12,7 +12,8 @@ import { copy } from '@/lib/copy'
 const t = copy.rounds.desk
 
 type Answer = { status: number; body: unknown }
-let draftRead: Answer
+// What GET /api/rounds/<id> answers, by draft id.
+let draftReads: Record<string, Answer>
 let draftPost: Answer | Promise<Answer>
 let dismissPost: Answer
 
@@ -23,18 +24,24 @@ const apiFetch = vi.fn(async (url: string, init?: { method?: string; body?: stri
     return new Response(JSON.stringify(body), { status })
   }
   if (url === '/api/rounds' && method === 'POST') return answer(draftPost)
-  if (url === '/api/rounds/d1/dismiss' && method === 'POST') return answer(dismissPost)
-  if (url === '/api/rounds/d1') return answer(draftRead)
+  if (url === '/api/rounds/d1/dismiss' && method === 'POST') {
+    // A dismiss that went through, or that found the draft already closed (409),
+    // leaves the draft dismissed: the refetch that follows reads that.
+    if (dismissPost.status === 200 || dismissPost.status === 409) draftReads.d1 = view('dismissed')
+    return answer(dismissPost)
+  }
+  const read = url.match(/^\/api\/rounds\/(\w+)$/)
+  if (read && draftReads[read[1]]) return answer(draftReads[read[1]])
   return new Response('{}', { status: 404 })
 })
 vi.mock('@/lib/firebase/api-fetch', () => ({
   apiFetch: (...a: [string, { method?: string; body?: string }?]) => apiFetch(...a),
 }))
 
-const view = (state: string, created_at = '2026-12-04T03:30:00.000Z') => ({
+const view = (state: string, created_at = '2026-12-04T03:30:00.000Z', id = 'd1') => ({
   status: 200,
   body: {
-    draft: { id: 'd1', project_id: 'p1', state, created_at },
+    draft: { id, project_id: 'p1', state, created_at },
     project: { slug: 'shapes', title: 'Shapes', requester_first_name: 'Danny' },
   },
 })
@@ -42,19 +49,29 @@ const view = (state: string, created_at = '2026-12-04T03:30:00.000Z') => ({
 function renderLine(pendingId: string | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
-  render(
+  const tree = (id: string | null) => (
     <QueryClientProvider client={client}>
-      <RoundDraftLine projectId="p1" pendingId={pendingId} />
+      <RoundDraftLine projectId="p1" pendingId={id} />
     </QueryClientProvider>
   )
-  return { invalidate }
+  const { rerender } = render(tree(pendingId))
+  // What the project read does when the pointer moves.
+  return { client, invalidate, setPendingId: (id: string | null) => rerender(tree(id)) }
+}
+
+// The draft read has been answered (either way) and the page has had its render.
+async function draftReadSettled(client: QueryClient, id: string) {
+  await waitFor(() =>
+    expect(['success', 'error']).toContain(client.getQueryState(['round-draft', id])?.status)
+  )
+  await act(async () => {})
 }
 
 const press = () => fireEvent.click(screen.getByRole('button', { name: t.draftNow }))
 
 beforeEach(() => {
   apiFetch.mockClear()
-  draftRead = view('pending')
+  draftReads = { d1: view('pending') }
   draftPost = { status: 200, body: { draft_id: 'd2', state: 'pending', reused: false } }
   dismissPost = { status: 200, body: { draft_id: 'd1', state: 'dismissed' } }
 })
@@ -73,17 +90,15 @@ describe('RoundDraftLine, the waiting line', () => {
   })
 
   it('shows no waiting line when the draft is not pending', async () => {
-    draftRead = view('applied')
-    renderLine('d1')
-    await waitFor(() => expect(apiFetch).toHaveBeenCalledWith('/api/rounds/d1'))
-    await new Promise((r) => setTimeout(r, 20))
+    draftReads.d1 = view('applied')
+    const { client } = renderLine('d1')
+    await draftReadSettled(client, 'd1')
     expect(screen.queryByText(/waits for your approval/)).toBeNull()
     expect(screen.queryByRole('button', { name: t.dismiss })).toBeNull()
   })
 
   it('reads no draft and shows no waiting line when nothing is pending', async () => {
     renderLine(null)
-    await new Promise((r) => setTimeout(r, 20))
     expect(apiFetch).not.toHaveBeenCalled()
     expect(screen.queryByText(/waits for your approval/)).toBeNull()
     expect(screen.getByRole('button', { name: t.draftNow })).toBeTruthy()
@@ -102,6 +117,36 @@ describe('RoundDraftLine, the waiting line', () => {
     expect(apiFetch).toHaveBeenCalledWith('/api/rounds/d1/dismiss', { method: 'POST' })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['resolveProject'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['projects'] })
+  })
+})
+
+describe('RoundDraftLine, Dismiss', () => {
+  it('shows the line for a later pending draft after another was dismissed', async () => {
+    draftReads.d2 = view('pending', '2026-12-04T20:00:00.000Z', 'd2')
+    const { setPendingId } = renderLine('d1')
+    fireEvent.click(await screen.findByRole('button', { name: t.dismiss }))
+    await waitFor(() => expect(screen.queryByText(/waits for your approval/)).toBeNull())
+
+    // The project now points at the next draft.
+    setPendingId('d2')
+    expect(await screen.findByText(t.waiting('Dec 4'))).toBeTruthy()
+    expect(screen.getByRole('link', { name: t.review }).getAttribute('href')).toBe('/rounds/d2')
+  })
+
+  it('says the dismiss did not go through when it fails, and keeps the line', async () => {
+    dismissPost = { status: 500, body: { error: 'boom' } }
+    renderLine('d1')
+    fireEvent.click(await screen.findByRole('button', { name: t.dismiss }))
+    expect(await screen.findByText(t.dismissFailed)).toBeTruthy()
+    expect(screen.getByText(/waits for your approval/)).toBeTruthy()
+  })
+
+  it('shows no failure for a 409: the draft is read again and the line goes', async () => {
+    dismissPost = { status: 409, body: { error: 'not pending' } }
+    renderLine('d1')
+    fireEvent.click(await screen.findByRole('button', { name: t.dismiss }))
+    await waitFor(() => expect(screen.queryByText(/waits for your approval/)).toBeNull())
+    expect(screen.queryByText(t.dismissFailed)).toBeNull()
   })
 })
 
@@ -178,5 +223,31 @@ describe('RoundDraftLine, Draft the round now', () => {
     renderLine()
     press()
     expect(await screen.findByText(t.error)).toBeTruthy()
+  })
+
+  it('reads the project again after a pending answer, so the waiting line appears at once', async () => {
+    const { invalidate } = renderLine()
+    press()
+    await screen.findByText(t.ready)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['resolveProject'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['projects'] })
+  })
+
+  it('does not read the project again after an answer that made no draft', async () => {
+    draftPost = { status: 200, body: { state: 'failed', message: 'no brief' } }
+    const { invalidate } = renderLine()
+    press()
+    await screen.findByText(t.failed('no brief'))
+    expect(invalidate).not.toHaveBeenCalled()
+  })
+
+  it('shows one Review link for a draft the waiting line already shows', async () => {
+    draftPost = { status: 200, body: { draft_id: 'd1', state: 'pending', reused: true } }
+    renderLine('d1')
+    await screen.findByText(t.waiting('Dec 3'))
+    press()
+    // The result sentence stays; its own Review link goes.
+    expect(await screen.findByText(t.alreadyWaiting)).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: t.review })).toHaveLength(1)
   })
 })
