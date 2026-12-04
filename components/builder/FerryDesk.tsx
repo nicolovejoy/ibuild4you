@@ -37,6 +37,7 @@ type FerryDeskProps = {
   textareaRef?: React.Ref<HTMLTextAreaElement>
   notices?: React.ReactNode // post-import notes, shown right under the actions
   openQuestions?: React.ReactNode // maker-owned open risks card (#220)
+  roundDraft?: React.ReactNode // the drafted-round line, under the stamp cards (owners only)
   children: React.ReactNode // Details body
 }
 
@@ -108,6 +109,7 @@ export function FerryDesk({
   textareaRef,
   notices,
   openQuestions,
+  roundDraft,
   children,
 }: FerryDeskProps) {
   // Collapsed by default: the ferry loop is the page; the brief, history,
@@ -200,6 +202,8 @@ export function FerryDesk({
           hot={maker.newerThanPaste}
         />
       </div>
+
+      {roundDraft}
 
       {pasteStatusLine && (
         <p

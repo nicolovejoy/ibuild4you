@@ -1141,6 +1141,21 @@ export const copy = {
       // An answer the page cannot read.
       http: (status: number) => `The server answered with status ${status}.`,
     },
+    // The Brief tab's line about a drafted round (builders only, so English).
+    desk: {
+      // `day` is a calendar day in Pacific time, like "Dec 3".
+      waiting: (day: string) => `A drafted round waits for your approval, made ${day}.`,
+      review: 'Review',
+      dismiss: 'Dismiss',
+      draftNow: 'Draft the round now',
+      drafting: 'Drafting… this can take a few minutes.',
+      ready: 'A draft is ready.',
+      alreadyWaiting: 'A draft is already waiting.',
+      failed: (message: string) => `No draft was made: ${message}`,
+      busy: 'A draft is already being made. Try again in a few minutes.',
+      dailyCap: 'Three drafts have been made for this brief today. The next one is possible tomorrow.',
+      error: 'The draft did not go through.',
+    },
   },
 
   // --- General ---

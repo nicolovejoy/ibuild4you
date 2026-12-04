@@ -5,6 +5,7 @@ import { useApproval } from '@/lib/hooks/useApproval'
 import { ProjectNotFoundError, useClaimProject, useResolveProject } from '@/lib/query/hooks'
 import { useRouter, useParams, useSearchParams } from 'next/navigation'
 import { useEffect } from 'react'
+import { loginHref } from '@/lib/auth/redirect'
 import Link from 'next/link'
 import { BuilderProjectView } from '@/components/builder/BuilderProjectView'
 import { MakerProjectView } from '@/components/maker/MakerProjectView'
@@ -33,7 +34,11 @@ export default function ProjectPage() {
   const claimProject = useClaimProject()
 
   useEffect(() => {
-    if (!authLoading && !isAuthenticated) router.push('/auth/login')
+    // Keeps the address (and so ?draft=) through sign-in. replace, not push:
+    // the login entry does not stay in history.
+    if (!authLoading && !isAuthenticated) {
+      router.replace(loginHref(window.location.pathname + window.location.search))
+    }
   }, [authLoading, isAuthenticated, router])
 
   useEffect(() => {

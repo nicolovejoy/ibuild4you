@@ -20,20 +20,24 @@ vi.mock('@/lib/firebase/api-fetch', () => ({ apiFetch: (...a: [string]) => apiFe
 // user object per render re-runs the page's auto-claim effect on every render:
 // the claim then loops (255 calls in one test), which starved the worker in CI
 // and timed the "after the brief has loaded" tests out.
+// `signedIn` is flipped by the sign-in redirect test; the auth object stays one value per state.
+const authState = vi.hoisted(() => ({ signedIn: true }))
 vi.mock('@/lib/hooks/useAuth', () => {
-  const auth = {
+  const signedIn = {
     user: { uid: 'u1', email: 'viewer@example.com' },
     loading: false,
     isAuthenticated: true,
     signOut: vi.fn(),
   }
-  return { useAuth: () => auth }
+  const signedOut = { user: null, loading: false, isAuthenticated: false, signOut: vi.fn() }
+  return { useAuth: () => (authState.signedIn ? signedIn : signedOut) }
 })
 vi.mock('@/lib/hooks/useApproval', () => ({
   useApproval: () => ({ approved: true, loading: false }),
 }))
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useRouter: () => router,
   useParams: () => ({ id: 'gone-brief' }),
   useSearchParams: () => new URLSearchParams(''),
 }))
@@ -61,8 +65,24 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 beforeEach(() => {
   apiFetch.mockReset()
+  router.push.mockReset()
+  router.replace.mockReset()
+  authState.signedIn = true
 })
 afterEach(cleanup)
+
+describe('ProjectPage when nobody is signed in', () => {
+  it('sends the visitor to sign-in and back to this address, query included', () => {
+    authState.signedIn = false
+    window.history.replaceState(null, '', '/projects/cafe?draft=d1')
+    apiFetch.mockImplementation(() => new Promise(() => {}))
+    renderPage()
+
+    expect(router.replace).toHaveBeenCalledWith('/auth/login?redirectTo=%2Fprojects%2Fcafe%3Fdraft%3Dd1')
+    expect(router.push).not.toHaveBeenCalled()
+    window.history.replaceState(null, '', '/')
+  })
+})
 
 describe('ProjectPage when the brief cannot be shown', () => {
   it('says the brief was not found, links to the dashboard, and asks only once on a 404', async () => {

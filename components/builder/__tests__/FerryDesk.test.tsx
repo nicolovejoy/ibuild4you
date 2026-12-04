@@ -584,4 +584,9 @@ describe('copy: preview wording', () => {
     expect(copy.brief.wholeRewriteRemoves(['A', 'B', 'C'])).toBe('Whole rewrite: removes 3 decisions: "A", "B", "C"')
     expect(copy.brief.wholeRewriteRemoves(['A'])).toBe('Whole rewrite: removes 1 decision: "A"')
   })
+
+  it('renders the roundDraft slot', () => {
+    renderDesk({ roundDraft: <p data-testid="round-draft-slot">A drafted round waits</p> })
+    expect(screen.getByTestId('round-draft-slot')).toBeTruthy()
+  })
 })
