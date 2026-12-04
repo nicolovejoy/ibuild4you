@@ -9,6 +9,7 @@ export type AnthropicRoute =
   | 'welcome'
   | 'prep.generate'
   | 'integration.chat'
+  | 'round.curate'
 
 export interface LogAnthropicCallParams {
   project_id: string
