@@ -21,5 +21,5 @@ export async function ownerEmails(db: Firestore, projectId: string): Promise<str
     const email = normalizeEmail(d.email as string | undefined)
     if (email) emails.add(email)
   }
-  return emails.size > 0 ? [...emails] : NOTIFICATION_EMAILS
+  return emails.size > 0 ? [...emails] : [...NOTIFICATION_EMAILS]
 }

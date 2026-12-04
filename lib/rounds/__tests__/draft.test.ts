@@ -31,6 +31,11 @@ vi.mock('../failure-email', async (orig) => ({
   ...(await orig<typeof import('../failure-email')>()),
   sendRoundFailureEmail: (...a: unknown[]) => sendRoundFailureEmail(...a),
 }))
+const validateSubmission = vi.fn()
+vi.mock('../validate', async (orig) => ({
+  ...(await orig<typeof import('../validate')>()),
+  validateSubmission: (...a: unknown[]) => validateSubmission(...a),
+}))
 vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
 
 import { draftRound } from '../draft'
@@ -117,12 +122,16 @@ const run = (client: CuratorClient, trigger: 'manual' | 'cron' = 'manual') =>
 const project = () => fake.get('projects', 'p1')!
 const events = () => logs.map((l) => JSON.parse(l) as Record<string, unknown>)
 
-beforeEach(() => {
+beforeEach(async () => {
   fake = createFakeFirestore()
   logs = []
   vi.spyOn(console, 'log').mockImplementation((line: string) => {
     logs.push(line)
   })
+  // The real check unless a test makes it throw.
+  const realValidate = (await vi.importActual<typeof import('../validate')>('../validate'))
+    .validateSubmission
+  validateSubmission.mockReset().mockImplementation(realValidate)
   buildPrepForProject.mockReset().mockResolvedValue(prep())
   getLatestBriefDoc.mockReset().mockResolvedValue({ id: 'b1', data: () => ({ version: 4 }) })
   listUnfoldedNotes.mockReset().mockResolvedValue([{ id: 'n1' }])
@@ -345,6 +354,24 @@ describe('draftRound: failures after the model', () => {
     expect(project().round_draft_running_until).toBeNull()
   })
 
+  it('a check that throws after a paid call is a failed invalid_payload draft that keeps the cost', async () => {
+    validateSubmission.mockImplementation(() => {
+      throw new Error('preview blew up')
+    })
+    const r = await run(answering(goodAnswer).client)
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'failed', code: 'invalid_payload' })
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('failed')
+    expect(d.cost_usd).toBeGreaterThan(0)
+    expect(d.model).toBe(CURATOR_MODEL)
+    expect(d.usage).toMatchObject({ input_tokens: 1000, output_tokens: 200 })
+    expect((d.error as { code: string; message: string }).code).toBe('invalid_payload')
+    expect((d.error as { message: string }).message).toContain('preview blew up')
+    expect(project().round_draft_running_until).toBeNull()
+    expect(project().round_draft_pending_id ?? null).toBeNull()
+  })
+
   it('cron with no owner rows and a send that throws is still a 200 failed draft', async () => {
     ownerEmails.mockResolvedValue(['ops@example.com'])
     sendRoundFailureEmail.mockRejectedValue(new Error('resend 500'))
@@ -385,10 +412,10 @@ describe('draftRound: reservation', () => {
     expect(stream).not.toHaveBeenCalled()
     expect(buildPrepForProject).not.toHaveBeenCalled()
     expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 3 })
-    expect(events().find((e) => e.event === 'round_draft_skipped')).toMatchObject({
-      project_id: 'p1',
-      reason: 'daily_cap',
-    })
+    // One line, written after the reservation transaction returned.
+    expect(events().filter((e) => e.event === 'round_draft_skipped')).toEqual([
+      { event: 'round_draft_skipped', project_id: 'p1', reason: 'daily_cap' },
+    ])
   })
 
   it('counts from zero on a new Pacific day', async () => {

@@ -71,7 +71,11 @@ export async function draftRound(
   }
 
   const reserved = await reserveCall(db, projectId, opts.now, liveStamp)
-  if ('result' in reserved) return reserved.result
+  if ('result' in reserved) {
+    // Logged here, not in the transaction body: a retried transaction would log twice.
+    if (reserved.skipped) log('round_draft_skipped', { project_id: projectId, reason: reserved.skipped })
+    return reserved.result
+  }
 
   // From here the call slot is spent and `round_draft_running_until` is set.
   // Success and failure clear it in their own writes; an unexpected throw
@@ -91,7 +95,7 @@ async function reserveCall(
   projectId: string,
   now: Date,
   liveStamp: Required<PrepStamp>
-): Promise<{ result: DraftResult } | Reserved> {
+): Promise<{ result: DraftResult; skipped?: string } | Reserved> {
   const projectRef = db.collection('projects').doc(projectId)
   return db.runTransaction(async (tx) => {
     const projectSnap = await tx.get(projectRef)
@@ -135,8 +139,7 @@ async function reserveCall(
     const spent = callsToday(project, now)
     if (spent >= ROUND_DAILY_CALL_CAP) {
       if (Object.keys(projectPatch).length > 0) tx.update(projectRef, projectPatch)
-      log('round_draft_skipped', { project_id: projectId, reason: 'daily_cap' })
-      return { result: { status: 429, body: { error: 'daily_cap' } } }
+      return { result: { status: 429, body: { error: 'daily_cap' } }, skipped: 'daily_cap' }
     }
 
     tx.update(projectRef, {
@@ -172,6 +175,8 @@ async function makeDraft(
   }
 
   const memory = await readCuratorMemory(db, projectId)
+  // Read before the call: anything that throws after it would lose a paid draft.
+  const nextStep = await guessNextStep(db, projectId, project, prep)
   const curated = await callCurator({
     client: opts.client,
     projectId,
@@ -187,15 +192,27 @@ async function makeDraft(
     })
   }
 
-  // The dry run and the stamp describe the prep's own brief, never a second read.
-  const checked = validateSubmission({
-    input: curated.input,
-    stamp: prep.stamp,
-    liveBrief: prep.currentBrief,
-    liveVersion: prep.stamp.brief_version,
-    currentMode: project.session_mode as 'discover' | 'converge' | undefined,
-    memory,
-  })
+  // The call is paid for. If checking its answer throws, keep the cost as a
+  // failed draft instead of losing it to a 500.
+  let checked: ReturnType<typeof validateSubmission>
+  try {
+    // The dry run and the stamp describe the prep's own brief, never a second read.
+    checked = validateSubmission({
+      input: curated.input,
+      stamp: prep.stamp,
+      liveBrief: prep.currentBrief,
+      liveVersion: prep.stamp.brief_version,
+      currentMode: project.session_mode as 'discover' | 'converge' | undefined,
+      memory,
+    })
+  } catch (err) {
+    return recordFailure(ctx, {
+      code: 'invalid_payload',
+      message: `The answer could not be checked: ${err instanceof Error ? err.message : String(err)}`,
+      usage: curated.usage,
+      costUsd: curated.costUsd,
+    })
+  }
   if (!checked.ok) {
     return recordFailure(ctx, {
       code: checked.code,
@@ -214,7 +231,7 @@ async function makeDraft(
     curator_notes: checked.curatorNotes,
     memory_updates: checked.memory.accepted,
     memory_refused: checked.memory.refused,
-    next_step: await guessNextStep(db, projectId, project, prep),
+    next_step: nextStep,
     model: CURATOR_MODEL,
     cost_usd: curated.costUsd,
     warnings: checked.warnings,

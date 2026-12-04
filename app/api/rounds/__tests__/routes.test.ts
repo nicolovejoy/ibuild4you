@@ -90,6 +90,31 @@ describe('POST /api/rounds', () => {
     expect(opts.client).toBe(fakeClient)
   })
 
+  it('passes a 409 in_progress through', async () => {
+    mockDraftRound.mockResolvedValue({ status: 409, body: { error: 'in_progress' } })
+    const res = await POST(postReq({ project_id: 'p1' }))
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'in_progress' })
+  })
+
+  it('logs one round_draft_route_failed line and answers 500 when draftRound throws', async () => {
+    mockDraftRound.mockRejectedValue(new Error('firestore down'))
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const res = await POST(postReq({ project_id: 'p1' }))
+      expect(res.status).toBe(500)
+      expect(await res.json()).toEqual({ error: 'Internal error' })
+      expect(errorSpy).toHaveBeenCalledTimes(1)
+      expect(JSON.parse(errorSpy.mock.calls[0][0] as string)).toEqual({
+        event: 'round_draft_route_failed',
+        project_id: 'p1',
+        error: 'firestore down',
+      })
+    } finally {
+      errorSpy.mockRestore()
+    }
+  })
+
   it('returns a pending draft with 200', async () => {
     mockDraftRound.mockResolvedValue({
       status: 200,

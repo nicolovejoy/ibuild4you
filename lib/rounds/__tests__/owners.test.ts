@@ -35,6 +35,13 @@ describe('ownerEmails', () => {
     expect(await ownerEmails(db, 'p1')).toEqual(NOTIFICATION_EMAILS)
   })
 
+  it('returns a copy of the fallback, not the shared array', async () => {
+    const db = fakeDb([])
+    const emails = await ownerEmails(db, 'p1')
+    expect(emails).toEqual(NOTIFICATION_EMAILS)
+    expect(emails).not.toBe(NOTIFICATION_EMAILS)
+  })
+
   it('falls back when every owner row is removed', async () => {
     const db = fakeDb([{ project_id: 'p1', role: 'owner', email: 'a@x.com', removed_at: 'x' }])
     expect(await ownerEmails(db, 'p1')).toEqual(NOTIFICATION_EMAILS)

@@ -12,8 +12,11 @@ import {
   CURATOR_PREAMBLE,
   SUBMIT_ROUND_TOOL,
   buildCuratorSystemPrompt,
+  CURATOR_TIMEOUT_MS,
   callCurator,
+  newCuratorClient,
   type CuratorClient,
+  type CuratorStreamOptions,
 } from '../curator'
 import { NEXT_CONVO_DISCUSSION_CLOSING, NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
 import type { MemoryName } from '../types'
@@ -41,18 +44,21 @@ function toolUse(input: Record<string, unknown>, id = 'tu_1'): Anthropic.Content
 function fakeClient(result: Anthropic.Message | Error): {
   client: CuratorClient
   calls: Anthropic.MessageStreamParams[]
+  options: (CuratorStreamOptions | undefined)[]
 } {
   const calls: Anthropic.MessageStreamParams[] = []
+  const options: (CuratorStreamOptions | undefined)[] = []
   const client: CuratorClient = {
     messages: {
-      stream(params) {
+      stream(params, opts) {
         calls.push(params)
+        options.push(opts)
         if (result instanceof Error) throw result
         return { finalMessage: async () => result }
       },
     },
   }
-  return { client, calls }
+  return { client, calls, options }
 }
 
 const args = (client: CuratorClient) => ({
@@ -80,6 +86,51 @@ describe('the request', () => {
     expect('temperature' in p).toBe(false)
     expect(JSON.stringify(p)).not.toContain('cache_control')
     expect(p.messages).toEqual([{ role: 'user', content: 'the prep text' }])
+  })
+})
+
+describe('the deadline', () => {
+  // The client's own `timeout` stops timing once the response headers arrive,
+  // which for a stream is almost at once. Only a signal bounds the whole read.
+  it('passes an abort signal to the stream call', async () => {
+    const { client, options } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    await callCurator(args(client))
+    expect(options[0]?.signal).toBeInstanceOf(AbortSignal)
+    expect(options[0]?.signal?.aborted).toBe(false)
+  })
+
+  it('ends as a failure when the signal aborts the read', async () => {
+    const client: CuratorClient = {
+      messages: {
+        stream: (_params, opts) => ({
+          finalMessage: async () => {
+            if (opts?.signal?.aborted) throw new Error('Request was aborted.')
+            throw new Error('the signal should already have fired')
+          },
+        }),
+      },
+    }
+    // A signal already aborted stands in for the 240 s deadline passing.
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort())
+    try {
+      const r = await callCurator(args(client))
+      expect(r.ok).toBe(false)
+      if (!r.ok) {
+        expect(r.usage).toBeNull()
+        expect(r.message).toContain('aborted')
+      }
+      expect(timeout).toHaveBeenCalledWith(CURATOR_TIMEOUT_MS)
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+})
+
+describe('newCuratorClient', () => {
+  it('is built with the 240 s timeout and no retries', () => {
+    const client = newCuratorClient() as unknown as { timeout: number; maxRetries: number }
+    expect(client.timeout).toBe(240_000)
+    expect(client.maxRetries).toBe(0)
   })
 })
 

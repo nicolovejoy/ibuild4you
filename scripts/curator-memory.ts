@@ -52,6 +52,15 @@ if (command === 'put') {
   if (!from) usage('Pass --from PATH.')
   if (by !== 'seed' && by !== 'builder') usage('--by is seed or builder.')
 }
+// Read the file now, so a wrong path fails at once with no credentials needed.
+let putText = ''
+if (command === 'put') {
+  try {
+    putText = readFileSync(from!, 'utf8')
+  } catch (err) {
+    usage(`Cannot read --from ${from}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
 const file = fileArg as MemoryName
 
 // Credentials load only now, after the arguments passed.
@@ -99,7 +108,7 @@ if (command === 'get') {
     console.log(`v${r.version}${live}  ${r.updated_at}  by ${r.updated_by}  ${String(r.text ?? '').length} characters`)
   }
 } else {
-  const text = readFileSync(from!, 'utf8')
+  const text = putText
   console.log(text)
   console.log(`\n--- ${file}: ${text.length} characters (cap ${MEMORY_FILE_CAP} per file, ${MEMORY_TOTAL_CAP} for the three)`)
 

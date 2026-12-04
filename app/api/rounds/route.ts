@@ -29,10 +29,21 @@ export async function POST(request: Request) {
   const roleCheck = requireRole(role, 'owner')
   if (roleCheck) return roleCheck
 
-  const result = await draftRound(db, projectId, {
-    trigger: 'manual',
-    now: new Date(),
-    client: newCuratorClient(),
-  })
-  return NextResponse.json(result.body, { status: result.status })
+  try {
+    const result = await draftRound(db, projectId, {
+      trigger: 'manual',
+      now: new Date(),
+      client: newCuratorClient(),
+    })
+    return NextResponse.json(result.body, { status: result.status })
+  } catch (err) {
+    console.error(
+      JSON.stringify({
+        event: 'round_draft_route_failed',
+        project_id: projectId,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    )
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 })
+  }
 }

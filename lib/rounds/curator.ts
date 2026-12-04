@@ -204,15 +204,25 @@ export const SUBMIT_ROUND_TOOL: Anthropic.Tool = {
   },
 }
 
+// The one request option the call passes (the SDK's own RequestOptions is not
+// exported from its public paths).
+export type CuratorStreamOptions = { signal?: AbortSignal }
+
 // The part of the SDK client the call uses, so a test can pass a fake.
 export type CuratorClient = {
   messages: {
-    stream(params: Anthropic.MessageStreamParams): { finalMessage(): Promise<Anthropic.Message> }
+    stream(
+      params: Anthropic.MessageStreamParams,
+      options?: CuratorStreamOptions
+    ): { finalMessage(): Promise<Anthropic.Message> }
   }
 }
 
 // One client for the route and the cron. No retries: a retry would double the
-// wait, and the daily call cap counts attempts.
+// wait, and the daily call cap counts attempts. The `timeout` here only covers
+// the wait for the response headers (the SDK clears its timer when `fetch`
+// resolves, which for a stream is early), so `callCurator` also passes a
+// deadline signal that bounds the whole read.
 export function newCuratorClient(): CuratorClient {
   return new Anthropic({
     apiKey: process.env.ANTHROPIC_API_KEY,
@@ -238,15 +248,19 @@ export async function callCurator(args: {
   const start = Date.now()
   let msg: Anthropic.Message
   try {
-    const stream = args.client.messages.stream({
-      model: CURATOR_MODEL,
-      max_tokens: CURATOR_MAX_TOKENS,
-      output_config: { effort: 'medium' },
-      system: buildCuratorSystemPrompt(args.memory),
-      messages: [{ role: 'user', content: args.userContent }],
-      tools: [SUBMIT_ROUND_TOOL],
-      tool_choice: { type: 'auto' },
-    })
+    const stream = args.client.messages.stream(
+      {
+        model: CURATOR_MODEL,
+        max_tokens: CURATOR_MAX_TOKENS,
+        output_config: { effort: 'medium' },
+        system: buildCuratorSystemPrompt(args.memory),
+        messages: [{ role: 'user', content: args.userContent }],
+        tools: [SUBMIT_ROUND_TOOL],
+        tool_choice: { type: 'auto' },
+      },
+      // The deadline for the whole stream; an abort throws like any stream error.
+      { signal: AbortSignal.timeout(CURATOR_TIMEOUT_MS) }
+    )
     msg = await stream.finalMessage()
   } catch (err) {
     return {
