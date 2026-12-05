@@ -141,8 +141,9 @@ export function FerryDesk({
           : null
 
   // Which brief version the pasted payload was prepped from, shown before
-  // Import so a stale paste is visible up front. Nothing when the box is
-  // empty, the JSON doesn't parse yet, or there is no prep stamp.
+  // Import, and not while an import runs, so a stale paste is visible up
+  // front. Nothing when the box is empty, the JSON doesn't parse yet, or
+  // there is no prep stamp.
   const pasteVersionLine = useMemo(() => {
     if (pasteValue.trim() === '' || briefVersion == null) return null
     const parsed = parseNextConvoPayload(pasteValue)
@@ -158,6 +159,12 @@ export function FerryDesk({
     () => pastePreviewLines(pasteValue, briefContent, briefVersion),
     [pasteValue, briefContent, briefVersion]
   )
+
+  // The lines under the box describe a paste not yet imported. While an import
+  // runs they would be recomputed against the brief that import just saved (its
+  // save refetches the brief before the project PATCH answers) and flash a false
+  // "Brief moved …" until the box clears. The builder read them before pressing.
+  const showPasteLines = !importing
 
   // The page-level useEscapeBack ignores keydowns inside a textarea, so the
   // paste box handles Escape itself: empty box → leave, filled box → blur
@@ -224,7 +231,7 @@ export function FerryDesk({
         className="w-full min-h-[55vh] rounded-lg border border-brand-line-strong bg-white p-3 font-mono text-sm focus:border-brand-navy focus:outline-none"
       />
 
-      {pasteVersionLine && (
+      {showPasteLines && pasteVersionLine && (
         <p
           data-testid="paste-version"
           className={`text-sm ${pasteVersionLine.stale ? 'font-medium text-amber-700' : 'text-brand-ink-soft'}`}
@@ -233,18 +240,19 @@ export function FerryDesk({
         </p>
       )}
 
-      {previewLines.map((line) => (
-        <p
-          key={line.id}
-          data-testid={`paste-${line.id}`}
-          className={`text-sm ${line.warn ? 'font-medium text-amber-700' : 'text-brand-ink-soft'}`}
-        >
-          {line.text}
-        </p>
-      ))}
+      {showPasteLines &&
+        previewLines.map((line) => (
+          <p
+            key={line.id}
+            data-testid={`paste-${line.id}`}
+            className={`text-sm ${line.warn ? 'font-medium text-amber-700' : 'text-brand-ink-soft'}`}
+          >
+            {line.text}
+          </p>
+        ))}
 
       {/* What the one press also does, in place of the Start window's review. */}
-      {followUp.kind !== 'none' && pasteValue.trim() !== '' && (
+      {showPasteLines && followUp.kind !== 'none' && pasteValue.trim() !== '' && (
         <p data-testid="paste-follow-up" className="text-sm text-brand-ink-soft">
           {followUp.kind === 'start'
             ? copy.brief.followUpStartLine(followUp.sessionNumber, followUp.names)

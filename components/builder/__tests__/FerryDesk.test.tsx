@@ -590,3 +590,37 @@ describe('copy: preview wording', () => {
     expect(screen.getByTestId('round-draft-slot')).toBeTruthy()
   })
 })
+
+// --- While an import runs ---
+
+describe('FerryDesk while importing', () => {
+  // The desk is at brief v4 (renderDesk's default); the paste was prepped from v3,
+  // which is what the desk sees once the import's own brief save has refetched.
+  const stalePatch = JSON.stringify({
+    _prep_stamp: { brief_version: 3, note_ids: [] },
+    brief_patch: { features: ['x'] },
+  })
+  const followUp = { kind: 'start' as const, sessionNumber: 32, names: 'Danny' }
+
+  it('shows no version, preview or follow-up line while importing', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: true })
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByTestId('paste-not-evaluated')).toBeNull()
+    expect(screen.queryByTestId('paste-follow-up')).toBeNull()
+    expect(screen.queryByText(copy.brief.patchNotEvaluated)).toBeNull()
+  })
+
+  it('shows them again once the import is over and the text is still in the box', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: false })
+    expect(screen.getByTestId('paste-version')).toBeTruthy()
+    expect(screen.getByTestId('paste-not-evaluated')).toBeTruthy()
+    expect(screen.getByTestId('paste-follow-up').textContent).toBe(
+      'Then starts conversation 32 and emails Danny.'
+    )
+  })
+
+  it('still shows an import error while importing is false', () => {
+    renderDesk({ pasteValue: stalePatch, pasteError: 'Failed to save', importing: false })
+    expect(screen.getByText('Failed to save')).toBeTruthy()
+  })
+})
