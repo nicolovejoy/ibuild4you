@@ -117,6 +117,11 @@ try {
   grade(true, 'an old ?tab=setup link lands on Settings too')
   await shot('settings')
 
+  // A new brief starts with reminders on. Turn them off first, so both switches start off.
+  const off = await call('PATCH', '/api/projects', { project_id: projectId, auto_reminders_enabled: false })
+  grade(off.ok(), 'reminders turned off through the API before the switch check')
+  await openSettings()
+
   // 4. A switch saves on its own. Both Sam on/off settings are switches.
   grade((await samCard().getByRole('checkbox').count()) === 0, 'no checkbox left in the Sam section')
   const hide = page.getByRole('switch', { name: "Don't show the brief title in link previews" })
@@ -148,7 +153,13 @@ try {
   await page.getByLabel("Maker's language").selectOption('fr')
   await done
   grade((await project()).language === 'fr', 'the language saved')
-  grade(/French/.test(await section('Sam').innerText()), 'the Sam heading says French')
+  // The heading re-renders after the save: wait up to 5 seconds for it.
+  let samText = await section('Sam').innerText()
+  for (let i = 0; i < 25 && !/French/.test(samText); i++) {
+    await page.waitForTimeout(200)
+    samText = await section('Sam').innerText()
+  }
+  grade(/French/.test(samText), 'the Sam heading says French')
 
   // 6. Archive, reload, unarchive.
   done = saved()
