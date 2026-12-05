@@ -127,8 +127,10 @@ afterEach(() => {
 describe('Import and start the next conversation in one press', () => {
   it('imports, starts the conversation and emails the makers, with no Start window', async () => {
     await pasteOnBriefTab()
-    fireEvent.click(await screen.findByRole('button', { name: 'Import & start conversation 2' }))
+    const start = await screen.findByRole('button', { name: 'Import & start conversation 2' })
+    // The line is read before the press; it is not shown while the import runs.
     expect(screen.getByTestId('paste-follow-up').textContent).toBe('Then starts conversation 2 and emails maya.')
+    fireEvent.click(start)
 
     const line = await screen.findByTestId('import-dispatched')
     expect(line.textContent).toBe(
@@ -215,10 +217,12 @@ describe('Import into an unanswered conversation and remind in one press', () =>
 
   it('imports and emails the reminder, with no new conversation', async () => {
     await pasteOnBriefTab()
-    fireEvent.click(await screen.findByRole('button', { name: 'Import & remind maya' }))
+    const remind = await screen.findByRole('button', { name: 'Import & remind maya' })
+    // The line is read before the press; it is not shown while the import runs.
     expect(screen.getByTestId('paste-follow-up').textContent).toBe(
       'Goes into conversation 1, which maya has not answered. Then emails maya a reminder.'
     )
+    fireEvent.click(remind)
     const line = await screen.findByTestId('import-dispatched')
     expect(line.textContent).toContain('Reminder emailed to maya@example.com.')
     expect(callsTo('/api/projects/p1/email', 'POST')).toEqual([{ kind: 'reminder' }])

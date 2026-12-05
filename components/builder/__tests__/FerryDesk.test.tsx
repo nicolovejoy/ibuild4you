@@ -36,7 +36,7 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
     onCopyPrep: vi.fn(),
     onEscapeEmpty: vi.fn(),
   }
-  render(
+  const desk = (overrides: Partial<React.ComponentProps<typeof FerryDesk>>) => (
     <FerryDesk
       stamps={stamps()}
       briefVersion={4}
@@ -49,11 +49,17 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
       prepCopied={false}
       {...handlers}
       {...props}
+      {...overrides}
     >
       <p>details body</p>
     </FerryDesk>
   )
-  return handlers
+  const { rerender } = render(desk({}))
+  // rerender keeps the first call's props and applies only the overrides given.
+  return {
+    ...handlers,
+    rerender: (overrides: Partial<React.ComponentProps<typeof FerryDesk>>) => rerender(desk(overrides)),
+  }
 }
 
 describe('FerryDesk', () => {
@@ -588,5 +594,49 @@ describe('copy: preview wording', () => {
   it('renders the roundDraft slot', () => {
     renderDesk({ roundDraft: <p data-testid="round-draft-slot">A drafted round waits</p> })
     expect(screen.getByTestId('round-draft-slot')).toBeTruthy()
+  })
+})
+
+// --- While an import runs ---
+
+describe('FerryDesk while importing', () => {
+  // The desk is at brief v4 (renderDesk's default); the paste was prepped from v3,
+  // which is what the desk sees once the import's own brief save has refetched.
+  const stalePatch = JSON.stringify({
+    _prep_stamp: { brief_version: 3, note_ids: [] },
+    brief_patch: { features: ['x'] },
+  })
+  const followUp = { kind: 'start' as const, sessionNumber: 32, names: 'Danny' }
+
+  it('shows no version, preview or follow-up line while importing', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: true })
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByTestId('paste-not-evaluated')).toBeNull()
+    expect(screen.queryByTestId('paste-follow-up')).toBeNull()
+    expect(screen.queryByText(copy.brief.patchNotEvaluated)).toBeNull()
+  })
+
+  it('shows them again once the import is over and the text is still in the box', () => {
+    const { rerender } = renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: true })
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByTestId('paste-not-evaluated')).toBeNull()
+    expect(screen.queryByTestId('paste-follow-up')).toBeNull()
+
+    rerender({ importing: false })
+    expect(screen.getByTestId('paste-version')).toBeTruthy()
+    expect(screen.getByTestId('paste-not-evaluated')).toBeTruthy()
+    expect(screen.getByTestId('paste-follow-up').textContent).toBe(
+      'Then starts conversation 32 and emails Danny.'
+    )
+  })
+
+  it('still shows an import error while importing', () => {
+    renderDesk({ pasteValue: stalePatch, pasteError: 'Failed to save', importing: true })
+    expect(screen.getByText('Failed to save')).toBeTruthy()
+  })
+
+  it('still shows an import error while importing is false', () => {
+    renderDesk({ pasteValue: stalePatch, pasteError: 'Failed to save', importing: false })
+    expect(screen.getByText('Failed to save')).toBeTruthy()
   })
 })
