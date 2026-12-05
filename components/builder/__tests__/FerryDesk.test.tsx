@@ -639,4 +639,16 @@ describe('FerryDesk while importing', () => {
     renderDesk({ pasteValue: stalePatch, pasteError: 'Failed to save', importing: false })
     expect(screen.getByText('Failed to save')).toBeTruthy()
   })
+
+  // The brief of this very paste is saved and only the rest failed: the brief
+  // moved because of this paste, so the stale lines would be untrue.
+  it('shows no version or preview line once this paste has saved its brief, and keeps the follow-up line', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, pasteBriefSaved: true })
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByTestId('paste-not-evaluated')).toBeNull()
+    expect(screen.queryByText(copy.brief.patchNotEvaluated)).toBeNull()
+    expect(screen.getByTestId('paste-follow-up').textContent).toBe(
+      'Then starts conversation 32 and emails Danny.'
+    )
+  })
 })
