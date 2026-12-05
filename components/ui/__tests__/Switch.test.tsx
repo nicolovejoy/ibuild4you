@@ -78,7 +78,9 @@ describe('Switch', () => {
     )
     const track = container.querySelector('[data-switch-track]')!
     expect(track.className).toContain('bg-brand-navy')
+    expect(track.className).not.toContain('bg-brand-toggle-off')
     rerender(<Switch checked={false} onChange={() => {}} aria-label="Reminders" />)
     expect(track.className).toContain('bg-brand-toggle-off')
+    expect(track.className).not.toContain('bg-brand-navy')
   })
 })

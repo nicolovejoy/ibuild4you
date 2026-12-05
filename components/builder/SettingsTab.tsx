@@ -5,6 +5,7 @@ import { Archive, ArchiveRestore, Share2, Trash2 } from 'lucide-react'
 import { Card, CardBody } from '@/components/ui/Card'
 import { LoadingButton } from '@/components/ui/LoadingButton'
 import { StatusMessage } from '@/components/ui/StatusMessage'
+import { Switch } from '@/components/ui/Switch'
 import {
   useArchiveProject,
   useCurrentUser,
@@ -119,7 +120,6 @@ export function SettingsTab({
   }
   const reminders = reminderDetail(live, Date.now())
 
-  const checkbox = 'mt-0.5 h-4 w-4 rounded border-brand-line-strong text-brand-navy focus:ring-brand-navy'
   const field =
     'px-3 py-2 border border-brand-line-strong rounded-md text-sm bg-white focus:outline-none focus:ring-2 focus:ring-brand-navy focus:border-brand-navy'
 
@@ -177,7 +177,7 @@ export function SettingsTab({
                 </option>
               ))}
             </select>
-            <p className="text-xs text-gray-400 mt-1">{t.sam.languageHelp}</p>
+            <p className="text-xs text-brand-ink-soft mt-1">{t.sam.languageHelp}</p>
           </div>
 
           <AgentModelSelect
@@ -189,44 +189,58 @@ export function SettingsTab({
           />
 
           <div>
-            <label className="flex items-start gap-2 cursor-pointer">
-              <input
-                type="checkbox"
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <label
+                  htmlFor="sam-reminders"
+                  className="block text-sm font-medium text-gray-700 cursor-pointer"
+                >
+                  {t.sam.reminders}
+                </label>
+                <p id="sam-reminders-help" className="text-xs text-brand-ink-soft">
+                  {t.sam.remindersHelp}
+                </p>
+              </div>
+              <Switch
+                id="sam-reminders"
                 checked={autoReminders}
-                onChange={(e) => {
-                  setAutoReminders(e.target.checked)
-                  save({ auto_reminders_enabled: e.target.checked })
+                aria-describedby="sam-reminders-help"
+                onChange={(next) => {
+                  setAutoReminders(next)
+                  save({ auto_reminders_enabled: next })
                 }}
-                className={checkbox}
               />
-              <span>
-                <span className="block text-sm font-medium text-gray-700">{t.sam.reminders}</span>
-                <span className="block text-xs text-gray-400">{t.sam.remindersHelp}</span>
-              </span>
-            </label>
+            </div>
             {reminders && (
-              <div className="ml-6 mt-2 rounded-md bg-brand-bubble border border-brand-line-soft px-3 py-2 text-xs text-brand-ink-soft space-y-0.5">
+              <div className="mt-2 rounded-md bg-brand-bubble border border-brand-line-soft px-3 py-2 text-xs text-brand-ink-soft space-y-0.5">
                 <div>{reminders.sent}</div>
                 <div className="text-brand-ink-soft">{reminders.next}</div>
               </div>
             )}
           </div>
 
-          <label className="flex items-start gap-2 cursor-pointer">
-            <input
-              type="checkbox"
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <label
+                htmlFor="sam-hide-title"
+                className="block text-sm font-medium text-gray-700 cursor-pointer"
+              >
+                {t.sam.hideTitle}
+              </label>
+              <p id="sam-hide-title-help" className="text-xs text-brand-ink-soft">
+                {t.sam.hideTitleHelp}
+              </p>
+            </div>
+            <Switch
+              id="sam-hide-title"
               checked={hideTitle}
-              onChange={(e) => {
-                setHideTitle(e.target.checked)
-                save({ hide_title_in_previews: e.target.checked })
+              aria-describedby="sam-hide-title-help"
+              onChange={(next) => {
+                setHideTitle(next)
+                save({ hide_title_in_previews: next })
               }}
-              className={checkbox}
             />
-            <span>
-              <span className="block text-sm font-medium text-gray-700">{t.sam.hideTitle}</span>
-              <span className="block text-xs text-gray-400">{t.sam.hideTitleHelp}</span>
-            </span>
-          </label>
+          </div>
 
           <p className="text-xs text-brand-ink-soft pt-3 border-t border-brand-line-soft">
             {t.sam.nextRound}{' '}
@@ -265,7 +279,7 @@ export function SettingsTab({
               placeholder={t.connections.repoPlaceholder}
               className={`w-full ${field}`}
             />
-            <p className="text-xs text-gray-400 mt-1">{t.connections.repoHelp}</p>
+            <p className="text-xs text-brand-ink-soft mt-1">{t.connections.repoHelp}</p>
           </div>
           {/* The saved repo, not the unsaved input, so the panel names the repo the server uses. */}
           <BuildStatusKeyPanel

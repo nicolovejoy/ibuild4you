@@ -6,7 +6,9 @@
 //      Connections is folded, and there is no Save button and no opening
 //      message field.
 //   4. A switch saves on its own: turn on "Don't show the brief title in link
-//      previews", reload, and it is still on (and the API agrees).
+//      previews" (a role=switch button, no checkbox left in Sam), reload, and it
+//      is still on (and the API agrees). With --shot, the Sam section is saved
+//      with both switches off and with both on.
 //   5. The language saves on its own, and the Sam heading follows it.
 //   6. Archive flips to Unarchive, survives a reload, and flips back.
 //   7. Delete sits below Archive (the test admin is a system admin).
@@ -16,6 +18,7 @@
 // Needs .ibuild4you-bypass + .test-admin-password (the test admin is an owner).
 // Usage: node scripts/e2e-settings-tab.mjs [--shot <dir>]
 // --shot also saves the Brief tab and all three tabs at a phone width.
+// --shot also saves sam-off.png and sam-on.png, the Sam section alone.
 
 import { launchLoggedIn, BASE } from './lib/preview-login.mjs'
 
@@ -60,6 +63,13 @@ const section = (name) => page.getByRole('button', { name: new RegExp(`^${name}`
 const openSettings = async (tab = 'settings') => {
   await page.goto(`${BASE}/projects/${slug}?tab=${tab}`, { waitUntil: 'domcontentloaded' })
   await section('Sam').waitFor({ timeout: 15000 })
+}
+// The Sam card: the h2 holding the Sam heading button, then its Card.
+const samCard = () => page.getByRole('heading', { level: 2, name: /^Sam/ }).locator('..')
+const shotSam = async (name) => {
+  if (!shotDir) return
+  await samCard().screenshot({ path: `${shotDir}/${name}.png` })
+  console.log(`screenshot: ${shotDir}/${name}.png`)
 }
 const project = async () => (await call('GET', `/api/projects?slug=${slug}`)).json()
 // Wait for a save (PATCH) to come back before reading the result.
@@ -107,14 +117,31 @@ try {
   grade(true, 'an old ?tab=setup link lands on Settings too')
   await shot('settings')
 
-  // 4. A switch saves on its own.
-  const hide = page.getByLabel(/Don't show the brief title in link previews/)
+  // 4. A switch saves on its own. Both Sam on/off settings are switches.
+  grade((await samCard().getByRole('checkbox').count()) === 0, 'no checkbox left in the Sam section')
+  const hide = page.getByRole('switch', { name: "Don't show the brief title in link previews" })
+  const remind = page.getByRole('switch', { name: "Remind the maker by email if they don't respond" })
+  grade((await hide.getAttribute('aria-checked')) === 'false', 'the link-preview switch starts off')
+  grade((await remind.getAttribute('aria-checked')) === 'false', 'the reminders switch starts off')
+  await shotSam('sam-off')
   let done = saved()
-  await hide.check()
+  await hide.click()
   await done
   grade((await project()).hide_title_in_previews === true, 'the link-preview switch saved without a Save button')
+  done = saved()
+  await remind.click()
+  await done
+  grade((await project()).auto_reminders_enabled === true, 'the reminders switch saved')
   await openSettings()
-  grade(await hide.isChecked(), 'and is still on after a reload')
+  grade((await hide.getAttribute('aria-checked')) === 'true', 'the link-preview switch is still on after a reload')
+  grade((await remind.getAttribute('aria-checked')) === 'true', 'the reminders switch is still on after a reload')
+  await shotSam('sam-on')
+  // Keyboard: Space on the focused switch turns it back off.
+  done = saved()
+  await remind.focus()
+  await page.keyboard.press('Space')
+  await done
+  grade((await project()).auto_reminders_enabled === false, 'Space on the focused reminders switch turned it off')
 
   // 5. The language saves on its own, and the heading follows.
   done = saved()

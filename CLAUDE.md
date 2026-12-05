@@ -146,7 +146,6 @@ Clarity over cleverness: clear and straightforward code, no clever abstractions,
 **Default way of working for SDD tasks** (since 2026-11-23): Opus plans and reviews, Sonnet implements, the session model briefs and gates, and a headless preview pass after the last fix is part of it. Left for Nico's eye: the stored-email viewer and the file preview.
 
 **Queue.**
-- Builder Settings tab (PRs #273, #274), open from the mock: switches for the two Sam checkboxes; the help text under the Sam controls is still cool grey.
 - Relay efficiency (spec `docs/superpowers/specs/2026-11-15-relay-efficiency-design.md`): projects 1 to 5 are done. Project 6 is on ice (Nico, 2026-11-28; #217 stays closed): reopen when a test result the maker gave is found missing or wrong in a note. prntd has no build status key, so its reports go to Nico. byside is archived.
 - Home page (Nico, 2026-11-10), parked under "Later" in `docs/superpowers/plans/2026-11-09-home-page-mocks.md`: the shipped-work grid (waits for five or six projects with client OK per tile), the Tideline real-conversation variant (gated on the maker's OK), and whether the signed-in dashboard and maker chat get a redesign.
 

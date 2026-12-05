@@ -41,7 +41,7 @@ export function Switch({
       aria-labelledby={labelledBy}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="group inline-flex h-11 w-[52px] shrink-0 items-center justify-end rounded-lg focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      className="group inline-flex h-11 w-[52px] shrink-0 items-center justify-end rounded-lg outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span
         data-switch-track
