@@ -4,7 +4,13 @@
 // approval page, graded:
 //   1. Throwaway brief with a small brief and a maker at an example.com address
 //      (preview never sends to it), one user message through /api/chat, one note
-//      written by POST /api/briefs/notes (one real model call).
+//      written by POST /api/briefs/notes (one real model call). The chat message
+//      is sent by the test-cast originator, who is on the brief as an apprentice,
+//      so it counts as a maker answer. Not a maker row: preview really sends to
+//      @ibuild4you.com addresses and an approve emails every maker. Not the test
+//      admin: an owner's message is Builder guidance, and the note writer wrote
+//      no note for it (`brief.note_empty`) twice in a row on 2026-12-04, which
+//      failed three grades.
 //   2. POST /api/rounds -> 200 with a draft: `pending`, or `failed` with one of
 //      the six codes. This makes ONE real curator call (Opus, about $0.05;
 //      $0.045 measured on preview).
@@ -21,14 +27,17 @@
 //      the page says the brief is saved, the draft is `applied`, nothing failed,
 //      the next step ran as `start` (conversation 2) or `none` and the maker
 //      email was suppressed, the address bar lost `approve`, the project's
-//      pending pointer is cleared and the note is folded.
+//      pending pointer is cleared and the note is folded. The opening is
+//      answered by the speaker, so `start` with conversation 2 is the expected
+//      next step; `none` still passes with a WARN and now means a real mismatch
+//      to read.
 //   7. Open the link again: the same result, no new conversation.
 //   8. POST /api/rounds/<id>/approve directly: 200 with the stored result.
 //   9. Stale: a further message and note, a second draft (a second curator
 //      call), another message and note, then approve the second draft: 409
-//      `stale`, the draft is `stale`, the brief version has not moved. SKIP
-//      when the note writer writes no note (`brief.note_empty`) or the daily
-//      cap answers 429.
+//      `stale`, the draft is `stale`, the brief version has not moved. The
+//      messages come from the speaker too. SKIP when the note writer writes no
+//      note (`brief.note_empty`) or the daily cap answers 429.
 //  10. Dismiss: a third draft (the third curator call, the cap), dismiss -> 200,
 //      then approve on it -> 409 `not_pending` with state `dismissed`. SKIP on 429.
 //  11. A signed-in user who is not an owner of the brief (the test-cast reviewer)
@@ -46,7 +55,8 @@
 // The throwaway brief is deleted at the end, pass or fail, which also runs the
 // delete cascade over round_drafts.
 // Needs .ibuild4you-bypass + .test-admin-password (the admin resolves to owner),
-// and for step 11 .test-cast-passwords.json.
+// and .test-cast-passwords.json for the whole run (the speaker signs in at
+// step 1; step 11 still SKIPs when the outsider cannot sign in).
 // Usage: node scripts/e2e-round-draft.mjs
 
 import { launchLoggedIn, loginWithPassword, readCastPassword, BASE } from './lib/preview-login.mjs'
@@ -73,12 +83,19 @@ const APPROVE_MS = 110000
 const SAVED_BRIEF = 'The brief is saved as v'
 // A test-cast identity that is on no part of the throwaway brief.
 const OUTSIDER = 'test-reviewer@ibuild4you.com'
+// The test-cast originator (scripts/fixtures/scenarios/multi-human-cast.mjs) sends
+// the chat messages. It is on the brief as an apprentice, so its messages count as
+// the maker's (countsAsMakerActivity), but no approve email goes to it: preview
+// really sends to @ibuild4you.com addresses, and an approve emails every `maker` row.
+const SPEAKER = 'test-originator@ibuild4you.com'
 
 const { browser, page } = await launchLoggedIn()
 let projectId = null
 let auth = null
 // Set in step 3 when the first draft is pending: steps 6 to 10 approve it.
 let pendingId = null
+// The signed-in SPEAKER ({ page, auth }), set in step 1.
+let speaker = null
 
 // Errors are cut to their first line: Playwright's full error echoes headers
 // (Bearer token, bypass cookie). The curator call may take minutes, so the
@@ -94,6 +111,39 @@ const call = (method, path, data, timeout = 295000) =>
     .catch((e) => {
       throw new Error(`${method} ${path}: ${String(e.message).split('\n')[0]}`)
     })
+
+// Signs a test-cast identity in, in a browser context of its own, and takes
+// the Bearer token from the dashboard's first API call. Returns { page, auth };
+// auth is null when no API call was seen within 10 s. Throws when the identity
+// has no password in .test-cast-passwords.json or the sign-in throws.
+const signInAs = async (email) => {
+  const castPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
+  let token = null
+  castPage.on('request', (r) => {
+    const a = r.headers()['authorization']
+    if (a && r.url().startsWith(`${BASE}/api/`)) token = a
+  })
+  await loginWithPassword(castPage, { email, password: readCastPassword(email) })
+  for (let i = 0; i < 10 && !token; i++) await castPage.waitForTimeout(1000)
+  return { page: castPage, auth: token }
+}
+
+// Posts a chat message as the speaker. The reply is streamed; reading it to the
+// end lets the message settle. Errors are cut to their first line, as in `call`.
+const speakerChat = async (sessionId, content) => {
+  const res = await speaker.page.request
+    .fetch(`${BASE}/api/chat`, {
+      method: 'POST',
+      headers: { authorization: speaker.auth, 'content-type': 'application/json' },
+      data: JSON.stringify({ session_id: sessionId, content }),
+      timeout: 120000,
+    })
+    .catch((e) => {
+      throw new Error(`POST /api/chat as ${SPEAKER}: ${String(e.message).split('\n')[0]}`)
+    })
+  await res.text().catch(() => '')
+  return res.status()
+}
 
 const BRIEF = {
   problem: 'Dog walkers cannot take bookings online',
@@ -116,6 +166,8 @@ try {
       welcome_message: `Hello ${stamp}, tell me about your idea.`,
       requester_email: MAKER,
       requester_first_name: 'Mara',
+      // The only other member: POST /api/projects appends it after the requester.
+      participants: [{ email: SPEAKER, first_name: 'Theo', role: 'apprentice' }],
       brief: BRIEF,
     })
   )
@@ -133,12 +185,16 @@ try {
   const sessions = await (await call('GET', `/api/sessions?project_id=${projectId}`)).json()
   const sessionId = sessions[0]?.id
   if (!sessionId) throw new Error('no session on the new brief')
-  const chat = await call('POST', '/api/chat', {
-    session_id: sessionId,
-    content: `I also want customers to get a text reminder the day before a walk, and card payment is fine after all (${stamp}).`,
-  })
-  await chat.text().catch(() => '')
-  grade(chat.status() === 200, `POST /api/chat -> ${chat.status()}`)
+  // The speaker signs in after the brief exists; without a token step 1 cannot go on.
+  speaker = await signInAs(SPEAKER)
+  if (!speaker.auth) throw new Error('the speaker page made no API call to take a token from')
+  const chatStatus = await speakerChat(
+    sessionId,
+    `I also want customers to get a text reminder the day before a walk, and card payment is fine after all (${stamp}).`
+  )
+  grade(chatStatus === 200, `the speaker's POST /api/chat -> ${chatStatus}`)
+  const afterChat = await (await call('GET', `/api/projects?slug=${projectId}`)).json().catch(() => ({}))
+  grade(typeof afterChat.last_maker_message_at === 'string', 'the message counts as a maker answer (last_maker_message_at is set)')
 
   const noteRes = await call('POST', '/api/briefs/notes', { project_id: projectId })
   grade(noteRes.status() === 200, `POST /api/briefs/notes -> ${noteRes.status()}`)
@@ -240,13 +296,11 @@ try {
       grade(status === 200 && pointer === null, `${label} (lookup ${status}, pointer ${pointer})`)
     }
     const mainText = () => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' ').trim())
-    // The reply is streamed; reading it to the end lets the message and the reply settle.
+    // Sent by the speaker; speakerChat reads the streamed reply to the end.
     const sendChat = async (content) => {
       const sessions = await listSessions()
       const active = sessions.find((s) => s.status === 'active') || sessions[0]
-      const res = await call('POST', '/api/chat', { session_id: active?.id, content })
-      await res.text().catch(() => '')
-      return res.status()
+      return speakerChat(active?.id, content)
     }
     // note_id is null when the note writer found nothing worth a note (brief.note_empty).
     const writeNote = async () => {
@@ -327,7 +381,7 @@ try {
     await sendChat(`One more thing: walkers should be able to mark a dog as nervous around other dogs (${stamp}-a).`)
     const noteA = await writeNote()
     if (noteA.status !== 200 || !noteA.noteId) {
-      skip(`step 9: the note writer wrote no note for the first message (POST notes -> ${noteA.status}, note_id ${noteA.noteId}; brief.note_empty)`)
+      skip(`step 9: the note writer wrote no note for the speaker's first message (POST notes -> ${noteA.status}, note_id ${noteA.noteId}; brief.note_empty)`)
     } else {
       const t2 = Date.now()
       const second = await call('POST', '/api/rounds', { project_id: projectId })
@@ -342,7 +396,7 @@ try {
           await sendChat(`Also, a walker should see a dog's feeding notes before the walk (${stamp}-b).`)
           const noteB = await writeNote()
           if (noteB.status !== 200 || !noteB.noteId) {
-            skip(`step 9: the note writer wrote no note for the second message (POST notes -> ${noteB.status}, note_id ${noteB.noteId}; brief.note_empty)`)
+            skip(`step 9: the note writer wrote no note for the speaker's second message (POST notes -> ${noteB.status}, note_id ${noteB.noteId}; brief.note_empty)`)
           } else {
             const before = (await readNotes()).brief_version
             const stale = await call('POST', `/api/rounds/${id2}/approve`, undefined, APPROVE_MS)
@@ -388,15 +442,9 @@ try {
     let outsiderAuth = null
     let signInFailed = false
     try {
-      const password = readCastPassword(OUTSIDER)
-      outsiderPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
-      // The dashboard's own API calls carry the Bearer token.
-      outsiderPage.on('request', (r) => {
-        const a = r.headers()['authorization']
-        if (a && r.url().startsWith(`${BASE}/api/`)) outsiderAuth = a
-      })
-      await loginWithPassword(outsiderPage, { email: OUTSIDER, password })
-      for (let i = 0; i < 10 && !outsiderAuth; i++) await outsiderPage.waitForTimeout(1000)
+      const signedIn = await signInAs(OUTSIDER)
+      outsiderPage = signedIn.page
+      outsiderAuth = signedIn.auth
     } catch (e) {
       signInFailed = true
       skip(`step 11: could not sign in as ${OUTSIDER} (${String(e.message).split('\n')[0]})`)
