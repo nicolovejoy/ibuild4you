@@ -51,10 +51,13 @@ const ZERO_USAGE: AnthropicUsage = {
 // The curator call is paid for by the time the draft is stored, so a failed
 // store is tried again. The Firestore SDK already retries transient errors
 // inside runTransaction; this outer loop only covers an outage that outlasts
-// it. The pauses add 2 seconds at most; a store that hangs inside the SDK's
+// it. The pauses grow (1, 5, then 15 seconds, 21 in all) so that an outage of
+// a few seconds does not lose the draft; a store that hangs inside the SDK's
 // own retries can still be cut off by the 300-second limit (see the runbook).
-export const STORE_ATTEMPTS = 3
-export const STORE_RETRY_PAUSE_MS = 1000
+// There is no second place to store it: a store that fails four times over 21
+// seconds means Firestore is down, and the cost of the loss is one curator call.
+export const STORE_RETRY_PAUSES_MS = [1000, 5000, 15000]
+export const STORE_ATTEMPTS = STORE_RETRY_PAUSES_MS.length + 1
 // Firestore answers these the same way every time, so a retry cannot help:
 // INVALID_ARGUMENT, NOT_FOUND (the project was deleted), PERMISSION_DENIED,
 // FAILED_PRECONDITION.
@@ -379,7 +382,7 @@ async function storePendingDraft(
         })
         throw err
       }
-      await sleep(STORE_RETRY_PAUSE_MS)
+      await sleep(STORE_RETRY_PAUSES_MS[attempt - 1])
     }
   }
 }
