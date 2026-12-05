@@ -42,7 +42,7 @@ vi.mock('../validate', async (orig) => ({
 }))
 vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
 
-import { draftRound } from '../draft'
+import { draftRound, STORE_ATTEMPTS, STORE_RETRY_PAUSE_MS } from '../draft'
 import { CURATOR_MODEL, type CuratorClient } from '../curator'
 import { failedInputKey, pacificDay } from '../budget'
 
@@ -109,6 +109,10 @@ const answering = (input: Record<string, unknown>) =>
 
 let fake: ReturnType<typeof createFakeFirestore>
 let logs: string[]
+// Injected so a retried store never really waits.
+const sleep = vi.fn(async (ms: number) => {
+  void ms
+})
 
 function seedProject(extra: Record<string, unknown> = {}) {
   fake.seed('projects', 'p1', {
@@ -122,13 +126,14 @@ function seedProject(extra: Record<string, unknown> = {}) {
 }
 
 const run = (client: CuratorClient, trigger: 'manual' | 'cron' = 'manual') =>
-  draftRound(fake.db, 'p1', { trigger, now: NOW, client })
+  draftRound(fake.db, 'p1', { trigger, now: NOW, client, sleep })
 const project = () => fake.get('projects', 'p1')!
 const events = () => logs.map((l) => JSON.parse(l) as Record<string, unknown>)
 
 beforeEach(async () => {
   fake = createFakeFirestore()
   logs = []
+  sleep.mockClear()
   vi.spyOn(console, 'log').mockImplementation((line: string) => {
     logs.push(line)
   })
@@ -710,5 +715,144 @@ describe('draftRound: an unexpected throw', () => {
     await expect(run(answering(goodAnswer).client)).rejects.toThrow('firestore unavailable')
     expect(project().round_draft_running_until).toBeNull()
     expect(fake.all('round_drafts')).toHaveLength(0)
+  })
+})
+
+// A Firestore error as the SDK throws it: a message and a numeric gRPC code.
+const firestoreError = (message: string, code?: number) =>
+  Object.assign(new Error(message), code === undefined ? {} : { code })
+
+// Fails the store's transactions. Call 1 is the reservation and runs for real;
+// calls 2, 3 and 4 are the store's attempts. `outcomes[i]` is what attempt i+1
+// does: an Error to throw before writing, { landed: Error } to write and then
+// throw (a commit whose answer was lost), or undefined to run for real.
+function failStore(outcomes: Array<Error | { landed: Error } | undefined>) {
+  const real = fake.db.runTransaction.bind(fake.db)
+  let call = 0
+  return vi.spyOn(fake.db, 'runTransaction').mockImplementation(((
+    fn: Parameters<typeof real>[0]
+  ) => {
+    call++
+    const outcome = call >= 2 ? outcomes[call - 2] : undefined
+    if (outcome instanceof Error) return Promise.reject(outcome)
+    if (outcome) {
+      return real(fn).then(() => {
+        throw outcome.landed
+      })
+    }
+    return real(fn)
+  }) as typeof fake.db.runTransaction)
+}
+
+describe('draftRound: storing the paid draft', () => {
+  it('a store that fails once is retried after the pause and the draft is stored', async () => {
+    failStore([firestoreError('14 UNAVAILABLE: first', 14)])
+    const r = await run(answering(goodAnswer).client)
+
+    expect(r.status).toBe(200)
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    const drafts = fake.all('round_drafts')
+    expect(drafts).toHaveLength(1)
+    expect(project().round_draft_pending_id).toBe(drafts[0].id)
+    expect(project().round_draft_running_until).toBeNull()
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(sleep).toHaveBeenCalledWith(STORE_RETRY_PAUSE_MS)
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toEqual([
+      { event: 'round_draft_store_retried', project_id: 'p1', draft_id: drafts[0].id, attempts: 2 },
+    ])
+    expect(events().filter((e) => e.event === 'round_draft_created')).toHaveLength(1)
+    expect(events().filter((e) => e.event === 'round_draft_store_failed')).toHaveLength(0)
+    expect(sendApprovalEmail).toHaveBeenCalledTimes(1)
+  })
+
+  it('a first attempt that landed but reported a failure leaves one draft, not two', async () => {
+    failStore([{ landed: firestoreError('4 DEADLINE_EXCEEDED: lost answer', 4) }])
+    const r = await run(answering(goodAnswer).client)
+
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    const drafts = fake.all('round_drafts')
+    expect(drafts).toHaveLength(1)
+    expect(r.body.draft_id).toBe(drafts[0].id)
+    expect(project().round_draft_pending_id).toBe(drafts[0].id)
+    // The retry found the draft and wrote nothing, but it still reports itself.
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toEqual([
+      { event: 'round_draft_store_retried', project_id: 'p1', draft_id: drafts[0].id, attempts: 2 },
+    ])
+  })
+
+  it('a retry does not put back a draft that an owner dismissed after the first attempt landed', async () => {
+    failStore([{ landed: firestoreError('4 DEADLINE_EXCEEDED: lost answer', 4) }])
+    // The owner dismisses the draft during the pause before attempt 2.
+    sleep.mockImplementationOnce(async () => {
+      const { id, ...doc } = fake.all('round_drafts')[0]
+      fake.seed('round_drafts', id, { ...doc, state: 'dismissed' })
+    })
+    await run(answering(goodAnswer).client)
+
+    const drafts = fake.all('round_drafts')
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].state).toBe('dismissed')
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toHaveLength(1)
+  })
+
+  it('three failed attempts log round_draft_store_failed once and rethrow the last error', async () => {
+    const spy = failStore([
+      firestoreError('14 UNAVAILABLE: first', 14),
+      firestoreError('second, with no code'),
+      firestoreError('4 DEADLINE_EXCEEDED: third', 4),
+    ])
+    const { client, stream } = answering(goodAnswer)
+    await expect(run(client)).rejects.toThrow('4 DEADLINE_EXCEEDED: third')
+
+    // The reservation, then exactly STORE_ATTEMPTS store attempts.
+    expect(STORE_ATTEMPTS).toBe(3)
+    expect(spy).toHaveBeenCalledTimes(1 + STORE_ATTEMPTS)
+    expect(sleep).toHaveBeenCalledTimes(2)
+    expect(sleep.mock.calls).toEqual([[STORE_RETRY_PAUSE_MS], [STORE_RETRY_PAUSE_MS]])
+    expect(STORE_RETRY_PAUSE_MS).toBe(1000)
+    const failed = events().filter((e) => e.event === 'round_draft_store_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({
+      project_id: 'p1',
+      draft_id: expect.any(String),
+      attempts: 3,
+      error: '4 DEADLINE_EXCEEDED: third',
+    })
+    expect(failed[0].cost_usd).toBeGreaterThan(0)
+    expect(Object.keys(failed[0]).sort()).toEqual(
+      ['attempts', 'cost_usd', 'draft_id', 'error', 'event', 'project_id'].sort()
+    )
+    // Today's behaviour after the throw: no draft, the lock cleared, one model call.
+    expect(fake.all('round_drafts')).toHaveLength(0)
+    expect(project().round_draft_running_until).toBeNull()
+    expect(project().round_draft_pending_id ?? null).toBeNull()
+    expect(events().filter((e) => e.event === 'round_draft_created')).toHaveLength(0)
+    expect(sendApprovalEmail).not.toHaveBeenCalled()
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
+
+  it('NOT_FOUND is not retried: one attempt, no pause', async () => {
+    const spy = failStore([firestoreError('5 NOT_FOUND: no entity to update', 5)])
+    await expect(run(answering(goodAnswer).client)).rejects.toThrow('5 NOT_FOUND')
+
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(sleep).not.toHaveBeenCalled()
+    const failed = events().filter((e) => e.event === 'round_draft_store_failed')
+    expect(failed).toHaveLength(1)
+    expect(failed[0]).toMatchObject({ project_id: 'p1', attempts: 1 })
+  })
+
+  it.each([3, 7, 9])('code %i is not retried either', async (code) => {
+    const spy = failStore([firestoreError(`${code} refused`, code)])
+    await expect(run(answering(goodAnswer).client)).rejects.toThrow('refused')
+    expect(spy).toHaveBeenCalledTimes(2)
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
+  it('a store that works the first time pauses never and logs no retry', async () => {
+    await run(answering(goodAnswer).client)
+    expect(sleep).not.toHaveBeenCalled()
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toHaveLength(0)
   })
 })

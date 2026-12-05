@@ -132,6 +132,7 @@ Each failure applies nothing, sets the draft `failed` with a code, records `roun
 - `drop_unmatched`: the dry run found drops that match nothing; the email lists them.
 - `no_welcome`.
 - An approval email that fails to send leaves the draft `pending` with `email.sent_at` null and logs `round_draft_email_failed`; the next cron sends it again without a new model call.
+- A store that fails after a paid, valid answer (added 2026-12-04): the store transaction is tried 3 times, 1 second apart (once for a NOT_FOUND, INVALID_ARGUMENT, PERMISSION_DENIED or FAILED_PRECONDITION answer). If all fail, `round_draft_store_failed` is logged with the cost and the error is rethrown: the press answers 500 and the cron counts an error. No failed draft is written, since the store is what is down.
 
 Cost breaker: at most one automatic curator call per project per Pacific day (condition 5), at most three calls per project per day counting manual drafts and rebuilds (the manual route answers 429 past that), and no retry of a failed input. The emergency stop is the switch (8). A runbook entry, next to "Note-writer cost runaway", names `api_usage` route `round.curate` and `scripts/api-usage-by-project.mjs --route round.curate`.
 
