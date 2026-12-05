@@ -13,7 +13,7 @@
 //   4. Graded: the desk moved to the new version during the hold (so the check
 //      cannot pass vacuously); no recorded text starts "Brief moved from" or
 //      holds "Changes: not evaluated"; the warning and the stay line show after
-//      the import, and still show 10 seconds later, after a window focus.
+//      the import, and still show 10 seconds later (a refetch is covered by the unit test, not here).
 // The throwaway brief is deleted at the end, pass or fail. Headless.
 // Needs .ibuild4you-bypass + .test-admin-password.
 // Usage: node scripts/e2e-import-in-flight.mjs
@@ -175,18 +175,17 @@ try {
   grade(stayed && (await warning.count()) > 0, 'the warning shows after the import')
   grade(stayed, `"${STAY_LINE}" shows after the import`)
 
-  // --- 6. Ten seconds later, after a focus refetch, still there ---
+  // --- 6. Ten seconds later, still there (a query refetch is pinned by the importInFlight unit test) ---
   await page.waitForTimeout(10000)
-  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await page.waitForTimeout(2000)
-  grade((await warning.count()) > 0, 'the warning still shows 10 seconds later, after a focus')
-  grade((await stayLine.count()) > 0, 'the stay line still shows 10 seconds later, after a focus')
+  grade((await warning.count()) > 0, 'the warning still shows 10 seconds later')
+  grade((await stayLine.count()) > 0, 'the stay line still shows 10 seconds later')
   const seenLater = await page.evaluate(() => window.__seen)
   grade(
     !seenLater.some(
       (t) => t.startsWith('Brief moved from') || t.includes('Changes: not evaluated')
     ),
-    'still no false line recorded after the focus'
+    'still no false line recorded 10 seconds later'
   )
 } catch (e) {
   console.error(`FAIL: ${e.message}`)
