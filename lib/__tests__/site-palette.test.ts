@@ -72,6 +72,12 @@ describe('builder console contrast (WCAG AA body text, 4.5:1)', () => {
   it('soft ink on white cards', () => {
     expect(contrastRatio(token('brand-ink-soft'), WHITE)).toBeGreaterThanOrEqual(4.5)
   })
+
+  // A control's shape needs 3:1 against what is around it (WCAG 1.4.11):
+  // the off track of a switch sits on a white card.
+  it('the off track of a switch on white cards (3:1)', () => {
+    expect(contrastRatio(token('brand-toggle-off'), WHITE)).toBeGreaterThanOrEqual(3)
+  })
 })
 
 describe('brand assets use the palette', () => {
