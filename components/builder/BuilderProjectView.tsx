@@ -572,6 +572,9 @@ function BriefTab({
   // The first save's answers ride along, so a retry after a failed config PATCH
   // still shows its lock and size warnings.
   const savedBriefRef = useRef<SavedBrief | null>(null)
+  // The same fact for the desk, which must redraw on it: the text in the box is
+  // the paste whose brief is saved. Set and cleared with the ref.
+  const [pasteBriefSaved, setPasteBriefSaved] = useState(false)
   const { data: briefNotes } = useBriefNotes(projectId)
   const [loadingPayload, setLoadingPayload] = useState(false)
   // Copy prep failed (nothing on the clipboard): shown in the desk's notices.
@@ -646,6 +649,7 @@ function BriefTab({
     // What typing in the box resets (see onPasteChange below).
     setPasteJson(payload)
     savedBriefRef.current = null
+    setPasteBriefSaved(false)
     setPasteError(null)
     setImportWarnings(null)
     setStalePrep(null)
@@ -982,6 +986,7 @@ function BriefTab({
       // The server computed it on the brief as saved (a patch has no whole brief here).
       if (saved?.size_warning) warnings = [...warnings, saved.size_warning]
       savedBriefRef.current = null
+      setPasteBriefSaved(false)
       setPasteJson('')
       setStalePrep(null)
       // Ignored fields: stay on the Brief tab so the builder reads the warning.
@@ -1007,6 +1012,7 @@ function BriefTab({
       if (briefSaved) {
         // The brief is in; only the config PATCH failed. Remember it for the retry.
         savedBriefRef.current = briefSaved
+        setPasteBriefSaved(true)
         console.error('Failed to save the rest of the payload:', err)
         setPasteError(copy.brief.configSaveFailedBriefSaved)
         return
@@ -1085,9 +1091,10 @@ function BriefTab({
           briefContent={briefContent ?? null}
           sessionCount={briefTabSessions?.length}
           pasteValue={pasteJson}
-          onPasteChange={(v) => { setPasteJson(v); savedBriefRef.current = null; setPasteError(null); setImportWarnings(null); setStalePrep(null) }}
+          onPasteChange={(v) => { setPasteJson(v); savedBriefRef.current = null; setPasteBriefSaved(false); setPasteError(null); setImportWarnings(null); setStalePrep(null) }}
           pasteError={pasteError}
           importing={importing}
+          pasteBriefSaved={pasteBriefSaved}
           onImport={() => handleImportJson(followUp)}
           followUp={followUp}
           onImportOnly={() => handleImportJson({ kind: 'none' })}

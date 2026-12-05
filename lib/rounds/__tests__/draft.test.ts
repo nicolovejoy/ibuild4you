@@ -42,7 +42,7 @@ vi.mock('../validate', async (orig) => ({
 }))
 vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
 
-import { draftRound, STORE_ATTEMPTS, STORE_RETRY_PAUSE_MS } from '../draft'
+import { draftRound, STORE_ATTEMPTS, STORE_RETRY_PAUSES_MS } from '../draft'
 import { CURATOR_MODEL, type CuratorClient } from '../curator'
 import { failedInputKey, pacificDay } from '../budget'
 
@@ -756,7 +756,7 @@ describe('draftRound: storing the paid draft', () => {
     expect(project().round_draft_pending_id).toBe(drafts[0].id)
     expect(project().round_draft_running_until).toBeNull()
     expect(sleep).toHaveBeenCalledTimes(1)
-    expect(sleep).toHaveBeenCalledWith(STORE_RETRY_PAUSE_MS)
+    expect(sleep).toHaveBeenCalledWith(1000)
     expect(events().filter((e) => e.event === 'round_draft_store_retried')).toEqual([
       { event: 'round_draft_store_retried', project_id: 'p1', draft_id: drafts[0].id, attempts: 2 },
     ])
@@ -796,28 +796,29 @@ describe('draftRound: storing the paid draft', () => {
     expect(events().filter((e) => e.event === 'round_draft_store_retried')).toHaveLength(1)
   })
 
-  it('three failed attempts log round_draft_store_failed once and rethrow the last error', async () => {
+  it('four failed attempts, with longer pauses each time, log round_draft_store_failed once and rethrow the last error', async () => {
     const spy = failStore([
       firestoreError('14 UNAVAILABLE: first', 14),
       firestoreError('second, with no code'),
-      firestoreError('4 DEADLINE_EXCEEDED: third', 4),
+      firestoreError('14 UNAVAILABLE: third', 14),
+      firestoreError('4 DEADLINE_EXCEEDED: fourth', 4),
     ])
     const { client, stream } = answering(goodAnswer)
-    await expect(run(client)).rejects.toThrow('4 DEADLINE_EXCEEDED: third')
+    await expect(run(client)).rejects.toThrow('4 DEADLINE_EXCEEDED: fourth')
 
     // The reservation, then exactly STORE_ATTEMPTS store attempts.
-    expect(STORE_ATTEMPTS).toBe(3)
+    expect(STORE_ATTEMPTS).toBe(4)
     expect(spy).toHaveBeenCalledTimes(1 + STORE_ATTEMPTS)
-    expect(sleep).toHaveBeenCalledTimes(2)
-    expect(sleep.mock.calls).toEqual([[STORE_RETRY_PAUSE_MS], [STORE_RETRY_PAUSE_MS]])
-    expect(STORE_RETRY_PAUSE_MS).toBe(1000)
+    // 1, 5 and 15 seconds: an outage of a few seconds no longer loses the draft.
+    expect(STORE_RETRY_PAUSES_MS).toEqual([1000, 5000, 15000])
+    expect(sleep.mock.calls).toEqual([[1000], [5000], [15000]])
     const failed = events().filter((e) => e.event === 'round_draft_store_failed')
     expect(failed).toHaveLength(1)
     expect(failed[0]).toMatchObject({
       project_id: 'p1',
       draft_id: expect.any(String),
-      attempts: 3,
-      error: '4 DEADLINE_EXCEEDED: third',
+      attempts: 4,
+      error: '4 DEADLINE_EXCEEDED: fourth',
     })
     expect(failed[0].cost_usd).toBeGreaterThan(0)
     expect(Object.keys(failed[0]).sort()).toEqual(

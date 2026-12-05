@@ -136,4 +136,29 @@ describe('Brief tab: while an import runs', () => {
     expect(screen.getByText(copy.brief.importStayHint)).toBeTruthy()
     expect(screen.getByRole('button', { name: copy.brief.importContinueButton })).toBeTruthy()
   })
+
+  // The brief saved, the project PATCH failed. The box keeps the text for the
+  // retry, and the brief is now one version on because of this paste.
+  it('does not call the paste stale after its own brief saved and the rest failed', async () => {
+    // With config, so the PATCH is more than the pasted stamp and its failure counts.
+    const withConfig = JSON.stringify({ ...JSON.parse(payload), welcome_message: 'Hello again' })
+    const box = await paste(withConfig)
+    await screen.findByTestId('paste-version')
+    fireEvent.click(importButton())
+    await waitFor(() =>
+      expect(apiFetch.mock.calls.some(([u, i]) => u.split('?')[0] === '/api/projects' && i?.method === 'PATCH')).toBe(true)
+    )
+    await act(async () => {
+      releasePatch(json({ error: 'boom' }, 500))
+    })
+    expect(await screen.findByText(copy.brief.configSaveFailedBriefSaved)).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('brief-version').textContent).toMatch(/^Brief v4/))
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByText(/^Brief moved from v3 to v4/)).toBeNull()
+    expect(screen.queryByText(copy.brief.patchNotEvaluated)).toBeNull()
+
+    // Any edit makes it a new paste: the lines judge it against v4 again.
+    fireEvent.change(box, { target: { value: withConfig + ' ' } })
+    expect((await screen.findByTestId('paste-version')).textContent).toMatch(/^Brief moved from v3 to v4/)
+  })
 })

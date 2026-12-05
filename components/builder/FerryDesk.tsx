@@ -24,6 +24,9 @@ type FerryDeskProps = {
   onPasteChange: (v: string) => void
   pasteError: string | null
   importing: boolean
+  // This exact paste already saved its brief and only the rest failed. The brief
+  // moved because of it, so the version and preview lines would be untrue.
+  pasteBriefSaved?: boolean
   onImport: () => void
   // What the Import button also does after the import (start the next
   // conversation, or remind the maker). 'none' = plain import, one button.
@@ -98,6 +101,7 @@ export function FerryDesk({
   onPasteChange,
   pasteError,
   importing,
+  pasteBriefSaved = false,
   onImport,
   followUp = { kind: 'none' },
   onImportOnly,
@@ -165,6 +169,8 @@ export function FerryDesk({
   // save refetches the brief before the project PATCH answers) and flash a false
   // "Brief moved …" until the box clears. The builder read them before pressing.
   const showPasteLines = !importing
+  // The two lines that judge the paste against the live brief.
+  const showPasteCheck = showPasteLines && !pasteBriefSaved
 
   // The page-level useEscapeBack ignores keydowns inside a textarea, so the
   // paste box handles Escape itself: empty box → leave, filled box → blur
@@ -231,7 +237,7 @@ export function FerryDesk({
         className="w-full min-h-[55vh] rounded-lg border border-brand-line-strong bg-white p-3 font-mono text-sm focus:border-brand-navy focus:outline-none"
       />
 
-      {showPasteLines && pasteVersionLine && (
+      {showPasteCheck && pasteVersionLine && (
         <p
           data-testid="paste-version"
           className={`text-sm ${pasteVersionLine.stale ? 'font-medium text-amber-700' : 'text-brand-ink-soft'}`}
@@ -240,7 +246,7 @@ export function FerryDesk({
         </p>
       )}
 
-      {showPasteLines &&
+      {showPasteCheck &&
         previewLines.map((line) => (
           <p
             key={line.id}
