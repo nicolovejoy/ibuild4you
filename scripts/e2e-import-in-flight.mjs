@@ -8,8 +8,8 @@
 //   2. A stamped payload that ends the import on a warning (builder directives
 //      in discover mode), so the import stays on the Brief tab.
 //   3. The project PATCH is held for 4 seconds (other requests go through), and
-//      a MutationObserver records every paste-version / paste-not-evaluated
-//      node added to the page.
+//      a MutationObserver (and a poll) samples the text of the paste-version /
+//      paste-not-evaluated lines, so a text change in place is seen.
 //   4. Graded: the desk moved to the new version during the hold (so the check
 //      cannot pass vacuously); no recorded text starts "Brief moved from" or
 //      holds "Changes: not evaluated"; the warning and the stay line show after
@@ -106,17 +106,26 @@ try {
     await new Promise((r) => setTimeout(r, HOLD_MS))
     await route.continue().catch(() => {})
   })
+  // Sample, not track additions: the paste-version line is already on the page
+  // once the box is filled, and when the brief moves React changes its text and
+  // class in place. So each mutation batch (and the script's own polling during
+  // the hold) reads the current text of both lines and keeps each new text.
   await page.evaluate(() => {
     window.__seen = []
     const sel = '[data-testid="paste-version"], [data-testid="paste-not-evaluated"]'
-    const record = (node) => {
-      if (node.nodeType !== 1) return
-      if (node.matches(sel)) window.__seen.push(node.textContent || '')
-      node.querySelectorAll(sel).forEach((n) => window.__seen.push(n.textContent || ''))
+    window.__sample = () => {
+      document.querySelectorAll(sel).forEach((n) => {
+        const text = n.textContent || ''
+        if (!window.__seen.includes(text)) window.__seen.push(text)
+      })
     }
-    new MutationObserver((mutations) => {
-      for (const m of mutations) m.addedNodes.forEach(record)
-    }).observe(document.body, { childList: true, subtree: true })
+    new MutationObserver(() => window.__sample()).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+    })
+    window.__sample()
   })
 
   // --- 4. Press Import and watch the hold ---
@@ -130,16 +139,20 @@ try {
   const req = await patchReq
   grade(!!req, 'the import sent a project PATCH (held)')
 
-  // The desk shows the new version while the PATCH is held: the brief save has
-  // landed and the brief refetched, the moment the false line used to appear.
-  const moved = await versionLine
-    .filter({ hasText: `v${v1}` })
-    .waitFor({ timeout: HOLD_MS - 500 })
-    .then(() => true)
-    .catch(() => false)
+  // While the PATCH is held (about HOLD_MS), sample the two lines every 250 ms,
+  // independent of the observer, and watch the desk move to the new version:
+  // the brief save has landed and the brief refetched, the moment the false
+  // line used to appear.
+  let moved = false
+  const holdEnds = Date.now() + HOLD_MS - 500
+  while (Date.now() < holdEnds) {
+    await page.evaluate(() => window.__sample())
+    if (!moved) {
+      moved = ((await versionLine.textContent().catch(() => '')) || '').includes(`v${v1}`)
+    }
+    await page.waitForTimeout(250)
+  }
   grade(moved, `the desk moved to v${v1} while the PATCH was held`)
-  // Give a false line time to show before the hold ends.
-  await page.waitForTimeout(1000)
 
   // --- 5. The import ends on its warning and stays on the Brief tab ---
   const stayLine = page.getByText(STAY_LINE)
