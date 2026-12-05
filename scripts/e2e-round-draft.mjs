@@ -116,16 +116,26 @@ const call = (method, path, data, timeout = 295000) =>
 // the Bearer token from the dashboard's first API call. Returns { page, auth };
 // auth is null when no API call was seen within 10 s. Throws when the identity
 // has no password in .test-cast-passwords.json or the sign-in throws.
+// A failure is rethrown with a cleaned message: a navigation error carries the
+// URL with the bypass token, and a JSON parse error on the password file can
+// quote a fragment of it. Only the first line is kept, the token is redacted,
+// and a parse error is not quoted at all.
 const signInAs = async (email) => {
-  const castPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
-  let token = null
-  castPage.on('request', (r) => {
-    const a = r.headers()['authorization']
-    if (a && r.url().startsWith(`${BASE}/api/`)) token = a
-  })
-  await loginWithPassword(castPage, { email, password: readCastPassword(email) })
-  for (let i = 0; i < 10 && !token; i++) await castPage.waitForTimeout(1000)
-  return { page: castPage, auth: token }
+  try {
+    const castPage = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage()
+    let token = null
+    castPage.on('request', (r) => {
+      const a = r.headers()['authorization']
+      if (a && r.url().startsWith(`${BASE}/api/`)) token = a
+    })
+    await loginWithPassword(castPage, { email, password: readCastPassword(email) })
+    for (let i = 0; i < 10 && !token; i++) await castPage.waitForTimeout(1000)
+    return { page: castPage, auth: token }
+  } catch (e) {
+    if (e instanceof SyntaxError) throw new Error(`sign-in as ${email}: the cast password file is not valid JSON`)
+    const firstLine = String(e?.message).split('\n')[0]
+    throw new Error(`sign-in as ${email}: ${firstLine.replace(/x-vercel-protection-bypass=[^&\s"]+/g, 'x-vercel-protection-bypass=[redacted]')}`)
+  }
 }
 
 // Posts a chat message as the speaker. The reply is streamed; reading it to the
@@ -297,11 +307,20 @@ try {
     }
     const mainText = () => page.locator('main').innerText().then((t) => t.replace(/\s+/g, ' ').trim())
     // Sent by the speaker; speakerChat reads the streamed reply to the end.
+    // Returns the chat status, or null when there is no conversation to post to.
     const sendChat = async (content) => {
       const sessions = await listSessions()
       const active = sessions.find((s) => s.status === 'active') || sessions[0]
-      return speakerChat(active?.id, content)
+      if (!active) return null
+      return speakerChat(active.id, content)
     }
+    const gradeChat = (status, which) =>
+      grade(
+        status === 200,
+        status === null
+          ? `step 9: the speaker's ${which || 'first message'} has no conversation to post to`
+          : `step 9: the speaker's POST /api/chat${which ? ` (${which})` : ''} -> ${status}`
+      )
     // note_id is null when the note writer found nothing worth a note (brief.note_empty).
     const writeNote = async () => {
       const res = await call('POST', '/api/briefs/notes', { project_id: projectId })
@@ -378,7 +397,7 @@ try {
     }
 
     // --- 9. Stale: the brief's notes move after a draft was made ---
-    await sendChat(`One more thing: walkers should be able to mark a dog as nervous around other dogs (${stamp}-a).`)
+    gradeChat(await sendChat(`One more thing: walkers should be able to mark a dog as nervous around other dogs (${stamp}-a).`), '')
     const noteA = await writeNote()
     if (noteA.status !== 200 || !noteA.noteId) {
       skip(`step 9: the note writer wrote no note for the speaker's first message (POST notes -> ${noteA.status}, note_id ${noteA.noteId}; brief.note_empty)`)
@@ -393,7 +412,7 @@ try {
         grade(second.status() === 200 && b9.state === 'pending' && b9.reused === false, `the second draft is pending and new (${second.status()} ${JSON.stringify(b9).slice(0, 160)})`)
         const id2 = b9.state === 'pending' ? b9.draft_id : null
         if (id2) {
-          await sendChat(`Also, a walker should see a dog's feeding notes before the walk (${stamp}-b).`)
+          gradeChat(await sendChat(`Also, a walker should see a dog's feeding notes before the walk (${stamp}-b).`), 'second message')
           const noteB = await writeNote()
           if (noteB.status !== 200 || !noteB.noteId) {
             skip(`step 9: the note writer wrote no note for the speaker's second message (POST notes -> ${noteB.status}, note_id ${noteB.noteId}; brief.note_empty)`)

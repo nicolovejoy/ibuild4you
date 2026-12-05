@@ -51,8 +51,8 @@ const ZERO_USAGE: AnthropicUsage = {
 // The curator call is paid for by the time the draft is stored, so a failed
 // store is tried again. The Firestore SDK already retries transient errors
 // inside runTransaction; this outer loop only covers an outage that outlasts
-// it. The pause is short so the route and the cron stay inside their
-// 300-second limit, after a curator call of up to 240 seconds.
+// it. The pauses add 2 seconds at most; a store that hangs inside the SDK's
+// own retries can still be cut off by the 300-second limit (see the runbook).
 export const STORE_ATTEMPTS = 3
 export const STORE_RETRY_PAUSE_MS = 1000
 // Firestore answers these the same way every time, so a retry cannot help:
@@ -333,9 +333,11 @@ async function makeDraft(
 }
 
 // Writes the draft and the project's pointer to it in one transaction, up to
-// STORE_ATTEMPTS times. Every attempt writes the same ref, so a retry after a
-// commit that did land (its answer was lost) rewrites the same doc with the
-// same data. A store that fails for good is logged with its cost and rethrown.
+// STORE_ATTEMPTS times. Every attempt writes the same ref. A retry first reads
+// the draft: if it exists, an earlier attempt's commit landed (its answer was
+// lost), and an owner may already have approved or dismissed it since, so a
+// blind write would put it back to pending. A store that fails for good is
+// logged with its cost and rethrown.
 async function storePendingDraft(
   db: Firestore,
   projectId: string,
@@ -346,6 +348,10 @@ async function storePendingDraft(
   for (let attempt = 1; ; attempt++) {
     try {
       await db.runTransaction(async (tx) => {
+        if (attempt > 1) {
+          const snap = await tx.get(draftRef)
+          if (snap.exists) return
+        }
         tx.set(draftRef, draft)
         tx.update(db.collection('projects').doc(projectId), {
           round_draft_pending_id: draftRef.id,
@@ -361,7 +367,8 @@ async function storePendingDraft(
       }
       return
     } catch (err) {
-      const code = (err as { code?: unknown }).code
+      // `?.` so a null or undefined rejection cannot throw here and lose the log line.
+      const code = (err as { code?: unknown } | null)?.code
       if (STORE_NO_RETRY_CODES.has(code as number) || attempt === STORE_ATTEMPTS) {
         log('round_draft_store_failed', {
           project_id: projectId,

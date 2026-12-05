@@ -774,6 +774,26 @@ describe('draftRound: storing the paid draft', () => {
     expect(drafts).toHaveLength(1)
     expect(r.body.draft_id).toBe(drafts[0].id)
     expect(project().round_draft_pending_id).toBe(drafts[0].id)
+    // The retry found the draft and wrote nothing, but it still reports itself.
+    expect(sleep).toHaveBeenCalledTimes(1)
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toEqual([
+      { event: 'round_draft_store_retried', project_id: 'p1', draft_id: drafts[0].id, attempts: 2 },
+    ])
+  })
+
+  it('a retry does not put back a draft that an owner dismissed after the first attempt landed', async () => {
+    failStore([{ landed: firestoreError('4 DEADLINE_EXCEEDED: lost answer', 4) }])
+    // The owner dismisses the draft during the pause before attempt 2.
+    sleep.mockImplementationOnce(async () => {
+      const { id, ...doc } = fake.all('round_drafts')[0]
+      fake.seed('round_drafts', id, { ...doc, state: 'dismissed' })
+    })
+    await run(answering(goodAnswer).client)
+
+    const drafts = fake.all('round_drafts')
+    expect(drafts).toHaveLength(1)
+    expect(drafts[0].state).toBe('dismissed')
+    expect(events().filter((e) => e.event === 'round_draft_store_retried')).toHaveLength(1)
   })
 
   it('three failed attempts log round_draft_store_failed once and rethrow the last error', async () => {
