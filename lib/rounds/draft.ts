@@ -4,7 +4,7 @@
 // email, which is then sent to the owners. Nothing is applied to the brief here
 // and no memory file is written; the owner approves a pending draft later.
 // Spec: docs/superpowers/specs/2026-12-03-round-draft-approve-design.md
-import type { DocumentData, Firestore } from 'firebase-admin/firestore'
+import type { DocumentData, DocumentReference, Firestore } from 'firebase-admin/firestore'
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { buildPrepForProject, type ServerPrep } from '@/lib/agent/prep-server'
@@ -33,7 +33,13 @@ import { validateSubmission } from './validate'
 
 export type DraftResult = { status: 200 | 404 | 409 | 429; body: Record<string, unknown> }
 
-type DraftOptions = { trigger: 'manual' | 'cron'; now: Date; client: CuratorClient }
+type DraftOptions = {
+  trigger: 'manual' | 'cron'
+  now: Date
+  client: CuratorClient
+  // The pause between store attempts. Tests pass a stub so nothing really waits.
+  sleep?: (ms: number) => Promise<void>
+}
 
 const ZERO_USAGE: AnthropicUsage = {
   input_tokens: 0,
@@ -41,6 +47,19 @@ const ZERO_USAGE: AnthropicUsage = {
   cache_read_input_tokens: 0,
   cache_creation_input_tokens: 0,
 }
+
+// The curator call is paid for by the time the draft is stored, so a failed
+// store is tried again. The Firestore SDK already retries transient errors
+// inside runTransaction; this outer loop only covers an outage that outlasts
+// it. The pause is short so the route and the cron stay inside their
+// 300-second limit, after a curator call of up to 240 seconds.
+export const STORE_ATTEMPTS = 3
+export const STORE_RETRY_PAUSE_MS = 1000
+// Firestore answers these the same way every time, so a retry cannot help:
+// INVALID_ARGUMENT, NOT_FOUND (the project was deleted), PERMISSION_DENIED,
+// FAILED_PRECONDITION.
+const STORE_NO_RETRY_CODES = new Set([3, 5, 7, 9])
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 // What a failed attempt carries into its document and its email.
 type Failure = {
@@ -297,14 +316,9 @@ async function makeDraft(
       error: err instanceof Error ? err.message : String(err),
     })
   }
-  // The draft and the project's pointer to it change together.
-  await db.runTransaction(async (tx) => {
-    tx.set(draftRef, draft)
-    tx.update(db.collection('projects').doc(projectId), {
-      round_draft_pending_id: draftRef.id,
-      round_draft_running_until: null,
-    })
-  })
+  // The draft and the project's pointer to it change together. The call is
+  // paid for, so a failed store is tried again (storePendingDraft).
+  await storePendingDraft(db, projectId, draftRef, draft, opts.sleep ?? defaultSleep)
   log('round_draft_created', {
     project_id: projectId,
     draft_id: draftRef.id,
@@ -316,6 +330,51 @@ async function makeDraft(
   // created_at, not when the email went.
   if (draft.email) await sendApprovalEmail(db, draftRef.id, new Date())
   return { status: 200, body: { draft_id: draftRef.id, state: 'pending', reused: false } }
+}
+
+// Writes the draft and the project's pointer to it in one transaction, up to
+// STORE_ATTEMPTS times. Every attempt writes the same ref, so a retry after a
+// commit that did land (its answer was lost) rewrites the same doc with the
+// same data. A store that fails for good is logged with its cost and rethrown.
+async function storePendingDraft(
+  db: Firestore,
+  projectId: string,
+  draftRef: DocumentReference,
+  draft: RoundDraft,
+  sleep: (ms: number) => Promise<void>
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await db.runTransaction(async (tx) => {
+        tx.set(draftRef, draft)
+        tx.update(db.collection('projects').doc(projectId), {
+          round_draft_pending_id: draftRef.id,
+          round_draft_running_until: null,
+        })
+      })
+      if (attempt > 1) {
+        log('round_draft_store_retried', {
+          project_id: projectId,
+          draft_id: draftRef.id,
+          attempts: attempt,
+        })
+      }
+      return
+    } catch (err) {
+      const code = (err as { code?: unknown }).code
+      if (STORE_NO_RETRY_CODES.has(code as number) || attempt === STORE_ATTEMPTS) {
+        log('round_draft_store_failed', {
+          project_id: projectId,
+          draft_id: draftRef.id,
+          cost_usd: draft.cost_usd,
+          attempts: attempt,
+          error: err instanceof Error ? err.message : String(err),
+        })
+        throw err
+      }
+      await sleep(STORE_RETRY_PAUSE_MS)
+    }
+  }
 }
 
 // Topics of the locked decisions a maker has contested and no builder has
