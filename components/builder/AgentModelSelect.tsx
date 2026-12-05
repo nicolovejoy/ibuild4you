@@ -20,7 +20,7 @@ export function AgentModelSelect({ value, onChange }: { value: string; onChange:
           <option key={m} value={m}>{copy.agentModel.options[m]}</option>
         ))}
       </select>
-      <p className="text-xs text-gray-400 mt-1">{copy.agentModel.help}</p>
+      <p className="text-xs text-brand-ink-soft mt-1">{copy.agentModel.help}</p>
     </div>
   )
 }

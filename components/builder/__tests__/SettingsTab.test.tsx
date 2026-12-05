@@ -150,6 +150,35 @@ describe('Settings tab: sections', () => {
     fireEvent.click(screen.getByRole('button', { name: t.sam.nextRoundLink }))
     expect(onGoToConversations).toHaveBeenCalled()
   })
+
+  it('shows Sam\'s two on/off settings as switches described by their help, with warm help text', () => {
+    renderTab(project({ hide_title_in_previews: true }))
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
+
+    const reminders = screen.getByRole('switch', { name: t.sam.reminders })
+    const hide = screen.getByRole('switch', { name: t.sam.hideTitle })
+    expect(hide.getAttribute('aria-checked')).toBe('true')
+
+    for (const [sw, help] of [
+      [reminders, t.sam.remindersHelp],
+      [hide, t.sam.hideTitleHelp],
+    ] as const) {
+      const helpEl = document.getElementById(sw.getAttribute('aria-describedby')!)!
+      expect(helpEl.textContent).toBe(help)
+    }
+
+    // Every help line in the Sam section is the warm soft ink, none cool grey.
+    for (const help of [
+      t.sam.languageHelp,
+      copy.agentModel.help,
+      t.sam.remindersHelp,
+      t.sam.hideTitleHelp,
+    ]) {
+      const el = screen.getByText(help)
+      expect(el.className).toContain('text-brand-ink-soft')
+      expect(el.className).not.toContain('text-gray-400')
+    }
+  })
 })
 
 describe('Settings tab: each control saves as it changes', () => {
@@ -184,15 +213,39 @@ describe('Settings tab: each control saves as it changes', () => {
   it('saves the reminders switch and shows its status at once', async () => {
     renderTab(project({ latest_session_created_at: new Date().toISOString() }))
     expect(screen.queryByText(t.reminders.sent(0))).toBeNull()
-    fireEvent.click(screen.getByLabelText(new RegExp(t.sam.reminders)))
+    const sw = screen.getByRole('switch', { name: t.sam.reminders })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(sw)
+    // The switch shows the new value before the server answers.
+    expect(sw.getAttribute('aria-checked')).toBe('true')
     await waitFor(() => expect(lastSave()?.auto_reminders_enabled).toBe(true))
     expect(screen.getByText(t.reminders.sent(0))).toBeTruthy()
+    // Only this field rides along.
+    const body = lastSave()!
+    for (const key of ['language', 'model', 'hide_title_in_previews', 'github_repo']) {
+      expect(key in body).toBe(false)
+    }
+  })
+
+  it('turns reminders off with false', async () => {
+    renderTab(project({ auto_reminders_enabled: true }))
+    const sw = screen.getByRole('switch', { name: t.sam.reminders })
+    expect(sw.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(sw)
+    await waitFor(() => expect(lastSave()?.auto_reminders_enabled).toBe(false))
   })
 
   it('saves the link-preview switch', async () => {
     renderTab()
-    fireEvent.click(screen.getByLabelText(new RegExp(t.sam.hideTitle)))
+    const sw = screen.getByRole('switch', { name: t.sam.hideTitle })
+    expect(sw.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(sw)
+    expect(sw.getAttribute('aria-checked')).toBe('true')
     await waitFor(() => expect(lastSave()?.hide_title_in_previews).toBe(true))
+    const body = lastSave()!
+    for (const key of ['language', 'model', 'auto_reminders_enabled', 'github_repo']) {
+      expect(key in body).toBe(false)
+    }
   })
 
   it('saves the repo when the field loses focus, trimmed, and only when it changed', async () => {

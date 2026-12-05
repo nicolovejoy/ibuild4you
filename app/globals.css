@@ -22,6 +22,9 @@
   --brand-line-strong: #cfc9bb;
   --brand-ink-soft: #5c574f;
   --brand-bubble: #f4efe4;
+  /* The off track of a switch (2026-12-05, from the Settings tab mock):
+     3.7:1 on white, over the 3:1 a control's shape needs. */
+  --brand-toggle-off: #8a8478;
 }
 
 @theme inline {
@@ -40,6 +43,7 @@
   --color-brand-line-strong: var(--brand-line-strong);
   --color-brand-ink-soft: var(--brand-ink-soft);
   --color-brand-bubble: var(--brand-bubble);
+  --color-brand-toggle-off: var(--brand-toggle-off);
   --font-sans: var(--font-open-sans);
   --font-heading: var(--font-montserrat);
 }
