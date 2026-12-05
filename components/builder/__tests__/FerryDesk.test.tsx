@@ -36,7 +36,7 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
     onCopyPrep: vi.fn(),
     onEscapeEmpty: vi.fn(),
   }
-  render(
+  const desk = (overrides: Partial<React.ComponentProps<typeof FerryDesk>>) => (
     <FerryDesk
       stamps={stamps()}
       briefVersion={4}
@@ -49,11 +49,17 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
       prepCopied={false}
       {...handlers}
       {...props}
+      {...overrides}
     >
       <p>details body</p>
     </FerryDesk>
   )
-  return handlers
+  const { rerender } = render(desk({}))
+  // rerender keeps the first call's props and applies only the overrides given.
+  return {
+    ...handlers,
+    rerender: (overrides: Partial<React.ComponentProps<typeof FerryDesk>>) => rerender(desk(overrides)),
+  }
 }
 
 describe('FerryDesk', () => {
@@ -611,12 +617,22 @@ describe('FerryDesk while importing', () => {
   })
 
   it('shows them again once the import is over and the text is still in the box', () => {
-    renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: false })
+    const { rerender } = renderDesk({ briefContent: liveBrief(), pasteValue: stalePatch, followUp, importing: true })
+    expect(screen.queryByTestId('paste-version')).toBeNull()
+    expect(screen.queryByTestId('paste-not-evaluated')).toBeNull()
+    expect(screen.queryByTestId('paste-follow-up')).toBeNull()
+
+    rerender({ importing: false })
     expect(screen.getByTestId('paste-version')).toBeTruthy()
     expect(screen.getByTestId('paste-not-evaluated')).toBeTruthy()
     expect(screen.getByTestId('paste-follow-up').textContent).toBe(
       'Then starts conversation 32 and emails Danny.'
     )
+  })
+
+  it('still shows an import error while importing', () => {
+    renderDesk({ pasteValue: stalePatch, pasteError: 'Failed to save', importing: true })
+    expect(screen.getByText('Failed to save')).toBeTruthy()
   })
 
   it('still shows an import error while importing is false', () => {
