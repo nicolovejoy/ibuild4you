@@ -11,6 +11,9 @@ import { isAuthorizedCron } from '@/lib/api/cron-auth'
 
 const BRIEF_IDLE_MS = 10 * 60 * 1000 // 10 min — the note writer fires once a project has been idle this long
 
+// A long note can take the model about three minutes (NOTE_MAX_TOKENS).
+export const maxDuration = 300
+
 // Every 5 min (see vercel.json). Writes a per-conversation note (#229) for
 // projects whose latest activity is at least 10 minutes old and that no note
 // has covered yet. Activity is the later of the last maker chat message and the

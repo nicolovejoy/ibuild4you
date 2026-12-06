@@ -752,7 +752,7 @@ describe('writeNoteForProject', () => {
     expect(mockMessagesCreate).not.toHaveBeenCalled()
   })
 
-  it('uses max_tokens 3000 and tool_choice write_note', async () => {
+  it('uses max_tokens 8000 and tool_choice write_note', async () => {
     seedProject()
     seedSession('s1', '2026-10-01T00:00:00Z')
     seedMessage('m1', 's1', '2026-10-01T00:00:01Z', 'hello')
@@ -761,7 +761,7 @@ describe('writeNoteForProject', () => {
     await writeNoteForProject(db, 'p1')
 
     const c = lastCall()
-    expect(c.max_tokens).toBe(3000)
+    expect(c.max_tokens).toBe(8000)
     expect(c.model).toBe('claude-sonnet-4-6')
     expect(c.tools[0].name).toBe('write_note')
     expect(c.tool_choice).toEqual({ type: 'tool', name: 'write_note' })

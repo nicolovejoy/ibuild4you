@@ -13,6 +13,9 @@ async function clearBriefRegenFailures(db: FirebaseFirestore.Firestore, projectI
   })
 }
 
+// A long note can take the model about three minutes (NOTE_MAX_TOKENS).
+export const maxDuration = 300
+
 // GET /api/briefs/notes?project_id=xxx — the unfolded notes plus the live brief
 // version (builder+). Version 0 and no notes when the project has no brief yet.
 export async function GET(request: Request) {
