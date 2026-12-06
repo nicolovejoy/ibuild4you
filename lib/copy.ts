@@ -468,6 +468,14 @@ export const copy = {
     recency: { newest: 'Most recent', middle: 'In between', oldest: 'Oldest' },
     copyPrep: 'Copy next-convo prep',
     copied: 'Copied!',
+    // "Copy what's new" (next to Copy prep): only the notes, build reports and stamp, for a comms conversation that already has the full prep. The line says why it is off.
+    copyWhatsNew: "Copy what's new",
+    whatsNewBlocked: {
+      nothing_new: 'Nothing new since the last import: no new notes or build reports.',
+      no_brief: 'No brief yet, so this round needs the whole brief: copy the full prep.',
+      over_budget: 'The brief is over budget, so this round needs the whole brief: copy the full prep.',
+      brief_moved: 'The brief changed outside the last import, so the comms conversation does not hold it: copy the full prep.',
+    },
     details: 'Details',
     detailsHint: 'brief · history · write note · attachments',
     escHint: 'Esc back to dashboard',
