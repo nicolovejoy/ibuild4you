@@ -89,7 +89,8 @@ const BRIEF = {
   open_risks: [],
 }
 
-const btn = page.getByRole('button', { name: "Copy what's new" })
+// exact: the project title (it contains "copy what's new") is a rename button in the sidebar.
+const btn = page.getByRole('button', { name: "Copy what's new", exact: true })
 const blockedLine = page.getByTestId('whats-new-blocked')
 const stampCopied = page.getByTestId('stamp-copied')
 
@@ -108,13 +109,23 @@ const buttonOff = () => btn.isDisabled({ timeout: 500 })
 // The button is off and the line under it reads `text`.
 const offWithLine = (text) => until(async () => (await buttonOff()) && (await lineText()) === text)
 
+// One retry: preview now and then drops or stalls a page load (seen as a goto
+// timeout or ERR_NETWORK_IO_SUSPENDED), which says nothing about the feature.
+const goto = async (path) => {
+  try {
+    await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+  } catch {
+    await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded', timeout: 45000 })
+  }
+}
+
 const openBrief = async () => {
-  await page.goto(`${BASE}/projects/${slug}?tab=brief`, { waitUntil: 'domcontentloaded' })
+  await goto(`/projects/${slug}?tab=brief`)
   await btn.waitFor({ timeout: 15000 })
 }
 
 const openAdvanced = async () => {
-  await page.goto(`${BASE}/projects/${slug}?tab=settings`, { waitUntil: 'domcontentloaded' })
+  await goto(`/projects/${slug}?tab=settings`)
   // Connections starts folded on the Settings tab.
   await page.getByRole('button', { name: /^Connections/ }).click()
   await page.getByRole('heading', { name: `Build status key for ${REPO}` }).waitFor({ timeout: 15000 })
@@ -264,7 +275,8 @@ try {
 } finally {
   if (projectId && auth) {
     if (keyLive) {
-      const rv = await call('DELETE', `/api/build-status/key?project_id=${projectId}`).catch((e) => ({ status: () => e.message }))
+      const delKey = () => call('DELETE', `/api/build-status/key?project_id=${projectId}`)
+      const rv = await delKey().catch(() => delKey()).catch((e) => ({ status: () => e.message }))
       console.log(`cleanup key DELETE -> ${rv.status()}`)
     }
     const del = await call('DELETE', `/api/projects?project_id=${projectId}`).catch((e) => ({ status: () => e.message }))
