@@ -86,13 +86,19 @@ describe('buildWhatsNewPrompt', () => {
   it('tells the agent the version, how to check it from what it holds, and to stop and ask when it does not match', () => {
     const header = whatsNewHeader(7)
     expect(header).toContain('This block is for brief v7.')
-    expect(header).toContain('take the "brief_version" in the last <prep_stamp> you saw in this conversation')
-    expect(header).toContain('add one if you gave me a payload after that prep')
+    expect(header).toContain(
+      'take the "brief_version" in the last <prep_stamp> you saw in this conversation'
+    )
+    expect(header).toContain(
+      'add one only if the payload you gave me after that prep carried a "brief" or a "brief_patch" that changed something (one, however many drafts; an empty patch adds nothing)'
+    )
     expect(header).toContain('If the result is not 7')
     expect(header).toContain('do not write a payload')
     expect(header).toContain('ask me for the full prep')
     // The version in the text is the stamp's, wherever it is used.
-    expect(buildWhatsNewPrompt({ ...input, stamp: { ...input.stamp, brief_version: 12 } })).toContain('This block is for brief v12.')
+    expect(
+      buildWhatsNewPrompt({ ...input, stamp: { ...input.stamp, brief_version: 12 } })
+    ).toContain('This block is for brief v12.')
   })
 
   it('carries the title, the version, the size against the budget and the mode line', () => {
@@ -108,7 +114,7 @@ describe('buildWhatsNewPrompt', () => {
     )
   })
 
-  it('has the full prep\'s notes, build status and stamp blocks, byte for byte', () => {
+  it("has the full prep's notes, build status and stamp blocks, byte for byte", () => {
     const text = buildWhatsNewPrompt(input)
     const full = buildNextConvoUserContent({ ...input, sessionCount: 4, language: 'en' })
     for (const tag of ['notes', 'build_status', 'prep_stamp']) {
@@ -121,9 +127,11 @@ describe('buildWhatsNewPrompt', () => {
     )
   })
 
-  it('puts the blocks in the prep\'s order and ends with the stamp', () => {
+  it("puts the blocks in the prep's order and ends with the stamp", () => {
     const text = buildWhatsNewPrompt(input)
-    const at = ['project', 'current_brief', 'notes', 'build_status', 'prep_stamp'].map((t) => startOf(text, t))
+    const at = ['project', 'current_brief', 'notes', 'build_status', 'prep_stamp'].map((t) =>
+      startOf(text, t)
+    )
     expect(at.every((i, k) => i > -1 && (k === 0 || i > at[k - 1]))).toBe(true)
     expect(text.endsWith('</prep_stamp>')).toBe(true)
   })
@@ -145,11 +153,13 @@ describe('buildWhatsNewPrompt', () => {
     )
   })
 
-  it('uses the prep\'s mode line for any size (the button decides when it can be pressed)', () => {
+  it("uses the prep's mode line for any size (the button decides when it can be pressed)", () => {
     const big = { ...brief, problem: 'x'.repeat(BRIEF_CHAR_BUDGET + 1) }
     expect(buildWhatsNewPrompt({ ...input, currentBrief: big })).toContain(
       'Over budget: this round, send the whole "brief", rewritten and trimmed to fit.'
     )
-    expect(buildWhatsNewPrompt({ ...input, currentBrief: null })).toContain('No brief yet: send the whole "brief".')
+    expect(buildWhatsNewPrompt({ ...input, currentBrief: null })).toContain(
+      'No brief yet: send the whole "brief".'
+    )
   })
 })

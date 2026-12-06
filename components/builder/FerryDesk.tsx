@@ -13,8 +13,9 @@ import type { ImportFollowUp } from '@/lib/builder/import-follow-up'
 import type { WhatsNewBlock } from '@/lib/builder/whats-new'
 
 // The Brief tab's "ferry desk": copy the prep out (the full prep, or only
-// what's new), paste the payload back, Import. Purely presentational — BriefTab owns data, mutations and the
-// clipboard; this component only lays it out and reports clicks.
+// what's new), paste the payload back, Import. Purely presentational — BriefTab
+// owns data, mutations and the clipboard; this component only lays it out and
+// reports clicks.
 
 type FerryDeskProps = {
   stamps: FerryStamps
@@ -304,8 +305,10 @@ export function FerryDesk({
           variant="secondary"
           icon={whatsNewCopied ? Check : ClipboardCopy}
           loading={copyingWhatsNew}
-          disabled={copyPrepDisabled || copyingPrep || whatsNewBlocked !== null}
-          title={whatsNewBlocked ? copy.brief.whatsNewBlocked[whatsNewBlocked] : undefined}
+          disabled={copyPrepDisabled || copyingPrep || importing || whatsNewBlocked !== null}
+          title={
+            !importing && whatsNewBlocked ? copy.brief.whatsNewBlocked[whatsNewBlocked] : undefined
+          }
           onClick={onCopyWhatsNew}
         >
           {whatsNewCopied ? copy.brief.copied : copy.brief.copyWhatsNew}
@@ -322,8 +325,10 @@ export function FerryDesk({
         )}
       </div>
 
-      {/* Why the short prep is off. Not while the project loads: then every copy is off. */}
-      {!copyPrepDisabled && whatsNewBlocked && (
+      {/* Why the short prep is off. Not while the project loads (then every copy is off),
+          and not while an import runs (the brief is refetched before the project, so the
+          reason would be false for a moment). */}
+      {!copyPrepDisabled && !importing && whatsNewBlocked && (
         <p data-testid="whats-new-blocked" className="text-xs text-brand-ink-soft">
           {copy.brief.whatsNewBlocked[whatsNewBlocked]}
         </p>

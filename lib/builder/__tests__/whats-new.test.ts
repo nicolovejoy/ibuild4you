@@ -18,7 +18,14 @@ const big: BriefContent = { ...small, problem: 'x'.repeat(BRIEF_CHAR_BUDGET + 1)
 
 // The brief is v3 and the last import produced v3, unless a test says otherwise.
 const at = (o: Partial<Parameters<typeof whatsNewBlock>[0]>) =>
-  whatsNewBlock({ briefContent: small, briefVersion: 3, pastedVersion: 3, noteCount: 1, reportCount: 0, ...o })
+  whatsNewBlock({
+    briefContent: small,
+    briefVersion: 3,
+    pastedVersion: 3,
+    noteCount: 1,
+    reportCount: 0,
+    ...o,
+  })
 
 describe('whatsNewBlock', () => {
   it('lets the button be pressed with a note, or with a report and no note', () => {
@@ -67,12 +74,18 @@ describe('whatsNewBlock', () => {
   })
 })
 
-describe('copy: what\'s new', () => {
+describe("copy: what's new", () => {
   it('names the button and says why it is off', () => {
     expect(copy.brief.copyWhatsNew).toBe("Copy what's new")
-    expect(copy.brief.whatsNewBlocked.nothing_new).toBe('Nothing new since the last import: no new notes or build reports.')
-    expect(copy.brief.whatsNewBlocked.no_brief).toBe('No brief yet, so this round needs the whole brief: copy the full prep.')
-    expect(copy.brief.whatsNewBlocked.over_budget).toBe('The brief is over budget, so this round needs the whole brief: copy the full prep.')
+    expect(copy.brief.whatsNewBlocked.nothing_new).toBe(
+      'Nothing new since the last import: no new notes or build reports.'
+    )
+    expect(copy.brief.whatsNewBlocked.no_brief).toBe(
+      'No brief yet, so this round needs the whole brief: copy the full prep.'
+    )
+    expect(copy.brief.whatsNewBlocked.over_budget).toBe(
+      'The brief is over budget, so this round needs the whole brief: copy the full prep.'
+    )
     expect(copy.brief.whatsNewBlocked.brief_moved).toBe(
       'The brief changed outside the last import, so the comms conversation does not hold it: copy the full prep.'
     )

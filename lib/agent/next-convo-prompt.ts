@@ -208,7 +208,11 @@ function renderTailBlocks({
     `<notes>
 ${notes.length > 0 ? notes.map(renderNote).join('\n\n') : 'No new notes since the brief was last curated.'}
 </notes>`,
-    renderBuildStatusBlock({ reports, latestPostedAt: latestReportAt, liveBriefVersion: stamp.brief_version }),
+    renderBuildStatusBlock({
+      reports,
+      latestPostedAt: latestReportAt,
+      liveBriefVersion: stamp.brief_version,
+    }),
     `<prep_stamp>
 ${JSON.stringify(stamp)}
 </prep_stamp>`,
@@ -246,11 +250,12 @@ ${shown ? JSON.stringify(shown, null, 2) : 'No brief yet'}
 // instructions and the brief from a full prep; this says so and what to do.
 // The version check is the guard the button cannot give: a round the app
 // drafted and an owner approved moves the brief (and payload_pasted_version)
-// without this conversation, so the agent checks from what it holds.
+// without this conversation, so the agent checks from what it holds. A patch
+// that changes nothing writes no new brief version, so it adds nothing.
 export function whatsNewHeader(briefVersion: number): string {
   return `WHAT'S NEW SINCE THE LAST IMPORT, for this conversation, which already has the full next-convo prep.
 The instructions and the brief are not repeated here. The brief is the one from the full prep earlier in this conversation, with the changes of the last payload I imported from you. Below are only the notes and build reports added since then: fold them in by the same rules. When I say "give me the output", copy the new <prep_stamp> below as \`_prep_stamp\`, not an earlier one.
-This block is for brief v${briefVersion}. Check that first: take the "brief_version" in the last <prep_stamp> you saw in this conversation, and add one if you gave me a payload after that prep (one, however many drafts). If the result is not ${briefVersion}, the brief changed in a way you have not seen: do not write a payload; tell me, and ask me for the full prep.`
+This block is for brief v${briefVersion}. Check that first: take the "brief_version" in the last <prep_stamp> you saw in this conversation, and add one only if the payload you gave me after that prep carried a "brief" or a "brief_patch" that changed something (one, however many drafts; an empty patch adds nothing). If the result is not ${briefVersion}, the brief changed in a way you have not seen: do not write a payload; tell me, and ask me for the full prep.`
 }
 
 export type WhatsNewPromptInput = Omit<NextConvoPromptInput, 'sessionCount' | 'language'>

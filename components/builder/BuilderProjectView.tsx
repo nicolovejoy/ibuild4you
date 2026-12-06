@@ -818,10 +818,20 @@ function BriefTab({
           setCopyPrepNotice(copy.brief.whatsNewBlocked[block])
           queryClient.invalidateQueries({ queryKey: queryKeys.briefNotes(projectId) })
           queryClient.invalidateQueries({ queryKey: queryKeys.buildReports(projectId) })
+          // The page reads the project through useResolveProject; a stale
+          // payload_pasted_version is the likely cause of a brief_moved refusal.
+          queryClient.invalidateQueries({ queryKey: queryKeys.resolveProject(projectId) })
           return
         }
       }
-      const shared = { currentBrief, notes, stamp, reports, latestReportAt: latest_posted_at, projectTitle: project.title }
+      const shared = {
+        currentBrief,
+        notes,
+        stamp,
+        reports,
+        latestReportAt: latest_posted_at,
+        projectTitle: project.title,
+      }
       const prompt =
         kind === 'full'
           ? buildNextConvoPrompt({ ...shared, sessionCount, language: project.language })

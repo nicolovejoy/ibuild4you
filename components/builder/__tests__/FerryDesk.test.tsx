@@ -205,7 +205,8 @@ describe('FerryDesk', () => {
   })
 
   describe("Copy what's new", () => {
-    const whatsNew = () => screen.getByRole('button', { name: /Copy what's new/ }) as HTMLButtonElement
+    const whatsNew = () =>
+      screen.getByRole('button', { name: /Copy what's new/ }) as HTMLButtonElement
 
     it('sits next to Copy prep and calls onCopyWhatsNew', () => {
       const h = renderDesk()
@@ -215,21 +216,45 @@ describe('FerryDesk', () => {
       expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
     })
 
-    it.each(['nothing_new', 'no_brief', 'over_budget', 'brief_moved'] as const)('is off for %s, with the reason as its title and a line', (reason) => {
-      const h = renderDesk({ whatsNewBlocked: reason })
-      expect(whatsNew().disabled).toBe(true)
-      expect(whatsNew().getAttribute('title')).toBe(copy.brief.whatsNewBlocked[reason])
-      expect(screen.getByTestId('whats-new-blocked').textContent).toBe(copy.brief.whatsNewBlocked[reason])
-      fireEvent.click(whatsNew())
-      expect(h.onCopyWhatsNew).not.toHaveBeenCalled()
-      // The full prep stays available.
-      expect((screen.getByRole('button', { name: /Copy next-convo prep/ }) as HTMLButtonElement).disabled).toBe(false)
-    })
+    it.each(['nothing_new', 'no_brief', 'over_budget', 'brief_moved'] as const)(
+      'is off for %s, with the reason as its title and a line',
+      (reason) => {
+        const h = renderDesk({ whatsNewBlocked: reason })
+        expect(whatsNew().disabled).toBe(true)
+        expect(whatsNew().getAttribute('title')).toBe(copy.brief.whatsNewBlocked[reason])
+        expect(screen.getByTestId('whats-new-blocked').textContent).toBe(
+          copy.brief.whatsNewBlocked[reason]
+        )
+        fireEvent.click(whatsNew())
+        expect(h.onCopyWhatsNew).not.toHaveBeenCalled()
+        // The full prep stays available.
+        expect(
+          (screen.getByRole('button', { name: /Copy next-convo prep/ }) as HTMLButtonElement)
+            .disabled
+        ).toBe(false)
+      }
+    )
 
     it('is off with no reason line while the project loads', () => {
       renderDesk({ copyPrepDisabled: true, whatsNewBlocked: 'nothing_new' })
       expect(whatsNew().disabled).toBe(true)
       expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
+    })
+
+    // While an import runs the brief is refetched before the project is, so the
+    // reason would be false for a moment: no line, no title, and no press.
+    it('is off while importing, and gives no reason line or title for a block', () => {
+      const h = renderDesk({ importing: true, whatsNewBlocked: 'brief_moved' })
+      expect(whatsNew().disabled).toBe(true)
+      expect(whatsNew().getAttribute('title')).toBeNull()
+      expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
+      fireEvent.click(whatsNew())
+      expect(h.onCopyWhatsNew).not.toHaveBeenCalled()
+    })
+
+    it('is off while importing even when nothing blocks it', () => {
+      renderDesk({ importing: true, whatsNewBlocked: null })
+      expect(whatsNew().disabled).toBe(true)
     })
 
     it('each copy button is off while the other copies', () => {

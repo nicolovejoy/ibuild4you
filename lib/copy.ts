@@ -473,8 +473,10 @@ export const copy = {
     whatsNewBlocked: {
       nothing_new: 'Nothing new since the last import: no new notes or build reports.',
       no_brief: 'No brief yet, so this round needs the whole brief: copy the full prep.',
-      over_budget: 'The brief is over budget, so this round needs the whole brief: copy the full prep.',
-      brief_moved: 'The brief changed outside the last import, so the comms conversation does not hold it: copy the full prep.',
+      over_budget:
+        'The brief is over budget, so this round needs the whole brief: copy the full prep.',
+      brief_moved:
+        'The brief changed outside the last import, so the comms conversation does not hold it: copy the full prep.',
     },
     details: 'Details',
     detailsHint: 'brief · history · write note · attachments',

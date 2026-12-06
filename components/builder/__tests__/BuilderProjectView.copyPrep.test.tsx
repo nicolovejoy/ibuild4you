@@ -20,7 +20,9 @@ const apiFetch = vi.fn(async (url: string, _init?: RequestInit) => {
   if (answer === null) return new Response('{}', { status: 500 })
   return new Response(JSON.stringify(answer), { status: 200 })
 })
-vi.mock('@/lib/firebase/api-fetch', () => ({ apiFetch: (...a: [string, RequestInit?]) => apiFetch(...a) }))
+vi.mock('@/lib/firebase/api-fetch', () => ({
+  apiFetch: (...a: [string, RequestInit?]) => apiFetch(...a),
+}))
 vi.mock('@/lib/hooks/useAuth', () => ({
   useAuth: () => ({ user: { uid: 'u1', email: 'builder@example.com' }, loading: false, signOut: vi.fn() }),
 }))
@@ -198,36 +200,60 @@ describe('Brief tab: copy next-convo prep, session count', () => {
 
 // "Copy what's new": the same reads, stamp and notices as Copy prep, a shorter text.
 describe("Brief tab: copy what's new", () => {
-  const aNote = { id: 'n1', created_at: '2026-11-14T10:00:00.000Z', text: 'A note', decisions: [], risks_added: [], risks_resolved: [], lock_reversals: [] }
+  const aNote = {
+    id: 'n1',
+    created_at: '2026-11-14T10:00:00.000Z',
+    text: 'A note',
+    decisions: [],
+    risks_added: [],
+    risks_resolved: [],
+    lock_reversals: [],
+  }
   const noReports = { reports: [], latest_posted_at: null }
 
   // setAnswers, and the last import produced the brief the page shows (v3),
   // so the brief_moved guard is quiet unless a test changes it.
   // pastedVersion null = the project has no payload_pasted_version at all
   // (an explicit undefined argument would fall back to the default 3).
-  function setWhatsNewAnswers(a: Parameters<typeof setAnswers>[0], pastedVersion: number | null = 3) {
+  function setWhatsNewAnswers(
+    a: Parameters<typeof setAnswers>[0],
+    pastedVersion: number | null = 3
+  ) {
     setAnswers(a)
     if (pastedVersion !== null) {
-      answers['/api/projects'] = { ...(answers['/api/projects'] as object), payload_pasted_version: pastedVersion }
+      answers['/api/projects'] = {
+        ...(answers['/api/projects'] as object),
+        payload_pasted_version: pastedVersion,
+      }
     }
   }
 
   function renderView() {
     render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
         <BuilderProjectView projectId="p1" />
       </QueryClientProvider>
     )
   }
-  const whatsNewButton = async () => (await screen.findByRole('button', { name: /Copy what's new/ })) as HTMLButtonElement
+  const whatsNewButton = async () =>
+    (await screen.findByRole('button', { name: /Copy what's new/ })) as HTMLButtonElement
   const prepCopiedPatches = () =>
     apiFetch.mock.calls.filter(([url, init]) => {
       const opts = init as RequestInit | undefined
-      return url.startsWith('/api/projects') && opts?.method === 'PATCH' && String(opts.body).includes('prep_copied_at')
+      return (
+        url.startsWith('/api/projects') &&
+        opts?.method === 'PATCH' &&
+        String(opts.body).includes('prep_copied_at')
+      )
     })
 
   it('copies the header, notes, build status and stamp, without the instructions or the brief, and stamps Prep copied', async () => {
-    setWhatsNewAnswers({ reports: { reports: [report('r1')], latest_posted_at: '2026-11-14T18:00:00.000Z' }, notes: [aNote] })
+    setWhatsNewAnswers({
+      reports: { reports: [report('r1')], latest_posted_at: '2026-11-14T18:00:00.000Z' },
+      notes: [aNote],
+    })
     renderView()
     const button = await whatsNewButton()
     await waitFor(() => expect(button.disabled).toBe(false))
@@ -273,15 +299,24 @@ describe("Brief tab: copy what's new", () => {
     // The page reads v3, which the last import produced. By the click a note
     // has contested a lock and the brief is v4: the fresh reads say so.
     let briefCalls = 0
-    answers['/api/briefs'] = () => ({ version: ++briefCalls === 1 ? 3 : 4, content: { problem: 'Orders are slow' } })
+    answers['/api/briefs'] = () => ({
+      version: ++briefCalls === 1 ? 3 : 4,
+      content: { problem: 'Orders are slow' },
+    })
     let noteCalls = 0
-    answers['/api/briefs/notes'] = () => ({ brief_id: 'b1', brief_version: ++noteCalls === 1 ? 3 : 4, notes: [aNote] })
+    answers['/api/briefs/notes'] = () => ({
+      brief_id: 'b1',
+      brief_version: ++noteCalls === 1 ? 3 : 4,
+      notes: [aNote],
+    })
     renderView()
     const button = await whatsNewButton()
     await waitFor(() => expect(button.disabled).toBe(false))
     fireEvent.click(button)
     // The line shows as the notice and, once the caches refresh, under the button too.
-    expect((await screen.findAllByText(copy.brief.whatsNewBlocked.brief_moved)).length).toBeGreaterThan(0)
+    expect(
+      (await screen.findAllByText(copy.brief.whatsNewBlocked.brief_moved)).length
+    ).toBeGreaterThan(0)
     expect(writeText).not.toHaveBeenCalled()
     expect(prepCopiedPatches()).toHaveLength(0)
   })
@@ -298,13 +333,19 @@ describe("Brief tab: copy what's new", () => {
     setWhatsNewAnswers({ reports: noReports })
     // The page's query sees a note; the read made by the click finds it folded.
     let calls = 0
-    answers['/api/briefs/notes'] = () => ({ brief_id: 'b1', brief_version: 3, notes: ++calls === 1 ? [aNote] : [] })
+    answers['/api/briefs/notes'] = () => ({
+      brief_id: 'b1',
+      brief_version: 3,
+      notes: ++calls === 1 ? [aNote] : [],
+    })
     renderView()
     const button = await whatsNewButton()
     await waitFor(() => expect(button.disabled).toBe(false))
     fireEvent.click(button)
     // The line shows as the notice and, once the caches refresh, under the button too.
-    expect((await screen.findAllByText(copy.brief.whatsNewBlocked.nothing_new)).length).toBeGreaterThan(0)
+    expect(
+      (await screen.findAllByText(copy.brief.whatsNewBlocked.nothing_new)).length
+    ).toBeGreaterThan(0)
     expect(writeText).not.toHaveBeenCalled()
     expect(prepCopiedPatches()).toHaveLength(0)
   })
