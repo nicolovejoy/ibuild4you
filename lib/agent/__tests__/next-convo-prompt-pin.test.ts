@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto'
 import { describe, it, expect } from 'vitest'
 import {
   buildNextConvoPrompt,
+  buildNextConvoUserContent,
   NEXT_CONVO_DISCUSSION_CLOSING,
   NEXT_CONVO_PROMPT_BODY,
   NEXT_CONVO_SYSTEM_PROMPT,
 } from '../next-convo-prompt'
-import type { BriefContent, BriefNote } from '@/lib/types'
+import type { BriefContent, BriefNote, BuildReport } from '@/lib/types'
 
 // =============================================================================
 // PIN: the next-convo prep text must not change by a byte unless a builder
@@ -71,5 +72,37 @@ describe('next-convo prep pin', () => {
     })
     expect(prompt.length).toBe(PIN_PROMPT_LENGTH)
     expect(sha256(prompt)).toBe(PIN_PROMPT_SHA)
+  })
+})
+
+const report: BuildReport = {
+  id: 'rep9',
+  repo: 'nicolovejoy/cafe',
+  brief_version_checked: 2,
+  posted_at: '2026-11-15T19:05:00Z',
+  folded_at: null,
+  body_hash: 'h',
+  live: [{ what: 'Calendar', checked: 'opened it' }],
+  merged: [],
+  proposed: [],
+  questions: ['Weekly or monthly?'],
+}
+
+// Taken on the code before the tail blocks were split into shared renderers.
+const PIN_USER_REPORTS_LENGTH = 917
+const PIN_USER_REPORTS_SHA = '8bb4bad9044a69a49679dfc018e2abdd2c83c8d4b7b16a88c33a75133baf04f7'
+
+describe('next-convo user content pin', () => {
+  it('buildNextConvoUserContent with no brief, a note and a report is unchanged', () => {
+    const content = buildNextConvoUserContent({
+      currentBrief: null,
+      notes: [note],
+      stamp: { brief_version: 3, note_ids: ['noteGift1'], report_ids: ['rep9'] },
+      reports: [report],
+      latestReportAt: '2026-11-15T19:05:00Z',
+      projectTitle: "Sam's Cafe",
+    })
+    expect(content.length).toBe(PIN_USER_REPORTS_LENGTH)
+    expect(sha256(content)).toBe(PIN_USER_REPORTS_SHA)
   })
 })
