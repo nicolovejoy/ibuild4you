@@ -16,7 +16,10 @@ export const BRIEF_MODEL = 'claude-sonnet-4-6'
 export const BRIEF_TEMPERATURE = 0.3
 // #229: a note records only what one conversation changed, so it stays small.
 // Hitting this cap throws write_note_max_tokens (breaker counts it).
-export const NOTE_MAX_TOKENS = 3000
+// 3000 until 2026-12-05, when a 30-turn conversation on L6 hit it three times
+// and no note was written. A full 8000 takes the model about three minutes,
+// so both routes that write notes set maxDuration to 300.
+export const NOTE_MAX_TOKENS = 8000
 // Email-in: the emails in one note are shown in at most this many characters,
 // counted as the prompt shows them: the label line, the tags and each quote's
 // header count along with the text (#284). A longer stream is split over runs;
