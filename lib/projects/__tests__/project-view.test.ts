@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   selectProjectView,
   isBuilderSideRole,
+  hasOwnerRights,
   countsAsMakerActivity,
   resolveBuilderTab,
 } from '@/lib/projects/project-view'
@@ -109,5 +110,23 @@ describe('resolveBuilderTab', () => {
   it('falls back to the default for an unknown tab', () => {
     expect(resolveBuilderTab('nonsense', null)).toBe('brief')
     expect(resolveBuilderTab('nonsense', 'abc')).toBe('conversations')
+  })
+})
+
+// The resolve endpoint marks a system admin 'admin', and the server treats an
+// admin as an owner of every brief (getProjectRole). The Brief tab hid "Draft
+// the round now" from the admin because it compared with 'owner' alone.
+describe('hasOwnerRights', () => {
+  it('is true for an owner and for a system admin', () => {
+    expect(hasOwnerRights('owner')).toBe(true)
+    expect(hasOwnerRights('admin')).toBe(true)
+  })
+
+  it('is false for every other role and for none', () => {
+    expect(hasOwnerRights('builder')).toBe(false)
+    expect(hasOwnerRights('apprentice')).toBe(false)
+    expect(hasOwnerRights('maker')).toBe(false)
+    expect(hasOwnerRights(null)).toBe(false)
+    expect(hasOwnerRights(undefined)).toBe(false)
   })
 })
