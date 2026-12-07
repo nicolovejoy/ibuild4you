@@ -81,7 +81,7 @@ import { ferryStamps } from '@/lib/builder/ferry-stamps'
 import { getTurnIndicator } from '@/lib/turn-indicator'
 import { TurnBadge } from '@/components/ui/TurnBadge'
 import { BriefSwitcher } from '@/components/brief-switcher'
-import { resolveBuilderTab, DEFAULT_BUILDER_TAB, type BuilderTabId } from '@/lib/projects/project-view'
+import { resolveBuilderTab, hasOwnerRights, DEFAULT_BUILDER_TAB, type BuilderTabId } from '@/lib/projects/project-view'
 import type { Project, Session, BriefContent, BriefNote, BuildReport, ProjectFile } from '@/lib/types'
 
 // Builder nav is Brief · Conversations · Settings. #120 made Conversations
@@ -651,7 +651,8 @@ function BriefTab({
   // The drafted round (owners only): its line on the desk, and ?draft=<id> from
   // the review page, which puts the draft's payload in the paste box. Importing
   // it is an ordinary import; the server marks the draft superseded.
-  const isOwner = project?.viewer_role === 'owner'
+  // A system admin arrives as 'admin' and has an owner's rights on every brief.
+  const isOwner = hasOwnerRights(project?.viewer_role)
   const draftParam = searchParams.get('draft')
   // Read only into an empty box, so text already typed or pasted is never replaced.
   const { data: draftToLoad } = useRoundDraft(isOwner && pasteJson === '' ? draftParam : null)

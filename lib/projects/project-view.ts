@@ -17,6 +17,13 @@ export function isBuilderSideRole(role: ProjectViewerRole | null): boolean {
   return role === 'owner' || role === 'builder' || role === 'admin'
 }
 
+// Whether the viewer may do what only an owner may (draft, approve and dismiss
+// a round). The server resolves a system admin to 'owner' (getProjectRole), but
+// the resolve endpoint marks them 'admin', so the client must accept both.
+export function hasOwnerRights(role: ProjectViewerRole | null | undefined): boolean {
+  return role === 'owner' || role === 'admin'
+}
+
 // Which view /projects/[id] renders for this role + ?view= param.
 export function selectProjectView(
   role: ProjectViewerRole | null,
