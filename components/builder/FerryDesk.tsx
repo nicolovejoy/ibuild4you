@@ -10,10 +10,12 @@ import { pastePreviewLines } from '@/lib/brief/paste-preview'
 import type { BriefContent } from '@/lib/types'
 import type { FerryStamp, FerryStamps, StampRecency } from '@/lib/builder/ferry-stamps'
 import type { ImportFollowUp } from '@/lib/builder/import-follow-up'
+import type { WhatsNewBlock } from '@/lib/builder/whats-new'
 
-// The Brief tab's "ferry desk": copy the prep out, paste the payload back,
-// Import. Purely presentational — BriefTab owns data, mutations and the
-// clipboard; this component only lays it out and reports clicks.
+// The Brief tab's "ferry desk": copy the prep out (the full prep, or only
+// what's new), paste the payload back, Import. Purely presentational — BriefTab
+// owns data, mutations and the clipboard; this component only lays it out and
+// reports clicks.
 
 type FerryDeskProps = {
   stamps: FerryStamps
@@ -35,6 +37,10 @@ type FerryDeskProps = {
   copyingPrep: boolean
   prepCopied: boolean // 2s "Copied!" flash state owned by parent
   onCopyPrep: () => void
+  copyingWhatsNew: boolean // the short prep ("Copy what's new") is being built
+  whatsNewCopied: boolean // 2s "Copied!" flash state owned by parent
+  onCopyWhatsNew: () => void
+  whatsNewBlocked: WhatsNewBlock // why "Copy what's new" is off, or null when it can be pressed
   copyPrepDisabled?: boolean // e.g. while the project is still loading (#215)
   onEscapeEmpty: () => void // parent navigates to /dashboard
   textareaRef?: React.Ref<HTMLTextAreaElement>
@@ -108,6 +114,10 @@ export function FerryDesk({
   copyingPrep,
   prepCopied,
   onCopyPrep,
+  copyingWhatsNew,
+  whatsNewCopied,
+  onCopyWhatsNew,
+  whatsNewBlocked,
   copyPrepDisabled = false,
   onEscapeEmpty,
   textareaRef,
@@ -286,10 +296,22 @@ export function FerryDesk({
           variant="secondary"
           icon={prepCopied ? Check : ClipboardCopy}
           loading={copyingPrep}
-          disabled={copyPrepDisabled}
+          disabled={copyPrepDisabled || copyingWhatsNew}
           onClick={onCopyPrep}
         >
           {prepCopied ? copy.brief.copied : copy.brief.copyPrep}
+        </LoadingButton>
+        <LoadingButton
+          variant="secondary"
+          icon={whatsNewCopied ? Check : ClipboardCopy}
+          loading={copyingWhatsNew}
+          disabled={copyPrepDisabled || copyingPrep || importing || whatsNewBlocked !== null}
+          title={
+            !importing && whatsNewBlocked ? copy.brief.whatsNewBlocked[whatsNewBlocked] : undefined
+          }
+          onClick={onCopyWhatsNew}
+        >
+          {whatsNewCopied ? copy.brief.copied : copy.brief.copyWhatsNew}
         </LoadingButton>
         {followUp.kind !== 'none' && onImportOnly && (
           <button
@@ -302,6 +324,15 @@ export function FerryDesk({
           </button>
         )}
       </div>
+
+      {/* Why the short prep is off. Not while the project loads (then every copy is off),
+          and not while an import runs (the brief is refetched before the project, so the
+          reason would be false for a moment). */}
+      {!copyPrepDisabled && !importing && whatsNewBlocked && (
+        <p data-testid="whats-new-blocked" className="text-xs text-brand-ink-soft">
+          {copy.brief.whatsNewBlocked[whatsNewBlocked]}
+        </p>
+      )}
 
       {/* Next to the Import button on purpose: after an import with ignored
           fields the box clears, and this is where the builder is looking. */}

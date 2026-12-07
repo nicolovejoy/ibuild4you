@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import { useUpdateBrief, StalePrepError, PatchDropUnmatchedError } from '../hooks'
 import { queryClient as appQueryClient } from '../query-client'
+import { queryKeys } from '../keys'
 
 // #229: the paste guard's client side. The hook forwards the prep stamp and
 // force flag, and turns a stale-prep 409 into a typed error carrying its body.
@@ -87,5 +88,21 @@ describe('useUpdateBrief (#229)', () => {
     // Give a retry time to arrive if one is coming.
     await new Promise((r) => setTimeout(r, 50))
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  // After an import folds them, "Copy what's new" must see the reports gone
+  // without a reload, as it sees the notes gone.
+  it('invalidates the build reports along with the notes on success', async () => {
+    fetchMock.mockResolvedValue(json({ id: 'b1', version: 4 }))
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
+    const spy = vi.spyOn(client, 'invalidateQueries')
+    const own = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useUpdateBrief(), { wrapper: own })
+    await act(() => result.current.mutateAsync({ project_id: 'p1', content: { problem: 'x' } }))
+    const keys = spy.mock.calls.map((c) => JSON.stringify(c[0]?.queryKey))
+    expect(keys).toContain(JSON.stringify(queryKeys.briefNotes('p1')))
+    expect(keys).toContain(JSON.stringify(queryKeys.buildReports('p1')))
   })
 })

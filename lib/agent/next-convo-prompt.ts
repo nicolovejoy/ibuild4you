@@ -179,6 +179,46 @@ export function prepModeLine(brief: BriefContent | null): string {
   }
 }
 
+// The comms agent gets the brief without provenance stamps (it neither reads
+// nor writes them), and the size is counted the same way.
+// An empty brief doc (the note writer makes one to hang notes on) reads as no brief.
+function shownBrief(currentBrief: BriefContent | null): BriefContent | null {
+  return currentBrief && hasBriefContent(currentBrief) ? briefWithoutProvenance(currentBrief) : null
+}
+
+function briefSizeSentence(shown: BriefContent | null): string {
+  const size = shown ? briefSizeChars(shown) : 0
+  return `Current size: ${size.toLocaleString('en-US')} characters (budget ${BRIEF_CHAR_BUDGET.toLocaleString('en-US')}).`
+}
+
+// The blocks the full prep and "Copy what's new" share, in the prep's order:
+// the unfolded notes, the build status and the stamp to copy back.
+function renderTailBlocks({
+  notes,
+  stamp,
+  reports,
+  latestReportAt,
+}: {
+  notes: BriefNote[]
+  stamp: PrepStamp
+  reports: BuildReport[]
+  latestReportAt: string | null
+}): string[] {
+  return [
+    `<notes>
+${notes.length > 0 ? notes.map(renderNote).join('\n\n') : 'No new notes since the brief was last curated.'}
+</notes>`,
+    renderBuildStatusBlock({
+      reports,
+      latestPostedAt: latestReportAt,
+      liveBriefVersion: stamp.brief_version,
+    }),
+    `<prep_stamp>
+${JSON.stringify(stamp)}
+</prep_stamp>`,
+  ]
+}
+
 // Dynamic portion: per-project state (title, session count, current brief
 // and its size, unfolded notes, unfolded build reports, the stamp to copy back).
 export function buildNextConvoUserContent({
@@ -191,28 +231,51 @@ export function buildNextConvoUserContent({
   sessionCount,
   language,
 }: NextConvoPromptInput): string {
-  // The comms agent gets the brief without provenance stamps (it neither reads
-  // nor writes them), and the size is counted the same way.
-  // An empty brief doc (the note writer makes one to hang notes on) reads as no brief.
-  const shown = currentBrief && hasBriefContent(currentBrief) ? briefWithoutProvenance(currentBrief) : null
-  const size = shown ? briefSizeChars(shown) : 0
+  const shown = shownBrief(currentBrief)
   return [
     `<project>
 Title: ${projectTitle}${sessionCount === undefined ? '' : `\nSessions so far: ${sessionCount}`}
 Maker's language: ${LOCALE_NAMES[toLocale(language)]}
 </project>`,
     `<current_brief version="${stamp.brief_version}">
-Current size: ${size.toLocaleString('en-US')} characters (budget ${BRIEF_CHAR_BUDGET.toLocaleString('en-US')}). The size is counted without spacing and line breaks, so the layout below does not add to it.
+${briefSizeSentence(shown)} The size is counted without spacing and line breaks, so the layout below does not add to it.
 ${prepModeLine(currentBrief)}
 ${shown ? JSON.stringify(shown, null, 2) : 'No brief yet'}
 </current_brief>`,
-    `<notes>
-${notes.length > 0 ? notes.map(renderNote).join('\n\n') : 'No new notes since the brief was last curated.'}
-</notes>`,
-    renderBuildStatusBlock({ reports, latestPostedAt: latestReportAt, liveBriefVersion: stamp.brief_version }),
-    `<prep_stamp>
-${JSON.stringify(stamp)}
-</prep_stamp>`,
+    ...renderTailBlocks({ notes, stamp, reports, latestReportAt }),
+  ].join('\n\n')
+}
+
+// The header of "Copy what's new". The comms conversation already holds the
+// instructions and the brief from a full prep; this says so and what to do.
+// The version check is the guard the button cannot give: a round the app
+// drafted and an owner approved moves the brief (and payload_pasted_version)
+// without this conversation, so the agent checks from what it holds. A patch
+// that changes nothing writes no new brief version, so it adds nothing.
+export function whatsNewHeader(briefVersion: number): string {
+  return `WHAT'S NEW SINCE THE LAST IMPORT, for this conversation, which already has the full next-convo prep.
+The instructions and the brief are not repeated here. The brief is the one from the full prep earlier in this conversation, with the changes of the last payload I imported from you. Below are only the notes and build reports added since then: fold them in by the same rules. When I say "give me the output", copy the new <prep_stamp> below as \`_prep_stamp\`, not an earlier one.
+This block is for brief v${briefVersion}. Check that first: take the "brief_version" in the last <prep_stamp> you saw in this conversation, and add one only if the payload you gave me after that prep carried a "brief" or a "brief_patch" that changed something (one, however many drafts; an empty patch adds nothing). If the result is not ${briefVersion}, the brief changed in a way you have not seen: do not write a payload; tell me, and ask me for the full prep.`
+}
+
+export type WhatsNewPromptInput = Omit<NextConvoPromptInput, 'sessionCount' | 'language'>
+
+// The Brief tab's "Copy what's new" button: the header, the title, the brief's
+// version, size and mode line, then the same notes, build status and stamp
+// blocks as the full prep. No instruction body and no brief JSON.
+export function buildWhatsNewPrompt({
+  currentBrief,
+  notes,
+  stamp,
+  reports = [],
+  latestReportAt = null,
+  projectTitle,
+}: WhatsNewPromptInput): string {
+  return [
+    whatsNewHeader(stamp.brief_version),
+    `<project>\nTitle: ${projectTitle}\n</project>`,
+    `<current_brief version="${stamp.brief_version}">\n${briefSizeSentence(shownBrief(currentBrief))}\n${prepModeLine(currentBrief)}\nThe brief text is not repeated here.\n</current_brief>`,
+    ...renderTailBlocks({ notes, stamp, reports, latestReportAt }),
   ].join('\n\n')
 }
 

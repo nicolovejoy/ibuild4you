@@ -42,12 +42,14 @@ import {
   useGeneratePrep,
   useCurrentUser,
   useBriefNotes,
+  useBuildReports,
   useRoundDraft,
   StalePrepError,
   PatchDropUnmatchedError,
   type StalePrepInfo,
 } from '@/lib/query/hooks'
-import { buildNextConvoPrompt } from '@/lib/agent/next-convo-prompt'
+import { buildNextConvoPrompt, buildWhatsNewPrompt } from '@/lib/agent/next-convo-prompt'
+import { whatsNewBlock } from '@/lib/builder/whats-new'
 import { copy } from '@/lib/copy'
 import { outboundCopyFor } from '@/lib/email/outbound-copy'
 import { formatCostUsd } from '@/lib/observability/session-cost'
@@ -529,6 +531,9 @@ function ConfigUsed({ session }: { session: Session }) {
 
 // --- Brief Tab ---
 
+// The two copy buttons on the ferry desk: the full prep, or the short what's-new text.
+type CopyKind = 'full' | 'whats_new'
+
 function BriefTab({
   projectId,
   brief,
@@ -548,7 +553,8 @@ function BriefTab({
   autoOpenImport?: boolean
   onAutoOpenConsumed?: () => void
 }) {
-  const [payloadCopied, setPayloadCopied] = useState(false)
+  // Which copy button just copied (for its 2-second "Copied" label).
+  const [copiedKind, setCopiedKind] = useState<CopyKind | null>(null)
   const [briefCopied, setBriefCopied] = useState(false)
   const [pasteJson, setPasteJson] = useState('')
   const [pasteError, setPasteError] = useState<string | null>(null)
@@ -576,7 +582,19 @@ function BriefTab({
   // the paste whose brief is saved. Set and cleared with the ref.
   const [pasteBriefSaved, setPasteBriefSaved] = useState(false)
   const { data: briefNotes } = useBriefNotes(projectId)
-  const [loadingPayload, setLoadingPayload] = useState(false)
+  const { data: buildReports } = useBuildReports(projectId)
+  // "Copy what's new" from the page's caches; the click checks again on fresh reads.
+  // brief undefined = still loading, so the size is not judged yet.
+  // The project undefined = still loading; loaded with no payload_pasted_version = never pasted.
+  const whatsNewBlocked = whatsNewBlock({
+    briefContent: brief === undefined ? undefined : (brief?.content ?? null),
+    briefVersion: brief === undefined ? undefined : (brief?.version ?? 0),
+    pastedVersion: project ? (project.payload_pasted_version ?? null) : undefined,
+    noteCount: briefNotes?.notes?.length,
+    reportCount: buildReports?.reports?.length,
+  })
+  // Which copy button is running its reads.
+  const [copying, setCopying] = useState<CopyKind | null>(null)
   // Copy prep failed (nothing on the clipboard): shown in the desk's notices.
   const [copyPrepError, setCopyPrepError] = useState<string | null>(null)
   // Shown after a copy that had no unfolded notes to carry and/or carried build
@@ -706,10 +724,10 @@ function BriefTab({
     }
   }
 
-  const handleCopyPayload = async () => {
+  const handleCopy = async (kind: CopyKind) => {
     // Never build the prep prompt without the loaded project (no "Untitled" fallback).
     if (!project) return
-    setLoadingPayload(true)
+    setCopying(kind)
     setCopyPrepError(null)
     setCopyPrepNotice(null)
     try {
@@ -767,7 +785,7 @@ function BriefTab({
       // conversations. Read the sessions here in that case; if that fails too,
       // the prep leaves the line out.
       let sessionCount: number | undefined = briefTabSessions?.length
-      if (sessionCount === undefined) {
+      if (sessionCount === undefined && kind === 'full') {
         try {
           const sessionsRes = await apiFetch(`/api/sessions?project_id=${projectId}`)
           if (sessionsRes.ok) {
@@ -781,24 +799,47 @@ function BriefTab({
 
       // The stamp lists EVERY unfolded report, including any the prompt leaves
       // out for length: the paste folds exactly the ids the stamp carries.
-      const prompt = buildNextConvoPrompt({
+      const stamp = {
+        brief_version,
+        note_ids: notes.map((n) => n.id),
+        report_ids: reports.map((r) => r.id),
+      }
+
+      if (kind === 'whats_new') {
+        // A patch from memory needs something new to fold and a brief that may be patched.
+        const block = whatsNewBlock({
+          briefContent: currentBrief,
+          briefVersion: brief_version,
+          pastedVersion: project.payload_pasted_version ?? null,
+          noteCount: notes.length,
+          reportCount: reports.length,
+        })
+        if (block) {
+          setCopyPrepNotice(copy.brief.whatsNewBlocked[block])
+          queryClient.invalidateQueries({ queryKey: queryKeys.briefNotes(projectId) })
+          queryClient.invalidateQueries({ queryKey: queryKeys.buildReports(projectId) })
+          // The page reads the project through useResolveProject; a stale
+          // payload_pasted_version is the likely cause of a brief_moved refusal.
+          queryClient.invalidateQueries({ queryKey: queryKeys.resolveProject(projectId) })
+          return
+        }
+      }
+      const shared = {
         currentBrief,
         notes,
-        stamp: {
-          brief_version,
-          note_ids: notes.map((n) => n.id),
-          report_ids: reports.map((r) => r.id),
-        },
+        stamp,
         reports,
         latestReportAt: latest_posted_at,
         projectTitle: project.title,
-        sessionCount,
-        language: project.language,
-      })
+      }
+      const prompt =
+        kind === 'full'
+          ? buildNextConvoPrompt({ ...shared, sessionCount, language: project.language })
+          : buildWhatsNewPrompt(shared)
 
       await navigator.clipboard.writeText(prompt)
-      setPayloadCopied(true)
-      setTimeout(() => setPayloadCopied(false), 2000)
+      setCopiedKind(kind)
+      setTimeout(() => setCopiedKind(null), 2000)
       // Both notices can apply; the no-new-notes one comes first. With reports
       // the prep is not "only the brief as it stands", so its shorter form is used.
       const notices: string[] = []
@@ -819,7 +860,7 @@ function BriefTab({
       console.error('Failed to copy payload:', err)
       setCopyPrepError(copy.brief.copyPrepFailed)
     } finally {
-      setLoadingPayload(false)
+      setCopying(null)
     }
   }
 
@@ -1078,11 +1119,11 @@ function BriefTab({
           active), the big paste box, Import + Copy prep. The copy-paste
           round-trip routes builder reasoning onto the Max sub (cost model);
           the metered "Write note now" lives under Details. Stamps
-          are written in handleCopyPayload (prep_copied_at) and, on success
+          are written in handleCopy (both copy buttons; prep_copied_at) and, on success
           only, in handleImportJson (payload_pasted_at). importCardRef wraps
           the desk so the dispatch modal's "load a payload" link (#115) still
           scrolls here and focuses the paste box. Copy prep is disabled (and
-          handleCopyPayload no-ops) while the project is unloaded, so the
+          handleCopy no-ops) while the project is unloaded, so the
           export never says `Title: Untitled` (#215). */}
       <div ref={importCardRef}>
         <FerryDesk
@@ -1098,9 +1139,13 @@ function BriefTab({
           onImport={() => handleImportJson(followUp)}
           followUp={followUp}
           onImportOnly={() => handleImportJson({ kind: 'none' })}
-          copyingPrep={loadingPayload}
-          prepCopied={payloadCopied}
-          onCopyPrep={handleCopyPayload}
+          copyingPrep={copying === 'full'}
+          prepCopied={copiedKind === 'full'}
+          onCopyPrep={() => handleCopy('full')}
+          copyingWhatsNew={copying === 'whats_new'}
+          whatsNewCopied={copiedKind === 'whats_new'}
+          onCopyWhatsNew={() => handleCopy('whats_new')}
+          whatsNewBlocked={whatsNewBlocked}
           copyPrepDisabled={!project}
           onEscapeEmpty={() => router.push('/dashboard')}
           textareaRef={importTextareaRef}

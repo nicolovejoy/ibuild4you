@@ -34,6 +34,7 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
     onPasteChange: vi.fn(),
     onImport: vi.fn(),
     onCopyPrep: vi.fn(),
+    onCopyWhatsNew: vi.fn(),
     onEscapeEmpty: vi.fn(),
   }
   const desk = (overrides: Partial<React.ComponentProps<typeof FerryDesk>>) => (
@@ -46,6 +47,9 @@ function renderDesk(props: Partial<React.ComponentProps<typeof FerryDesk>> = {})
       pasteError={null}
       importing={false}
       copyingPrep={false}
+      copyingWhatsNew={false}
+      whatsNewCopied={false}
+      whatsNewBlocked={null}
       prepCopied={false}
       {...handlers}
       {...props}
@@ -135,8 +139,12 @@ describe('FerryDesk', () => {
         importing={false}
         onImport={vi.fn()}
         copyingPrep={false}
+        copyingWhatsNew={false}
+        whatsNewCopied={false}
+        whatsNewBlocked={null}
         prepCopied={false}
         onCopyPrep={vi.fn()}
+        onCopyWhatsNew={vi.fn()}
         onEscapeEmpty={vi.fn()}
       >
         <Stateful />
@@ -194,6 +202,77 @@ describe('FerryDesk', () => {
     const on = renderDesk()
     fireEvent.click(screen.getByRole('button', { name: /Copy next-convo prep/ }))
     expect(on.onCopyPrep).toHaveBeenCalledTimes(1)
+  })
+
+  describe("Copy what's new", () => {
+    const whatsNew = () =>
+      screen.getByRole('button', { name: /Copy what's new/ }) as HTMLButtonElement
+
+    it('sits next to Copy prep and calls onCopyWhatsNew', () => {
+      const h = renderDesk()
+      fireEvent.click(whatsNew())
+      expect(h.onCopyWhatsNew).toHaveBeenCalledTimes(1)
+      expect(h.onCopyPrep).not.toHaveBeenCalled()
+      expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
+    })
+
+    it.each(['nothing_new', 'no_brief', 'over_budget', 'brief_moved'] as const)(
+      'is off for %s, with the reason as its title and a line',
+      (reason) => {
+        const h = renderDesk({ whatsNewBlocked: reason })
+        expect(whatsNew().disabled).toBe(true)
+        expect(whatsNew().getAttribute('title')).toBe(copy.brief.whatsNewBlocked[reason])
+        expect(screen.getByTestId('whats-new-blocked').textContent).toBe(
+          copy.brief.whatsNewBlocked[reason]
+        )
+        fireEvent.click(whatsNew())
+        expect(h.onCopyWhatsNew).not.toHaveBeenCalled()
+        // The full prep stays available.
+        expect(
+          (screen.getByRole('button', { name: /Copy next-convo prep/ }) as HTMLButtonElement)
+            .disabled
+        ).toBe(false)
+      }
+    )
+
+    it('is off with no reason line while the project loads', () => {
+      renderDesk({ copyPrepDisabled: true, whatsNewBlocked: 'nothing_new' })
+      expect(whatsNew().disabled).toBe(true)
+      expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
+    })
+
+    // While an import runs the brief is refetched before the project is, so the
+    // reason would be false for a moment: no line, no title, and no press.
+    it('is off while importing, and gives no reason line or title for a block', () => {
+      const h = renderDesk({ importing: true, whatsNewBlocked: 'brief_moved' })
+      expect(whatsNew().disabled).toBe(true)
+      expect(whatsNew().getAttribute('title')).toBeNull()
+      expect(screen.queryByTestId('whats-new-blocked')).toBeNull()
+      fireEvent.click(whatsNew())
+      expect(h.onCopyWhatsNew).not.toHaveBeenCalled()
+    })
+
+    it('is off while importing even when nothing blocks it', () => {
+      renderDesk({ importing: true, whatsNewBlocked: null })
+      expect(whatsNew().disabled).toBe(true)
+    })
+
+    it('each copy button is off while the other copies', () => {
+      renderDesk({ copyingPrep: true })
+      expect(whatsNew().disabled).toBe(true)
+      cleanup()
+      renderDesk({ copyingWhatsNew: true })
+      const buttons = screen.getAllByRole('button') as HTMLButtonElement[]
+      const full = buttons.find((b) => b.textContent?.includes(copy.brief.copyPrep))!
+      expect(full.disabled).toBe(true)
+    })
+
+    it('flashes Copied! on itself only', () => {
+      renderDesk({ whatsNewCopied: true })
+      expect(screen.getByRole('button', { name: /Copy next-convo prep/ })).toBeTruthy()
+      expect(screen.queryByRole('button', { name: /Copy what's new/ })).toBeNull()
+      expect(screen.getAllByText(copy.brief.copied)).toHaveLength(1)
+    })
   })
 
   it('renders notices inside the desk, after Import and before the Details toggle', () => {

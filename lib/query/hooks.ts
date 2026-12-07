@@ -13,6 +13,7 @@ import type {
   Message,
   Brief,
   BriefNote,
+  BuildReport,
   BriefVersion,
   PrepStamp,
   BriefPatchDrop,
@@ -711,6 +712,7 @@ export function useUpdateBrief() {
       queryClient.invalidateQueries({ queryKey: queryKeys.brief(variables.project_id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.briefVersions(variables.project_id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.briefNotes(variables.project_id) })
+      queryClient.invalidateQueries({ queryKey: queryKeys.buildReports(variables.project_id) })
       queryClient.invalidateQueries({ queryKey: queryKeys.projects() })
     },
   })
@@ -725,6 +727,20 @@ export function useBriefNotes(projectId: string | undefined) {
     queryFn: async () => {
       const res = await apiFetch(`/api/briefs/notes?project_id=${projectId}`)
       if (!res.ok) throw new Error('Failed to load brief notes')
+      return res.json()
+    },
+  })
+}
+
+// The build reports not yet folded into the brief, for "Copy what's new"'s
+// disabled state. The copy itself reads them fresh.
+export function useBuildReports(projectId: string | undefined) {
+  return useQuery<{ reports: BuildReport[]; latest_posted_at: string | null }>({
+    queryKey: queryKeys.buildReports(projectId),
+    enabled: !!projectId,
+    queryFn: async () => {
+      const res = await apiFetch(`/api/build-status?project_id=${projectId}`)
+      if (!res.ok) throw new Error('Failed to load build reports')
       return res.json()
     },
   })
