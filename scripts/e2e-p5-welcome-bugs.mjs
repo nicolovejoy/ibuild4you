@@ -5,20 +5,28 @@
 //   A (bug 1)  An import with a new welcome into an open conversation whose
 //              welcome the maker has not answered leaves exactly one welcome:
 //              the new one, tagged kind 'welcome'.
-//   B (bug 2)  The maker speaks, the kickoff posts the canned greeting, a
-//              pasted payload posts a new welcome W3 into that conversation.
-//              The builder's Conversations header then offers Nudge (not
-//              "Start conversation 2") and the Start modal does not open by
-//              itself; the paste banner says the config was applied to the
-//              open conversation. Sam's earlier reply and the maker's message
-//              stay. The last reminder beside Nudge: "No reminder sent since
-//              the welcome was posted.", then the copied wording with a
-//              Pacific time (still there after a reload), then, after "Send
-//              reminder" (to the test-cast address), the emailed wording on the
-//              header and on the dashboard card. POST /api/sessions as the
-//              builder then opens conversation 2 with W3. After the maker
-//              answers, the header shows Start and the Start modal's
-//              "Opens with" line shows the next welcome.
+//   H          The rule since 2026-12-08: an import never goes into a
+//              conversation the maker wrote in. The maker speaks in
+//              conversation 1, the kickoff posts the canned greeting, and an
+//              import with a new welcome W2 answers 'maker_replied': nothing
+//              in conversation 1 changes (no welcome posted, the greeting
+//              stays), the header offers "Start conversation 2" and the Brief
+//              tab's button reads "Import & start conversation 2". Starting
+//              conversation 2 opens it with W2 and clears "Maker waiting".
+//   B (bug 2)  A pasted payload then posts a new welcome W3 into conversation
+//              2, which the maker has not written in. The builder's
+//              Conversations header offers Nudge (not "Start conversation 3")
+//              and the Start modal does not open by itself; the paste banner
+//              says the config was applied to the open conversation.
+//              Conversation 1 keeps the maker's message and Sam's reply. The
+//              last reminder beside Nudge: "No reminder sent since the welcome
+//              was posted.", then the copied wording with a Pacific time
+//              (still there after a reload), then, after "Send reminder" (to
+//              the test-cast address), the emailed wording on the header and
+//              on the dashboard card. POST /api/sessions as the builder then
+//              opens conversation 3 with W3. After the maker answers, the
+//              header shows Start and the Start modal's "Opens with" line
+//              shows the next welcome.
 //   E (bug 2)  Stale cache: the builder opens Conversations first (messages are
 //              cached in the page), switches to Brief without a reload, imports
 //              the payload with a welcome; no Start dialog appears at any point
@@ -179,11 +187,11 @@ async function pasteOnBriefTab(slug, json) {
 // Stale cache: open Conversations first so its messages are cached in the page,
 // switch to the Brief tab with no reload, paste, and watch for a Start dialog
 // the whole time the import hands off. Returns what was seen.
-async function pasteWithStaleCache(slug, json) {
+async function pasteWithStaleCache(slug, json, needle) {
   await page.goto(`${BASE}/projects/${slug}?tab=conversations`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(4500)
   const cachedText = await mainText()
-  const loaded = /dog-walking/.test(cachedText)
+  const loaded = cachedText.includes(needle)
   await page.screenshot({ path: `${SHOTS}/E0-conversations-before-import.png`, fullPage: true })
   await page.locator('nav button:visible', { hasText: /^\s*Brief\s*$/ }).first().click()
   await page.waitForTimeout(1500)
@@ -237,7 +245,7 @@ try {
   }
 
   // ===== Scenario B: bug 2, banner, reminder line =====
-  console.log('--- B: maker spoke, kickoff greeting, import posts a welcome')
+  console.log('--- H: maker spoke, kickoff greeting, an import does not go into that conversation')
   const { proj, auth } = await createBrief(`e2e welcome-bugs B ${stamp} — delete me`, W1)
   const [s1] = await sessionsOf(auth, proj.id)
   const arOn = await call(page, auth, 'PATCH', '/api/projects', { project_id: proj.id, auto_reminders_enabled: true })
@@ -255,32 +263,72 @@ try {
   await ko.text().catch(() => '')
   const afterKo = await msgsOf(auth, s1.id)
   const greetings = afterKo.filter((m) => m.kind === 'unqueued_greeting')
-  grade(greetings.length === 1, 'B: kickoff posted one canned greeting', `kickoff ${ko.status()}, ${greetings.length} greeting(s)`)
+  grade(greetings.length === 1, 'H: kickoff posted one canned greeting', `kickoff ${ko.status()}, ${greetings.length} greeting(s)`)
 
+  // An import with a new welcome: the maker wrote in conversation 1, so it
+  // must not go in there.
+  const imp = await call(page, auth, 'PATCH', '/api/projects', {
+    project_id: proj.id,
+    payload_pasted_at: new Date().toISOString(),
+    welcome_message: W2,
+  })
+  const impBody = await imp.json().catch(() => ({}))
+  grade(imp.status() === 200 && impBody.import_applied === 'maker_replied', "H: the import answers 'maker_replied'",
+    `status ${imp.status()}, import_applied ${impBody.import_applied}`)
+  const afterImp = await msgsOf(auth, s1.id)
+  grade(!afterImp.some((m) => m.kind === 'welcome') && !afterImp.some((m) => m.content === W2),
+    'H: no welcome was posted into conversation 1')
+  grade(afterImp.length === afterKo.length && afterImp.some((m) => m.kind === 'unqueued_greeting'),
+    'H: conversation 1 is unchanged, the canned greeting included', `${afterKo.length} message(s) before, ${afterImp.length} after`)
+  await page.goto(`${BASE}/projects/${proj.slug}?tab=conversations`, { waitUntil: 'domcontentloaded' })
+  await page.waitForTimeout(4500)
+  await page.screenshot({ path: `${SHOTS}/H1-answered-conversation-start-state.png`, fullPage: true })
+  const hStart = await page.getByRole('button', { name: /Start conversation 2/ }).count()
+  const hNudge = await page.getByRole('button', { name: /^Nudge/ }).count()
+  grade(hStart > 0 && hNudge === 0, 'H: the header offers "Start conversation 2", not Nudge', `Start ${hStart}, Nudge ${hNudge}`)
+  await page.goto(`${BASE}/projects/${proj.slug}?tab=brief`, { waitUntil: 'domcontentloaded' })
+  await page.waitForTimeout(3000)
+  await page.getByPlaceholder(/prep chat/).fill(JSON.stringify({ _payload_type: 'next-convo', welcome_message: W2 }))
+  await page.waitForTimeout(800)
+  const importLabel = squash(await page.getByRole('button', { name: /^Import / }).first().innerText().catch(() => '(no Import button)'))
+  await page.screenshot({ path: `${SHOTS}/H2-brief-tab-import-button.png`, fullPage: true })
+  grade(importLabel === 'Import & start conversation 2', 'H: the Brief tab button reads "Import & start conversation 2"', `"${importLabel}"`)
+  const waitingBefore = (await getProject(auth, proj.slug)).maker_waiting_since
+  const s2start = await call(page, auth, 'POST', '/api/sessions', { project_id: proj.id })
+  grade(s2start.status() === 201, 'H: POST /api/sessions', `status ${s2start.status()}`)
+  const s2 = await s2start.json()
+  const s2open = agentMsgs(await msgsOf(auth, s2.id))
+  grade(s2open.length === 1 && s2open[0].content === W2, 'H: conversation 2 opens with W2', `${s2open.length} agent message(s)`)
+  const waitingAfter = (await getProject(auth, proj.slug)).maker_waiting_since
+  grade(!!waitingBefore && !waitingAfter, 'H: starting conversation 2 clears "Maker waiting"', `before ${waitingBefore}, after ${waitingAfter}`)
+
+  // ===== Scenario B: bug 2, banner, reminder line =====
+  console.log('--- B: an import posts a welcome into conversation 2, which the maker has not written in')
   // The builder pastes a next-convo payload with W3, through the real paste box.
   const stale = await pasteWithStaleCache(proj.slug, {
     _payload_type: 'next-convo',
     welcome_message: W3,
     brief: { ...BRIEF, problem: `Round two ${stamp}` },
-  })
+  }, W2)
   grade(stale.loaded && stale.onBrief, 'E: Conversations was open with its messages loaded, then Brief opened without a reload',
     `messages shown ${stale.loaded}, on Brief tab ${stale.onBrief}`)
   grade(stale.dialogs.length === 0, 'E: no dialog appeared at any point during the import and hand-off (12 s, every 250 ms)',
     stale.dialogs.length ? `seen: ${stale.dialogs[0]}` : 'none seen')
   grade(!page.url().includes('tab=brief'), 'B: the import hands off to Conversations', page.url().replace(/\?.*/, ''))
-  const afterImport = await msgsOf(auth, s1.id)
+  const afterImport = await msgsOf(auth, s2.id)
   const lastAgent = agentMsgs(afterImport).slice(-1)[0]
-  grade(!afterImport.some((m) => m.kind === 'unqueued_greeting'), 'B: the canned greeting is gone')
-  grade(afterImport.some((m) => m.role === 'user' && /dog-walking/.test(m.content)) && afterImport.some((m) => m.id === samReply?.id),
-    "B: the maker's message and Sam's reply are still there")
-  grade(lastAgent?.content === W3 && lastAgent?.kind === 'welcome', 'B: last agent message is W3, kind welcome',
-    `"${squash(lastAgent?.content).slice(0, 40)}" kind=${lastAgent?.kind}`)
+  const s1now = await msgsOf(auth, s1.id)
+  grade(s1now.some((m) => m.role === 'user' && /dog-walking/.test(m.content)) && s1now.some((m) => m.id === samReply?.id),
+    "B: the maker's message and Sam's reply are still in conversation 1")
+  grade(agentMsgs(afterImport).length === 1 && lastAgent?.content === W3 && lastAgent?.kind === 'welcome',
+    'B: conversation 2 holds exactly one agent message, W3, kind welcome',
+    `${agentMsgs(afterImport).length} agent message(s), last "${squash(lastAgent?.content).slice(0, 40)}" kind=${lastAgent?.kind}`)
 
   const text1 = await mainText()
   await page.screenshot({ path: `${SHOTS}/B1-after-import-nudge-state.png`, fullPage: true })
   const nudgeBtn = await page.getByRole('button', { name: /^Nudge/ }).count()
-  const startBtn = await page.getByRole('button', { name: /Start conversation 2/ }).count()
-  grade(nudgeBtn > 0 && startBtn === 0, 'B: header shows Nudge, not "Start conversation 2"', `Nudge buttons ${nudgeBtn}, Start buttons ${startBtn}`)
+  const startBtn = await page.getByRole('button', { name: /Start conversation 3/ }).count()
+  grade(nudgeBtn > 0 && startBtn === 0, 'B: header shows Nudge, not "Start conversation 3"', `Nudge buttons ${nudgeBtn}, Start buttons ${startBtn}`)
   grade((await page.getByRole('dialog').count()) === 0, 'B: no Start window opened by itself')
   grade(nudgeBtn > 0 && startBtn === 0, 'E: after the stale-cache import the header ends on Nudge', `Nudge buttons ${nudgeBtn}, Start buttons ${startBtn}`)
   const strip = await page.locator('span', { hasText: /^Reminders (on|off)/ }).first().innerText().catch(() => '(strip not found)')
@@ -385,24 +433,24 @@ try {
   await page.screenshot({ path: `${SHOTS}/F2-email-then-copy-after-reload.png`, fullPage: true })
   grade(both(text7), 'F: both sentences are still there, in that order, after a reload', bothEv(text7))
 
-  // POST /api/sessions as the builder anyway: conversation 2 opens with W3.
-  const s2res = await call(page, auth, 'POST', '/api/sessions', { project_id: proj.id })
-  grade(s2res.status() === 201, 'B: POST /api/sessions', `status ${s2res.status()}`)
-  const s2 = await s2res.json()
-  const s2msgs = await msgsOf(auth, s2.id)
-  const s2first = agentMsgs(s2msgs)[0]
-  grade(s2first?.content === W3, "B: conversation 2's first agent message is W3", `"${squash(s2first?.content).slice(0, 40)}"`)
+  // POST /api/sessions as the builder anyway: conversation 3 opens with W3.
+  const s3res = await call(page, auth, 'POST', '/api/sessions', { project_id: proj.id })
+  grade(s3res.status() === 201, 'B: POST /api/sessions', `status ${s3res.status()}`)
+  const s3 = await s3res.json()
+  const s3msgs = await msgsOf(auth, s3.id)
+  const s3first = agentMsgs(s3msgs)[0]
+  grade(s3first?.content === W3, "B: conversation 3's first agent message is W3", `"${squash(s3first?.content).slice(0, 40)}"`)
 
-  // The maker answers the welcome in conversation 2: the header shows Start.
+  // The maker answers the welcome in conversation 3: the header shows Start.
   await maker.page.goto(`${BASE}/projects/${proj.slug}`, { waitUntil: 'domcontentloaded' })
   await maker.page.waitForTimeout(3000)
-  await makerSays(maker, 'Yes, that is what I meant.', { auth, sessionId: s2.id })
+  await makerSays(maker, 'Yes, that is what I meant.', { auth, sessionId: s3.id })
   await page.goto(`${BASE}/projects/${proj.slug}?tab=conversations`, { waitUntil: 'domcontentloaded' })
   await page.waitForTimeout(4500)
   await page.screenshot({ path: `${SHOTS}/B6-after-maker-answers-start.png`, fullPage: true })
-  const startNow = await page.getByRole('button', { name: /Start conversation 3/ }).count()
+  const startNow = await page.getByRole('button', { name: /Start conversation 4/ }).count()
   const nudgeNow = await page.getByRole('button', { name: /^Nudge/ }).count()
-  grade(startNow > 0 && nudgeNow === 0, 'B: after the maker answers, the header shows Start conversation 3 (no Nudge)', `Start ${startNow}, Nudge ${nudgeNow}`)
+  grade(startNow > 0 && nudgeNow === 0, 'B: after the maker answers, the header shows Start conversation 4 (no Nudge)', `Start ${startNow}, Nudge ${nudgeNow}`)
   const text5 = await mainText()
   grade(!text5.includes(NONE), 'D: no "No reminder sent" line in the Start state with no reminder for this conversation')
 
@@ -415,12 +463,12 @@ try {
   const dlg = page.getByRole('dialog')
   const dlgText = squash(await dlg.innerText().catch(() => ''))
   await page.screenshot({ path: `${SHOTS}/B7-start-modal-after-paste.png`, fullPage: true })
-  grade((await dlg.count()) > 0 && /Start conversation 3/.test(dlgText), 'C: in the Start state the paste opens the Start modal', dlgText.slice(0, 80))
+  grade((await dlg.count()) > 0 && /Start conversation 4/.test(dlgText), 'C: in the Start state the paste opens the Start modal', dlgText.slice(0, 80))
   grade(/Opens with/.test(dlgText) && dlgText.includes(W4), 'C: the modal\'s "Opens with" line shows the new welcome W4',
     dlgText.match(/Opens with[^]{0,80}/)?.[0] || '(no Opens with)')
-  const dlgMsgs = await msgsOf(auth, s2.id)
+  const dlgMsgs = await msgsOf(auth, s3.id)
   grade(agentMsgs(dlgMsgs).filter((m) => m.kind === 'welcome').length === 0 && agentMsgs(dlgMsgs).some((m) => m.content === W3),
-    'B: the answered conversation 2 keeps its W3 and gets no new welcome from the second import')
+    'B: the answered conversation 3 keeps its W3 and gets no new welcome from the second import')
   await page.keyboard.press('Escape')
 
   await maker.ctx.close()

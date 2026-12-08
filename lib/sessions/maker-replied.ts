@@ -1,26 +1,31 @@
-// One rule for "has the maker answered this conversation's opening" (Project 5).
-// The opening rule is asked by the import (apply-import), POST /api/sessions
-// and the builder's Conversations header, so the three never disagree. The
-// header also asks makerSpokeAfter (below), a plain "since" check.
+// One rule for "has the maker answered this conversation" (Nico, 2026-12-08).
+// It is asked by the import (apply-import), POST /api/sessions, the builder's
+// Conversations header, the Brief tab's Import button and the round draft, so
+// they never disagree. The header also asks makerSpokeAfter (below), a plain
+// "since" check.
 //
-// 1. A welcome posted by an import carries kind 'welcome'. Welcomes posted at
-//    creation stay untagged.
-// 2. "The opening point" of a conversation is the created_at of its newest
-//    kind 'welcome' message. With none, it is the start of the conversation.
-// 3. "The maker answered the opening" = there is a role 'user' message with
-//    created_at after the opening point. With no opening point, any role 'user'
-//    message counts (today's behaviour for every conversation with no tagged
-//    welcome).
-// 4. The import also treats the canned greeting as a re-opening (#214): its
-//    point is the newer of the opening point and the newest 'unqueued_greeting'.
-// 5. A builder's own note is role 'user' and counts, as it always has. The
+// 1. The maker answered a conversation when it holds any role 'user' message,
+//    or the maker emailed after it started. Nothing posted later re-opens it:
+//    not a welcome an import posted (kind 'welcome'), not the canned
+//    "nothing queued" greeting (kind 'unqueued_greeting').
+// 2. So an import goes into the open conversation only while nobody has
+//    written or emailed in it. Otherwise the next payload starts a new one.
+//    Before this rule a welcome or a greeting moved an "opening point" and
+//    earlier maker messages stopped counting, so a conversation with a full
+//    exchange in it was reused (Bill's conversation 4, 2026-11-29 to 12-08).
+// 3. A builder's own note is role 'user' and counts, as it always has. The
 //    kickoff keeps its own exclusion (#254) and is not touched here.
-// 6. A maker's email is an answer too (as it is for the turn badge and the
+// 4. A maker's email is an answer too (as it is for the turn badge and the
 //    reminders, lib/projects/maker-answered.ts). The caller passes the project's
-//    last_maker_email_at and when the conversation started. The email counts
-//    when it is after the opening point, or after the start of the conversation
-//    when there is no opening point. An email from before the conversation
-//    never counts, so with no known start and no opening point it is ignored.
+//    last_maker_email_at and when the conversation started. An email from
+//    before the conversation never counts, so with no known start it is ignored.
+// 5. A different question, asked only when a conversation is started
+//    (lib/sessions/start.ts): did the maker answer the welcome the closing
+//    conversation last showed them? That one is still judged from the newest
+//    import-posted welcome (makerAnsweredWelcome), so a welcome nobody answered
+//    is shown again in the new conversation. Under rule 2 an import no longer
+//    posts a welcome after a maker message; conversations from before it can
+//    still hold one.
 //
 // Timestamps are UTC ISO strings, so string comparison is time order (as in
 // lib/sessions/queued.ts).
@@ -29,17 +34,6 @@ export type ReplyCheckMessage = {
   role: 'user' | 'agent'
   kind?: string | null
   created_at?: string | null
-}
-
-// Newest created_at among messages of the given kinds, or null.
-function newestAt(messages: ReplyCheckMessage[], kinds: string[]): string | null {
-  let newest: string | null = null
-  for (const m of messages) {
-    if (!m.kind || !kinds.includes(m.kind)) continue
-    const at = String(m.created_at ?? '')
-    if (newest === null || at > newest) newest = at
-  }
-  return newest
 }
 
 // True when some maker message is after `since`; any maker message when null.
@@ -60,15 +54,24 @@ function emailAfter(email: MakerEmail | undefined, since: string | null): boolea
   return floor !== null && email.at > floor
 }
 
-// Where the import judges a reply from: the newer of the newest import-posted
-// welcome (kind 'welcome') and the newest canned greeting. null = the start.
-export function reopenPoint(messages: ReplyCheckMessage[]): string | null {
-  return newestAt(messages, ['welcome', 'unqueued_greeting'])
+// Asked by the import, POST /api/sessions, the builder's header and Brief tab,
+// and the round draft. The name is older than the rule: it now means "the
+// maker has written or emailed in this conversation".
+export function makerAnsweredOpening(messages: ReplyCheckMessage[], email?: MakerEmail): boolean {
+  return userMessageAfter(messages, null) || emailAfter(email, null)
 }
 
-// Asked by POST /api/sessions and the builder Conversations header.
-export function makerAnsweredOpening(messages: ReplyCheckMessage[], email?: MakerEmail): boolean {
-  const since = newestAt(messages, ['welcome'])
+// Asked by lib/sessions/start.ts about a conversation it is closing: has the
+// maker answered its welcome? Judged from the newest import-posted welcome
+// (kind 'welcome'); with none, from the start of the conversation. False means
+// the welcome was not used and the new conversation shows it again.
+export function makerAnsweredWelcome(messages: ReplyCheckMessage[], email?: MakerEmail): boolean {
+  let since: string | null = null
+  for (const m of messages) {
+    if (m.kind !== 'welcome') continue
+    const at = String(m.created_at ?? '')
+    if (since === null || at > since) since = at
+  }
   return userMessageAfter(messages, since) || emailAfter(email, since)
 }
 
@@ -83,10 +86,4 @@ export function makerSpokeAfter(
   emailAt?: string | null
 ): boolean {
   return userMessageAfter(messages, since) || emailAfter({ at: emailAt }, since)
-}
-
-// Asked by the import (lib/sessions/apply-import.ts).
-export function makerRepliedSinceReopen(messages: ReplyCheckMessage[], email?: MakerEmail): boolean {
-  const since = reopenPoint(messages)
-  return userMessageAfter(messages, since) || emailAfter(email, since)
 }

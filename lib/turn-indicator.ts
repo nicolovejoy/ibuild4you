@@ -19,8 +19,8 @@ export function getTurnIndicator(
   viewerRole: ViewerRole,
   locale: Locale = 'en',
   // The builder's Conversations header knows the open conversation's messages.
-  // `false` = the maker has not answered its opening (an import re-opened it
-  // with a new welcome), whatever the project's last-message time says.
+  // `false` = the maker has not written or emailed in it
+  // (lib/sessions/maker-replied.ts), whatever the project's last-message time says.
   opts: { makerAnsweredOpening?: boolean } = {}
 ): TurnIndicator | null {
   if (!project) return null

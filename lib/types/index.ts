@@ -65,7 +65,7 @@ export interface Project extends BaseEntity {
   last_nudge_emailed_at?: string
   prep_copied_at?: string // when the builder last copied the prep prompt (client-set, UTC ISO)
   payload_pasted_at?: string // when the builder last pasted a brief payload (client-set, UTC ISO)
-  maker_waiting_since?: string | null // set when the maker greeted/spoke into an unqueued session (#214); cleared when a payload is queued
+  maker_waiting_since?: string | null // set when the maker greeted/spoke into an unqueued session (#214); cleared by an import into that conversation, by the maker's next turn, or when the next conversation starts
   payload_pasted_version?: number // brief version that last paste produced (client-set, from the PUT /api/briefs result)
   welcome_message?: string // admin-reviewed welcome message for the maker
   nudge_message?: string // builder-authored outbound nudge; used verbatim when set

@@ -1460,8 +1460,8 @@ function StatusStrip({
   // because the maker answered later while the banner is still up.
   const makerSpokeSinceImport =
     !!activeMessages && !!justImported?.importedAt && makerSpokeAfter(activeMessages, justImported.importedAt, project.last_maker_email_at)
-  // Has the maker answered the conversation's opening, in the chat or by email? An import that posts a
-  // new welcome re-opens it, so earlier maker messages stop counting (Project 5).
+  // Has the maker written or emailed in the open conversation? Once they have,
+  // it stays answered and an import does not go into it (maker-replied.ts).
   // While the banner after a paste is up and the server says the import posted
   // a welcome into the open conversation, only a maker message after the import
   // counts: the cached messages can predate it (a snapshot of the old documents

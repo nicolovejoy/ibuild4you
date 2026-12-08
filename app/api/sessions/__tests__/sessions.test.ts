@@ -494,6 +494,16 @@ describe('POST /api/sessions', () => {
     expect(typeof projectUpdate!.data.latest_session_created_at).toBe('string')
   })
 
+  // A maker who came back to an answered conversation got the canned greeting
+  // and the "Maker waiting" flag. The import no longer goes into that
+  // conversation, so starting the next one is what ends the wait.
+  it('clears the maker-waiting flag on the project', async () => {
+    await POST(makePostRequest({ project_id: 'proj1' }))
+
+    const projectUpdate = batchUpdates.find((u) => 'latest_session_created_at' in u.data)
+    expect(projectUpdate!.data.maker_waiting_since).toBeNull()
+  })
+
   it('denormalizes session_count onto the project (#21: existing count + 1)', async () => {
     mockExistingSessionsCount = 2 // two prior conversations → this one is #3
 
