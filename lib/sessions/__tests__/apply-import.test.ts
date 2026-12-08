@@ -111,14 +111,24 @@ describe('applyImportToOpenSession', () => {
     expect(writes).toEqual([])
   })
 
-  it('maker message before the greeting only → applied: greeting deleted, snapshot updated, flags cleared', async () => {
+  // The rule since 2026-12-08: a conversation the maker wrote in is never
+  // reused, whatever was posted into it afterwards.
+  it('maker message before the greeting → maker_replied, no writes', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: activeSession },
       messages: { m: makerEarly, g: greeting },
     })
+    expect(await applyImportToOpenSession(db, 'p1', project, NOW)).toEqual({ result: 'maker_replied', welcomePosted: false })
+    expect(writes).toEqual([])
+  })
+
+  it('greeting and no maker message → applied: greeting deleted, snapshot updated, flags cleared', async () => {
+    const { db, writes } = makeDb({
+      sessions: { s1: activeSession },
+      messages: { g: greeting },
+    })
     expect((await applyImportToOpenSession(db, 'p1', project, NOW)).result).toBe('applied')
     expect(writes).toContainEqual({ op: 'delete', collection: 'messages', id: 'g' })
-    expect(writes).not.toContainEqual(expect.objectContaining({ op: 'delete', id: 'm' }))
     expect(writes).toContainEqual({
       op: 'update',
       collection: 'sessions',
@@ -134,7 +144,7 @@ describe('applyImportToOpenSession', () => {
   })
 
   it('restarts the reminder cadence when a welcome is posted', async () => {
-    const { db, writes } = makeDb({ sessions: { s1: activeSession }, messages: { m: makerEarly, g: greeting } })
+    const { db, writes } = makeDb({ sessions: { s1: activeSession }, messages: { g: greeting } })
     await applyImportToOpenSession(db, 'p1', project, NOW)
     expect(writes).toContainEqual({
       op: 'update',
@@ -147,7 +157,7 @@ describe('applyImportToOpenSession', () => {
   it('leaves the reminder cadence alone when no welcome is posted', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: { ...activeSession, welcome_message: 'Fresh welcome' } },
-      messages: { m: makerEarly, g: greeting },
+      messages: { g: greeting },
     })
     await applyImportToOpenSession(db, 'p1', project, NOW)
     const projectUpdate = writes.find((w) => w.op === 'update' && w.collection === 'projects')
@@ -255,7 +265,7 @@ describe('applyImportToOpenSession', () => {
     expect(upd?.data?.last_kickoff_at).toBeNull()
   })
 
-  // Project 5: replace an unanswered opening, judge replies from the opening point.
+  // Project 5: replace an unanswered opening. Any maker message is a reply.
   const T1 = '2026-10-10T09:00:00.000Z'
   const T2 = '2026-10-10T10:00:00.000Z'
   const T3 = '2026-10-10T11:00:00.000Z'
@@ -264,12 +274,13 @@ describe('applyImportToOpenSession', () => {
   const sam = (content: string, created_at: string, extra: Row = {}) => ({ session_id: 's1', role: 'agent', content, created_at, ...extra })
   const deletes = (writes: { op: string; id: string }[]) => writes.filter((w) => w.op === 'delete').map((w) => w.id)
 
-  it('a maker message before an import-posted welcome is not a reply → applied', async () => {
-    const { db } = makeDb({
+  it('a maker message before an import-posted welcome is a reply → maker_replied, no writes', async () => {
+    const { db, writes } = makeDb({
       sessions: { s1: activeSession },
       messages: { m1: maker(T1), a1: sam('Sam reply', T2), w1: sam('Older welcome', T3, { kind: 'welcome' }) },
     })
-    expect((await applyImportToOpenSession(db, 'p1', project, NOW)).result).toBe('applied')
+    expect((await applyImportToOpenSession(db, 'p1', project, NOW)).result).toBe('maker_replied')
+    expect(writes).toEqual([])
   })
 
   it('a maker message after an import-posted welcome is a reply → maker_replied, no writes', async () => {
@@ -301,12 +312,12 @@ describe('applyImportToOpenSession', () => {
     expect((await applyImportToOpenSession(db, 'p1', { ...project, last_maker_email_at: before }, NOW)).result).toBe('applied')
   })
 
-  it('a maker email before an import-posted welcome is not a reply; one after it is', async () => {
+  it('a maker email is a reply whether it came before or after an import-posted welcome', async () => {
     const data = () => ({
       sessions: { s1: activeSession },
       messages: { w1: sam('Older welcome', T3, { kind: 'welcome' }) },
     })
-    expect((await applyImportToOpenSession(makeDb(data()).db, 'p1', { ...project, last_maker_email_at: T2 }, NOW)).result).toBe('applied')
+    expect((await applyImportToOpenSession(makeDb(data()).db, 'p1', { ...project, last_maker_email_at: T2 }, NOW)).result).toBe('maker_replied')
     expect((await applyImportToOpenSession(makeDb(data()).db, 'p1', { ...project, last_maker_email_at: T4 }, NOW)).result).toBe('maker_replied')
   })
 
@@ -322,23 +333,23 @@ describe('applyImportToOpenSession', () => {
     expect(sets[0].data).toMatchObject({ kind: 'welcome', content: 'Fresh welcome' })
   })
 
-  it('replaces an unanswered import-posted welcome and keeps the answered history', async () => {
+  it('replaces an unanswered import-posted welcome instead of adding a second', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: activeSession },
-      messages: { m1: maker(T1), a1: sam('Sam reply', T2), w1: sam('Middle', T3, { kind: 'welcome' }) },
+      messages: { w1: sam('Middle', T3, { kind: 'welcome' }) },
     })
     await applyImportToOpenSession(db, 'p1', project, NOW)
     expect(deletes(writes)).toEqual(['w1'])
     expect(writes.filter((w) => w.op === 'set')).toHaveLength(1)
   })
 
-  it('re-opening after a greeting deletes the greeting only', async () => {
+  it('a new welcome replaces everything Sam said in a conversation nobody answered', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: activeSession },
-      messages: { m1: maker(T1), a1: sam('Sam reply', T2), g: { ...greeting, created_at: T3 } },
+      messages: { a0: sam('Return greeting', T1), w1: sam('Middle', T2, { kind: 'welcome' }), g: { ...greeting, created_at: T3 } },
     })
     await applyImportToOpenSession(db, 'p1', project, NOW)
-    expect(deletes(writes)).toEqual(['g'])
+    expect(deletes(writes).sort()).toEqual(['a0', 'g', 'w1'])
     expect(writes.filter((w) => w.op === 'set')).toHaveLength(1)
   })
 
@@ -410,7 +421,7 @@ describe('applyImportToOpenSession', () => {
   it('says no welcome was posted when it only re-arms the conversation', async () => {
     const { db, writes } = makeDb({
       sessions: { s1: { ...activeSession, welcome_message: 'Fresh welcome' } },
-      messages: { m: makerEarly, g: greeting },
+      messages: { g: greeting },
     })
     expect(await applyImportToOpenSession(db, 'p1', project, NOW)).toEqual({ result: 'applied', welcomePosted: false })
     expect(writes).toContainEqual({ op: 'delete', collection: 'messages', id: 'g' })

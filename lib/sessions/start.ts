@@ -2,7 +2,7 @@ import { copy } from '@/lib/copy'
 import { briefModelSnapshot } from '@/lib/agent/model-choices'
 import { welcomeToPost } from '@/lib/sessions/welcome'
 import { isArchivedSession } from '@/lib/sessions/active'
-import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
+import { makerAnsweredWelcome, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
 
 // Starts a new conversation on a project: completes the active ones, snapshots
 // the agent config onto the new session and posts the opening welcome. Shared by
@@ -84,19 +84,23 @@ export async function startSession(
   // Denormalize the latest session timestamp onto the project so the
   // maker-reminders cron can anchor its cadence on the newest session
   // without an extra query. (The dashboard's enrich-projects computes this
-  // read-time; the cron reads the persisted field.)
+  // read-time; the cron reads the persisted field.) A new conversation also
+  // ends a "maker is waiting" state: the maker came back to an answered
+  // conversation and got the canned greeting, and an import does not go into
+  // an answered conversation, so it cannot clear the flag there.
   batch.update(projectDoc.ref, {
     latest_session_created_at: now,
+    maker_waiting_since: null,
     session_count: sessionNumber,
     updated_at: now,
   })
 
-  // A session being completed here whose opening the maker has not answered
-  // has not "used" its welcome (#214): an import posts the new welcome into the
-  // open session, then the builder clicks Start. Without this the welcome would
-  // be stranded in a completed session and the new one would open empty. The
-  // opening is the welcome an import posted, else the start of the conversation
-  // (maker-replied.ts). One query per active session (normally one); it reads
+  // A session being completed here whose welcome the maker has not answered
+  // has not "used" it (#214): an import posts the new welcome into the open
+  // session, then the builder clicks Start. Without this the welcome would be
+  // stranded in a completed session and the new one would open empty. The
+  // welcome is the one an import posted, else the start of the conversation
+  // (makerAnsweredWelcome in maker-replied.ts). One query per active session (normally one); it reads
   // all its messages, normally tens of documents.
   const unusedSessionIds = new Set<string>()
   for (const doc of activeSessions.docs) {
@@ -107,7 +111,7 @@ export async function startSession(
       at: projectData.last_maker_email_at as string | null | undefined,
       sessionStart: doc.data().created_at as string | undefined,
     }
-    if (!makerAnsweredOpening(rows, makerEmail)) unusedSessionIds.add(doc.id)
+    if (!makerAnsweredWelcome(rows, makerEmail)) unusedSessionIds.add(doc.id)
   }
 
   // Open the conversation with the builder's welcome, word for word: always on

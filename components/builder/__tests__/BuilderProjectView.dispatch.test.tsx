@@ -140,23 +140,33 @@ afterEach(() => {
 })
 
 describe('Conversations header: Nudge or Start', () => {
-  it('offers Nudge when an import posted a welcome after the maker last spoke', async () => {
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+  it('offers Nudge when an import posted a welcome into a conversation nobody wrote in', async () => {
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     expect(await screen.findByRole('button', { name: /^Nudge/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Start conversation 2/ })).toBeNull()
   })
 
+  // The rule since 2026-12-08: a conversation the maker wrote in is answered,
+  // whatever was posted into it afterwards. An import no longer makes this
+  // state; conversations from before the rule can still hold it.
+  it('offers Start when the maker wrote before an import-posted welcome', async () => {
+    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    await renderView()
+    expect(await screen.findByRole('button', { name: /Start conversation 2/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Nudge/ })).toBeNull()
+  })
+
   it('says waiting on the maker, not your turn, beside Nudge after an import-posted welcome', async () => {
     // The project fields say the maker spoke in this conversation (their message
-    // is newer than it), but the import re-opened it with a welcome they have not answered.
+    // is newer than it), but its messages hold nothing from the maker.
     answers['/api/projects'] = {
       ...(answers['/api/projects'] as object),
       session_count: 1,
       latest_session_created_at: T0,
       last_maker_message_at: T1,
     }
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     expect(await screen.findByRole('button', { name: /^Nudge/ })).toBeTruthy()
     expect(screen.getByText('Waiting on maya')).toBeTruthy()
@@ -225,8 +235,7 @@ describe('the banner after a paste', () => {
   })
 
   it('says the config applies to the open conversation after the import posted a welcome the maker has not answered', async () => {
-    // The maker spoke earlier; the import posted a tagged welcome after that.
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await pasteAndImport()
     await waitFor(() => expect(apiFetch.mock.calls.some(([u]) => u.startsWith('/api/messages'))).toBe(true))
     await act(async () => {
@@ -273,7 +282,7 @@ describe('the banner after a paste', () => {
     // The import step threw: the server answered import_applied null. The
     // messages look unanswered, but the banner believes the server.
     importApplied = null
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await pasteAndImport()
     await waitFor(() => expect(apiFetch.mock.calls.some(([u]) => u.startsWith('/api/messages'))).toBe(true))
     await act(async () => {
@@ -289,7 +298,7 @@ describe('the banner after a paste', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['messages', 's1'], stale)
     // The server holds the import-posted welcome.
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     let release: () => void = () => {}
     messagesGate = new Promise<void>((resolve) => {
       release = resolve
@@ -483,7 +492,7 @@ describe('the last reminder on the header', () => {
       last_nudged_method: 'email',
       last_nudged_to: ['maya@example.com'],
     }
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     expect(await screen.findByRole('button', { name: /^Nudge/ })).toBeTruthy()
     const line = reminderText({ kind: 'emailed', at: emailedAt, to: ['maya@example.com'] })
@@ -492,7 +501,7 @@ describe('the last reminder on the header', () => {
   })
 
   it('says no reminder was sent in the Nudge state when none was', async () => {
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     expect(await screen.findByText('No reminder sent since the welcome was posted.')).toBeTruthy()
   })
@@ -504,7 +513,7 @@ describe('the last reminder on the header', () => {
       last_nudged_method: 'copy',
       last_nudged_to: null,
     }
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     expect(await screen.findByText('No reminder sent since the welcome was posted.')).toBeTruthy()
     expect(screen.queryByText(/Reminder text copied/)).toBeNull()
@@ -531,7 +540,7 @@ describe('the last reminder on the header', () => {
   })
 
   it('keeps the Nudge button after a reminder is sent', async () => {
-    answers['/api/messages'] = [userMsg('m1', T1), agentMsg('m2', T2), agentMsg('m3', T3, 'welcome')]
+    answers['/api/messages'] = [agentMsg('m3', T3, 'welcome')]
     await renderView()
     fireEvent.click(await screen.findByRole('button', { name: /^Nudge/ }))
     fireEvent.click(await screen.findByRole('button', { name: /Send reminder/ }))

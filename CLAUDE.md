@@ -141,6 +141,7 @@ Clarity over cleverness: clear and straightforward code, no clever abstractions,
 - L6 feedback through Sam (PRs #317, #320): Danny's next conversation that decides on a report closes it in the inbox with his words in its notes, lists it on the note, and does not raise it again; the first real prompt that says "N older open reports are not shown".
 - Copy what's new (PR #339): the first real press on L6 copies a short block the comms agent accepts; the line under the buttons says why it is off and does not flash during an import. After a one-tap approve, use the full prep. Plan: `docs/superpowers/plans/2026-12-06-copy-whats-new.md`.
 - Note cap (PR #338, 8,000 tokens since 2026-12-05): a long conversation writes its note on the first try; `write_note_max_tokens` in the logs again means the cap is still too low.
+- An answered conversation is never reused (2026-12-08): after a maker has written or emailed in a conversation, the Brief tab button reads "Import & start conversation N", never "Import & remind". A brief whose header changed from Nudge to Start at this deploy was re-opened under the old rule. Rule: `lib/sessions/maker-replied.ts`; `docs/agent-behavior.md`, "Who speaks first".
 - Project email (PR #269): an inline reply under one line of a maker email. Limits and logs: `docs/runbooks.md`, "Project email".
 
 **CI flakes.** A build-step failure with a `next/font` error in `app/layout.tsx` is a failed Google font fetch: rerun the job.
