@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import {
   ArrowLeft, MessageSquare, Send, FileText, X,
@@ -1352,6 +1352,22 @@ function ConversationsTab({
     router.replace(`/projects/${slug || projectId}?${params.toString()}`, { scroll: false })
   }
 
+  // The strip scrolls sideways once there are more conversations than fit.
+  // React calls this ref when a button becomes the selected one (and on first
+  // render), so the selected conversation is always inside the visible part.
+  // scrollLeft is set by hand: scrollIntoView would also move the page.
+  const keepSelectedInView = useCallback((button: HTMLButtonElement | null) => {
+    const strip = button?.parentElement
+    if (!button || !strip) return
+    const left = button.offsetLeft - strip.offsetLeft
+    const right = left + button.offsetWidth
+    if (left < strip.scrollLeft) {
+      strip.scrollLeft = left
+    } else if (right > strip.scrollLeft + strip.clientWidth) {
+      strip.scrollLeft = right - strip.clientWidth
+    }
+  }, [])
+
   if (!project || !sessionsLoaded) {
     return <Skeleton className="h-64 w-full rounded-lg" />
   }
@@ -1399,16 +1415,20 @@ function ConversationsTab({
               </h2>
             )}
             {sessions.length > 1 && (
-              <div className="flex items-center gap-1" aria-label="Conversations">
+              <div
+                className="scrollbar-visible flex items-center gap-1 max-w-full overflow-x-auto pb-1"
+                aria-label="Conversations"
+              >
                 {[...sessions].reverse().map((s) => {
                   const n = numberOf(s.id)
                   const isSelected = s.id === selectedId
                   return (
                     <button
                       key={s.id}
+                      ref={isSelected ? keepSelectedInView : undefined}
                       onClick={() => handleSelect(s.id)}
                       title={`Conversation ${n} · ${new Date(s.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`}
-                      className={`min-w-9 h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
+                      className={`shrink-0 min-w-9 h-8 px-2 rounded-lg text-xs font-semibold transition-colors ${
                         isSelected
                           ? 'bg-brand-navy text-white'
                           : 'bg-white border border-brand-line text-brand-ink-soft hover:text-brand-navy'
@@ -1540,7 +1560,9 @@ function StatusStrip({
             </button>
           )}
         </div>
-        <div className="shrink-0 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        {/* max-w-full, not shrink-0: on a phone the reminder sentence plus the
+            button are wider than the card, and must wrap inside it. */}
+        <div className="max-w-full flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           {reminder && <span className="text-xs text-brand-ink-soft">{reminderText(reminder)}</span>}
           {dispatch.kind === 'invite' && (
             <LoadingButton variant="primary" size="sm" icon={Share2} onClick={() => onShare('maker')}>
