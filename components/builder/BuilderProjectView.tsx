@@ -1560,7 +1560,9 @@ function StatusStrip({
             </button>
           )}
         </div>
-        <div className="shrink-0 flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+        {/* max-w-full, not shrink-0: on a phone the reminder sentence plus the
+            button are wider than the card, and must wrap inside it. */}
+        <div className="max-w-full flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
           {reminder && <span className="text-xs text-brand-ink-soft">{reminderText(reminder)}</span>}
           {dispatch.kind === 'invite' && (
             <LoadingButton variant="primary" size="sm" icon={Share2} onClick={() => onShare('maker')}>
