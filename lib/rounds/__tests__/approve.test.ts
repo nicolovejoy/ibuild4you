@@ -380,6 +380,61 @@ describe('approveRound', () => {
     expectNothingCalled()
   })
 
+  describe('a rewrite draft (the payload carries a whole brief)', () => {
+    const rewriteBrief = {
+      problem: 'A short problem.',
+      target_users: 'Test users.',
+      features: [{ name: 'Sounds', description: 'Soft pop' }],
+      constraints: 'None.',
+      additional_context: '',
+    }
+    const rewritePayload = JSON.stringify({
+      _payload_type: 'next-convo',
+      _prep_stamp: stamp,
+      brief: rewriteBrief,
+      welcome_message: 'Hi Danny, round two.',
+    })
+
+    it('is pasted as a whole brief with the draft stamp', async () => {
+      seedDraft({ payload: rewritePayload })
+      const res = await approve()
+      expect(res.status).toBe(200)
+      expect(draft().state).toBe('applied')
+      const input = applyBriefPaste.mock.calls[0][2]
+      expect(input.content).toEqual(rewriteBrief)
+      expect(input.patch).toBeUndefined()
+      expect(input.prep_stamp).toEqual(stamp)
+      expect(input.force).toBe(false)
+      // The config step still gets the payload's own fields.
+      expect(applyProjectConfig.mock.calls[0][2].welcome_message).toBe('Hi Danny, round two.')
+    })
+
+    it('a stale whole-brief paste closes the draft as stale', async () => {
+      seedDraft({ payload: rewritePayload })
+      applyBriefPaste.mockResolvedValue({ ok: false, status: 409, body: { error: 'stale_prep' } })
+      const res = await approve()
+      expect(res).toEqual({ status: 409, body: { error: 'stale' } })
+      expect(draft().state).toBe('stale')
+      expect(applyProjectConfig).not.toHaveBeenCalled()
+    })
+  })
+
+  it('a patch draft is still pasted as a patch', async () => {
+    await approve()
+    const input = applyBriefPaste.mock.calls[0][2]
+    expect(input.patch).toEqual({ decisions: [{ topic: 'Sounds', decision: 'Soft pop' }] })
+    expect(input.content).toBeUndefined()
+  })
+
+  it('a bare brief with no payload type is still refused', async () => {
+    seedDraft({ payload: JSON.stringify({ problem: 'P' }) })
+    const res = await approve()
+    expect(res.status).toBe(409)
+    expect(res.body).toMatchObject({ error: 'apply_failed', code: 'invalid_payload' })
+    expect(draft().state).toBe('apply_failed')
+    expectNothingCalled()
+  })
+
   it('the start runs only when the import agrees', async () => {
     applyProjectConfig.mockResolvedValue({ ok: true, body: { import_applied: 'applied' } })
     const res = await approve()
