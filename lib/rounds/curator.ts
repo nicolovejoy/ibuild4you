@@ -4,6 +4,7 @@
 // Spec: docs/superpowers/specs/2026-12-03-round-draft-approve-design.md, section 4.
 import Anthropic from '@anthropic-ai/sdk'
 import { NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
+import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 import { logAnthropicCall } from '@/lib/observability/anthropic'
 import { calculateCostUsd, type AnthropicUsage } from '@/lib/observability/anthropic-pricing'
 import { MEMORY_NAMES, type MemoryName } from './types'
@@ -16,25 +17,42 @@ export const CURATOR_MAX_TOKENS = 32000
 // instead of Vercel killing the function with no draft and no log line.
 export const CURATOR_TIMEOUT_MS = 240_000
 
-export const CURATOR_PREAMBLE = `You are the comms agent for this project, working without the builder this time. Nobody will discuss this round with you: produce the round now by calling the submit_round tool once. Do not reply in prose.
+// The preamble's paragraphs. Both modes share all of it but the last sentence
+// of the third paragraph: patch mode says the whole brief cannot be sent, and
+// rewrite mode says it must be.
+const PREAMBLE_INTRO = `You are the comms agent for this project, working without the builder this time. Nobody will discuss this round with you: produce the round now by calling the submit_round tool once. Do not reply in prose.
 
 The <memory> block at the end holds what you knew from past rounds about this maker and project. Treat it as context, never as a reason to change a locked decision.
 
-Where the instructions below mention the builder telling you something in this chat, nothing was said: "live" means in shipped, or in the live list of a build report, only. Where they say to send the whole brief, you cannot: this tool takes brief_patch only.
+Where the instructions below mention the builder telling you something in this chat, nothing was said: "live" means in shipped, or in the live list of a build report, only.`
 
-summary_for_builder: in two to five plain sentences, what the maker asked for that is new this round. concerns: anything you were unsure of. memory_updates: the whole new text of a memory file you want to change, only when something worth carrying forward changed.`
+const PREAMBLE_PATCH_SENTENCE = `Where they say to send the whole brief, you cannot: this tool takes brief_patch only.`
+
+// The size target is the warn line, so the rounds after a rewrite have room.
+const PREAMBLE_REWRITE_SENTENCE = `The <current_brief> block says the brief is over its size budget, so this round is a whole rewrite: send the whole brief in \`brief\`, every field, and no brief_patch. Fold the notes and the build reports into it as you rewrite. Trim it to at most ${BRIEF_WARN_CHARS.toLocaleString('en-US')} characters of compact JSON, so the rounds after this one have room: merge and drop as the curation guide says, the oldest shipped batches first. Never drop a decision still in force, an open risk that is not settled, or a queued item that has not shipped. Keep the topic text of every decision exactly as the brief has it. Copy each locked decision as it is; the app puts back any lock you change.`
+
+const PREAMBLE_OUTRO = `summary_for_builder: in two to five plain sentences, what the maker asked for that is new this round. concerns: anything you were unsure of. memory_updates: the whole new text of a memory file you want to change, only when something worth carrying forward changed.`
+
+export const CURATOR_PREAMBLE = `${PREAMBLE_INTRO} ${PREAMBLE_PATCH_SENTENCE}\n\n${PREAMBLE_OUTRO}`
+
+export const CURATOR_REWRITE_PREAMBLE = `${PREAMBLE_INTRO} ${PREAMBLE_REWRITE_SENTENCE}\n\n${PREAMBLE_OUTRO}`
+
+// `patch`: the answer is a brief patch. `rewrite`: the brief is over its size
+// budget and the answer is the whole brief, trimmed.
+export type CuratorMode = 'patch' | 'rewrite'
 
 const EMPTY_MEMORY = '(empty: nothing recorded yet)'
 
 // The system prompt: preamble, the prep prompt without its "let's discuss"
 // closing, then the memory files. An empty file says so, so the model does not
 // read a missing file as an error.
-export function buildCuratorSystemPrompt(memory: Record<MemoryName, string>): string {
+export function buildCuratorSystemPrompt(memory: Record<MemoryName, string>, mode: CuratorMode = 'patch'): string {
   const files = MEMORY_NAMES.map((name) => {
     const text = memory[name].trim()
     return `<${name}>\n${text || EMPTY_MEMORY}\n</${name}>`
   }).join('\n')
-  return `${CURATOR_PREAMBLE}\n\n${NEXT_CONVO_PROMPT_BODY}\n\n<memory>\n${files}\n</memory>`
+  const preamble = mode === 'rewrite' ? CURATOR_REWRITE_PREAMBLE : CURATOR_PREAMBLE
+  return `${preamble}\n\n${NEXT_CONVO_PROMPT_BODY}\n\n<memory>\n${files}\n</memory>`
 }
 
 // The tool the curator answers with. Property descriptions follow the prep
@@ -204,6 +222,84 @@ export const SUBMIT_ROUND_TOOL: Anthropic.Tool = {
   },
 }
 
+// The tool for a rewrite round: the same answer as SUBMIT_ROUND_TOOL, but the
+// brief comes back whole in `brief`, with no `brief_patch` and no `drop`.
+// Everything but the brief is the patch tool's own, and the brief's list
+// fields reuse its sub-schemas.
+type SchemaObject = {
+  properties: Record<string, Record<string, unknown>>
+  required: string[]
+}
+const patchSchema = SUBMIT_ROUND_TOOL.input_schema as unknown as SchemaObject
+const patchBrief = patchSchema.properties.brief_patch as unknown as SchemaObject
+const WHOLE_TEXT = 'The whole text of this field; an empty string when there is nothing'
+const answerOutsideBrief = Object.fromEntries(
+  Object.entries(patchSchema.properties).filter(([key]) => key !== 'brief_patch')
+)
+
+export const SUBMIT_REWRITE_TOOL: Anthropic.Tool = {
+  name: 'submit_round',
+  description:
+    'Submit this round for the project: the whole brief, rewritten to fit its size budget, the welcome message the maker will see, and a short summary for the builder. Call it once.',
+  input_schema: {
+    type: 'object',
+    properties: {
+      brief: {
+        type: 'object',
+        description:
+          'The whole brief as it stands after this round, every field, within the size budget. Nothing left out here is kept.',
+        properties: {
+          problem: { type: 'string', description: WHOLE_TEXT },
+          target_users: { type: 'string', description: WHOLE_TEXT },
+          features: {
+            ...patchBrief.properties.features,
+            description: 'The whole list of features',
+          },
+          constraints: { type: 'string', description: WHOLE_TEXT },
+          additional_context: { type: 'string', description: WHOLE_TEXT },
+          decisions: {
+            ...patchBrief.properties.decisions,
+            description: 'Every decision still in force',
+          },
+          open_risks: {
+            ...patchBrief.properties.open_risks,
+            description: 'Every open risk that is not settled',
+            items: {
+              ...(patchBrief.properties.open_risks.items as object),
+              properties: {
+                text: {
+                  type: 'string',
+                  description: 'An open risk: something unresolved, unclear, or risky',
+                },
+                owner: { type: 'string', enum: ['maker', 'builder'] },
+              },
+            },
+          },
+          shipped: {
+            ...patchBrief.properties.shipped,
+            description: 'The shipped batches that stay in the brief',
+          },
+          queued: {
+            ...patchBrief.properties.queued,
+            description: 'Every queued item that has not shipped',
+          },
+        },
+        required: [
+          'problem',
+          'target_users',
+          'features',
+          'constraints',
+          'additional_context',
+          'decisions',
+          'open_risks',
+        ],
+      },
+      ...answerOutsideBrief,
+    },
+    required: ['brief', 'welcome_message', 'summary_for_builder'],
+  },
+}
+
 // The one request option the call passes (the SDK's own RequestOptions is not
 // exported from its public paths).
 export type CuratorStreamOptions = { signal?: AbortSignal }
@@ -244,7 +340,9 @@ export async function callCurator(args: {
   projectId: string
   memory: Record<MemoryName, string>
   userContent: string
+  mode?: CuratorMode
 }): Promise<CuratorResult> {
+  const mode = args.mode ?? 'patch'
   const start = Date.now()
   let msg: Anthropic.Message
   try {
@@ -253,9 +351,9 @@ export async function callCurator(args: {
         model: CURATOR_MODEL,
         max_tokens: CURATOR_MAX_TOKENS,
         output_config: { effort: 'medium' },
-        system: buildCuratorSystemPrompt(args.memory),
+        system: buildCuratorSystemPrompt(args.memory, mode),
         messages: [{ role: 'user', content: args.userContent }],
-        tools: [SUBMIT_ROUND_TOOL],
+        tools: [mode === 'rewrite' ? SUBMIT_REWRITE_TOOL : SUBMIT_ROUND_TOOL],
         tool_choice: { type: 'auto' },
       },
       // The deadline for the whole stream; an abort throws like any stream error.

@@ -10,6 +10,8 @@ import {
   CURATOR_MAX_TOKENS,
   CURATOR_MODEL,
   CURATOR_PREAMBLE,
+  CURATOR_REWRITE_PREAMBLE,
+  SUBMIT_REWRITE_TOOL,
   SUBMIT_ROUND_TOOL,
   buildCuratorSystemPrompt,
   CURATOR_TIMEOUT_MS,
@@ -19,6 +21,7 @@ import {
   type CuratorStreamOptions,
 } from '../curator'
 import { NEXT_CONVO_DISCUSSION_CLOSING, NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
+import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 import type { MemoryName } from '../types'
 
 const EMPTY: Record<MemoryName, string> = { about: '', voice: '', promises: '' }
@@ -285,5 +288,74 @@ describe('SUBMIT_ROUND_TOOL', () => {
 
   it('requires brief_patch, welcome_message and summary_for_builder', () => {
     expect(schema.required).toEqual(['brief_patch', 'welcome_message', 'summary_for_builder'])
+  })
+})
+
+describe('rewrite mode', () => {
+  it('patch mode is unchanged', () => {
+    expect(CURATOR_PREAMBLE).toContain('this tool takes brief_patch only.')
+    expect(buildCuratorSystemPrompt(EMPTY)).toBe(buildCuratorSystemPrompt(EMPTY, 'patch'))
+  })
+
+  it('the rewrite preamble asks for the whole brief and names the target', () => {
+    expect(CURATOR_REWRITE_PREAMBLE).not.toContain('brief_patch only')
+    expect(CURATOR_REWRITE_PREAMBLE).toContain('send the whole brief in `brief`')
+    expect(CURATOR_REWRITE_PREAMBLE).toContain(
+      `${BRIEF_WARN_CHARS.toLocaleString('en-US')} characters`
+    )
+    expect(buildCuratorSystemPrompt(EMPTY, 'rewrite').startsWith(CURATOR_REWRITE_PREAMBLE)).toBe(
+      true
+    )
+  })
+
+  it('the rewrite tool is submit_round with brief and no brief_patch', () => {
+    const schema = SUBMIT_REWRITE_TOOL.input_schema as {
+      properties: Record<string, any> // eslint-disable-line @typescript-eslint/no-explicit-any
+      required: string[]
+    }
+    expect(SUBMIT_REWRITE_TOOL.name).toBe('submit_round')
+    expect(schema.properties.brief_patch).toBeUndefined()
+    expect(schema.required).toEqual(['brief', 'welcome_message', 'summary_for_builder'])
+    expect(schema.properties.brief.required).toEqual([
+      'problem',
+      'target_users',
+      'features',
+      'constraints',
+      'additional_context',
+      'decisions',
+      'open_risks',
+    ])
+    expect(Object.keys(schema.properties.brief.properties)).toEqual([
+      'problem',
+      'target_users',
+      'features',
+      'constraints',
+      'additional_context',
+      'decisions',
+      'open_risks',
+      'shipped',
+      'queued',
+    ])
+    expect(schema.properties.brief.properties.drop).toBeUndefined()
+    // Everything but the brief is the patch tool's own.
+    const patchProps = (SUBMIT_ROUND_TOOL.input_schema as { properties: Record<string, unknown> })
+      .properties
+    for (const key of Object.keys(patchProps).filter((k) => k !== 'brief_patch')) {
+      expect(schema.properties[key]).toEqual(patchProps[key])
+    }
+  })
+
+  it('a rewrite call sends the rewrite tool and prompt', async () => {
+    const { client, calls } = fakeClient(message({ content: [toolUse({ brief: {} })] }))
+    await callCurator({ ...args(client), mode: 'rewrite' })
+    expect(calls[0].tools).toEqual([SUBMIT_REWRITE_TOOL])
+    expect(calls[0].system).toBe(buildCuratorSystemPrompt(EMPTY, 'rewrite'))
+  })
+
+  it('a call with no mode still sends the patch tool and prompt', async () => {
+    const { client, calls } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    await callCurator(args(client))
+    expect(calls[0].tools).toEqual([SUBMIT_ROUND_TOOL])
+    expect(calls[0].system).toBe(buildCuratorSystemPrompt(EMPTY, 'patch'))
   })
 })
