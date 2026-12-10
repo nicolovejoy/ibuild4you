@@ -14,7 +14,7 @@ import { listVisibleSessions } from '@/lib/sessions/list'
 import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
 import type { BriefContent, PrepStamp } from '@/lib/types'
 import { buildApprovalEmail } from './approval-email'
-import { callCurator, CURATOR_MODEL, type CuratorClient } from './curator'
+import { callCurator, CURATOR_MODEL, type CuratorClient, type CuratorMode } from './curator'
 import {
   ROUND_DAILY_CALL_CAP,
   RUNNING_LOCK_MS,
@@ -216,17 +216,14 @@ async function makeDraft(
   const prep = await buildPrepForProject(db, projectId)
   const ctx: Ctx = { db, projectId, project, prep, trigger: opts.trigger, now: opts.now }
 
-  // Both stop before any model call. The call slot stays counted: the cap is
-  // about attempts.
+  // A brief with no content stops before any model call. The call slot stays
+  // counted: the cap is about attempts.
   if (prep.sizeMode === 'no_brief' || !prep.currentBrief) {
     return recordFailure(ctx, { code: 'no_brief', message: 'The brief has no content to patch.' })
   }
-  if (prep.sizeMode === 'over_budget') {
-    return recordFailure(ctx, {
-      code: 'over_budget',
-      message: 'The brief is over the size budget and needs a compaction round by hand.',
-    })
-  }
+  // A brief over its size budget is not patched: the curator rewrites the whole
+  // brief to fit, and the check holds the rewrite to the budget too.
+  const mode: CuratorMode = prep.sizeMode === 'over_budget' ? 'rewrite' : 'patch'
 
   const memory = await readCuratorMemory(db, projectId)
   // Read before the call: anything that throws after it would lose a paid draft.
@@ -236,6 +233,7 @@ async function makeDraft(
     projectId,
     memory,
     userContent: prep.userContent,
+    mode,
   })
   if (!curated.ok) {
     return recordFailure(ctx, {
@@ -258,6 +256,7 @@ async function makeDraft(
       liveVersion: prep.stamp.brief_version,
       currentMode: project.session_mode as 'discover' | 'converge' | undefined,
       memory,
+      mode,
     })
   } catch (err) {
     return recordFailure(ctx, {
@@ -291,6 +290,7 @@ async function makeDraft(
     cost_usd: curated.costUsd,
     warnings: checked.warnings,
     locks_touched: checked.locksTouched,
+    rewrite: checked.rewrite,
   }
   // The id comes first: the email's two links carry it.
   const draftRef = db.collection('round_drafts').doc()
@@ -326,6 +326,7 @@ async function makeDraft(
     project_id: projectId,
     draft_id: draftRef.id,
     cost_usd: draft.cost_usd,
+    mode,
   })
   // Both triggers. Never throws: a send problem leaves the draft pending with
   // `email.sent_at` null, and the response is the same. The time is read here:
@@ -425,6 +426,7 @@ function draftBase(ctx: Ctx, usage: AnthropicUsage | null): RoundDraft {
     memory_updates: [],
     memory_refused: [],
     next_step: null,
+    rewrite: null,
     email: null,
     // A draft with no call carries no model and zero usage.
     model: usage ? CURATOR_MODEL : '',

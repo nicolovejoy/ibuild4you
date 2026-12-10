@@ -37,7 +37,7 @@ export interface ServerPrep {
   // an empty doc to hang notes on). A caller that needs a brief stops here.
   // To tell the two apart: stamp.brief_version is 0 only when there is no doc.
   hasBriefContent: boolean
-  // 'no_brief' and 'over_budget' mean the round needs a whole rewrite.
+  // 'no_brief' stops the round. 'over_budget' makes the round a rewrite.
   sizeMode: PrepSizeMode
   modeLine: string
   // Compact size of the brief as the prep counts it (0 with no content).
