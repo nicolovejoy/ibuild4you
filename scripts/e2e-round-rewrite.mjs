@@ -18,7 +18,8 @@
 //   3. POST /api/rounds -> 200, state `pending`. This makes ONE real curator call
 //      (Opus, rewriting a whole brief: more output than a patch, so dearer and
 //      slower than the round-draft check's calls; read the duration printed and
-//      the `round.curate` row in `api_usage`, against the 240 s deadline). A
+//      the `round.curate` row in `api_usage`, against the 240 s deadline; the
+//      first run, 2026-12-09, took 24 s and cost $0.11). A
 //      `failed` draft prints its code and message and FAILs.
 //   4. GET /api/rounds/<id>: the payload parses, has a `brief` and no
 //      `brief_patch`; `rewrite.size_before` is above 20,000 and `rewrite.size_after`
