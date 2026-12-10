@@ -262,6 +262,7 @@ try {
     const body = await post.json().catch(() => ({}))
     console.log(`POST /api/rounds took ${Math.round((Date.now() - t0) / 1000)} s -> ${JSON.stringify(body).slice(0, 300)}`)
     grade(post.status() === 200, `POST /api/rounds -> ${post.status()}`)
+    grade(typeof body.draft_id === 'string' && body.draft_id.length > 0, 'the answer carries a draft_id')
     grade(body.state === 'pending', `state ${body.state}${body.code ? ` (${body.code})` : ''}`)
 
     // --- 4. Read it back ---
@@ -310,6 +311,7 @@ try {
     // --- 5. The email's link approves the draft ---
     if (!pendingId) {
       skip('steps 5 and 6: the draft was not pending')
+      untested = 'no pending draft was read back, so the approve was not tested'
     } else {
       const listSessions = async () => {
         const res = await call('GET', `/api/sessions?project_id=${projectId}`)

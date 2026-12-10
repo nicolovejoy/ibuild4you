@@ -242,6 +242,10 @@ export async function applyBriefPaste(
 // provenance stamps: validate, normalize, restore locks, carry risk owners. The
 // same steps, in the same order, as applyBriefPaste takes for a stamped whole
 // brief (a test pins the two together). Pure: nothing is read or written.
+// One known difference: the real paste also carries risk owners from the stamped
+// notes' `risks_added`; this carries them from the live brief only. A risk a note
+// added can show without its owner in the stored payload and the email, and the
+// saved brief can be a few characters larger than this dry run.
 export function wholeBriefDryRun(
   prev: BriefContent,
   content: unknown

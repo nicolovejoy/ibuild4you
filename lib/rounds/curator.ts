@@ -56,9 +56,10 @@ export function buildCuratorSystemPrompt(memory: Record<MemoryName, string>, mod
 }
 
 // The tool the curator answers with. Property descriptions follow the prep
-// schema in lib/agent/next-convo-prompt.ts. Not offered, on purpose: a whole
-// `brief`, `_prep_stamp` (code adds its own), `identity` and `nudge_message`
-// (the invitation is written elsewhere).
+// schema in lib/agent/next-convo-prompt.ts. This tool does not offer, on
+// purpose: a whole `brief` (the over-budget round has its own tool,
+// SUBMIT_REWRITE_TOOL), `_prep_stamp` (code adds its own), `identity` and
+// `nudge_message` (the invitation is written elsewhere).
 export const SUBMIT_ROUND_TOOL: Anthropic.Tool = {
   name: 'submit_round',
   description:
