@@ -1057,6 +1057,7 @@ export const copy = {
         risks_reassigned: 'Risks reassigned',
         risks_settled: 'Risks settled',
         shipped_added: 'Shipped',
+        shipped_removed: 'Shipped items removed',
         fields_replaced: 'Brief fields replaced',
       } satisfies Record<keyof AskedFor, string>,
       nothingChanges: 'Nothing in the brief changes.',

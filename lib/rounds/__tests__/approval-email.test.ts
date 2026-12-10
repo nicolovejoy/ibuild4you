@@ -25,6 +25,7 @@ const emptyAskedFor: AskedFor = {
   risks_reassigned: [],
   risks_settled: [],
   shipped_added: [],
+  shipped_removed: [],
   fields_replaced: [],
 }
 

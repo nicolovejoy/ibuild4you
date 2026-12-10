@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { deriveAskedFor } from '../asked-for'
+import { deriveAskedFor, diffBriefs } from '../asked-for'
+import { applyBriefPatch } from '@/lib/brief/patch'
 import { copy } from '@/lib/copy'
 import type { BriefContent } from '@/lib/types'
 
@@ -35,6 +36,7 @@ describe('deriveAskedFor', () => {
       risks_reassigned: [],
       risks_settled: [],
       shipped_added: [],
+      shipped_removed: [],
       fields_replaced: [],
     })
   })
@@ -150,5 +152,35 @@ describe('deriveAskedFor', () => {
     })
     expect(asked.risks_settled).toEqual(['Will the tablets cope?'])
     expect(asked.new_risks).toEqual(['Do the old tablets cope?'])
+  })
+})
+
+describe('diffBriefs', () => {
+  const live: BriefContent = {
+    problem: 'P', target_users: 'T', features: ['A', 'B'], constraints: '', additional_context: '',
+    decisions: [{ topic: 'Levels', decision: 'Three levels' }],
+    open_risks: [],
+    shipped: [
+      { date: '2026-10-01', items: ['Drag shapes', 'Old splash screen'] },
+      { date: '2026-10-08', items: ['Sound on match'] },
+    ],
+  }
+  it('lists an item gone from every batch, under its old date', () => {
+    const next = { ...live, shipped: [{ date: '2026-10-08', items: ['Drag shapes', 'Sound on match'] }] }
+    const d = diffBriefs(live, next)
+    expect(d.shipped_removed).toEqual(['2026-10-01: Old splash screen'])
+  })
+  it('does not list an item that only moved to another date', () => {
+    const next = { ...live, shipped: [{ date: '2026-10-08', items: ['Drag shapes', 'Old splash screen', 'Sound on match'] }] }
+    const d = diffBriefs(live, next)
+    expect(d.shipped_removed).toEqual([])
+    expect(d.shipped_added).toEqual([])
+  })
+  it('gives the same lists as deriveAskedFor for a patched brief', () => {
+    const patch = { features: ['C'], drop: { features: ['A'] } }
+    expect(diffBriefs(live, applyBriefPatch(live, patch).content)).toEqual(deriveAskedFor(live, patch))
+  })
+  it('a patch never removes a shipped item', () => {
+    expect(deriveAskedFor(live, { shipped: [{ date: '2026-10-09', items: ['New'] }] }).shipped_removed).toEqual([])
   })
 })
