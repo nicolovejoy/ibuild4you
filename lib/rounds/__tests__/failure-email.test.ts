@@ -30,9 +30,9 @@ describe('buildRoundFailureEmail', () => {
     expect(html).toContain('href="https://preview.ibuild4you.com/projects/shapes-game?tab=brief"')
   })
 
-  it('says a compaction round by hand is needed for over_budget', () => {
+  it('says the brief is over its size budget for over_budget', () => {
     const { text } = buildRoundFailureEmail({ ...base, code: 'over_budget', message: 'x' })
-    expect(text).toContain('compaction')
+    expect(text).toContain('the brief is over its size budget')
   })
 
   it('lists each unmatched drop text for drop_unmatched', () => {

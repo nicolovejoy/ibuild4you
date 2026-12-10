@@ -26,6 +26,17 @@ export type RoundFailCode =
   | 'invalid_payload'
   | 'drop_unmatched'
   | 'no_welcome'
+  | 'rewrite_over_budget'
+
+// What a rewrite did to the brief, for the approval email and the review page.
+export type RewriteCountKey = 'decisions' | 'features' | 'open_risks' | 'queued' | 'shipped_items'
+export type RewriteSummary = {
+  size_before: number // briefSizeChars of the live brief
+  size_after: number // briefSizeChars of the brief the paste will save
+  counts: Record<RewriteCountKey, { before: number; after: number }>
+  // Topics of locked decisions the model's brief left out or reworded. The paste keeps them as they were.
+  locks_restored: string[]
+}
 
 // The curator's three memory files, per brief. Fixed names.
 export type MemoryName = 'about' | 'voice' | 'promises'
@@ -103,6 +114,9 @@ export interface RoundDraft {
   // Code-derived lists of what the patch changes. Null on a draft that failed.
   asked_for: AskedFor | null
   curator_notes: { summary_for_builder: string; concerns: string[] } | null
+  // What a whole-brief rewrite changed; null for a patch. A draft stored
+  // before rewrites existed has none: read a missing one as null.
+  rewrite?: RewriteSummary | null
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]
   memory_refused: MemoryRefusal[]

@@ -63,7 +63,7 @@ import { launchLoggedIn, loginWithPassword, readCastPassword, BASE } from './lib
 
 const stamp = Math.floor(performance.now()).toString(36)
 const TITLE = `E2E round draft ${stamp} — delete me`
-const FAIL_CODES = ['no_brief', 'over_budget', 'model_failed', 'invalid_payload', 'drop_unmatched', 'no_welcome']
+const FAIL_CODES = ['no_brief', 'over_budget', 'model_failed', 'invalid_payload', 'drop_unmatched', 'no_welcome', 'rewrite_over_budget']
 
 let failures = 0
 const grade = (ok, label) => {

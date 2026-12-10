@@ -3,12 +3,17 @@
 // through the same parser, patch normalizer and applier a real paste uses, so
 // the verdicts cannot drift from the paste path. Pure: nothing is written.
 import { nextConvoImportWarnings, parseNextConvoPayload } from '@/lib/api/import-payload'
+import { topicKey } from '@/lib/api/brief-merge'
+import { BRIEF_CHAR_BUDGET, briefSizeChars } from '@/lib/agent/brief-size'
+import { wholeBriefDryRun } from '@/lib/brief/apply-paste'
 import { applyBriefPatch, normalizeBriefPatch } from '@/lib/brief/patch'
+import { normalizeRisks } from '@/lib/brief/risks'
 import { pastePreviewLines, type PastePreviewLine } from '@/lib/brief/paste-preview'
 import type { BriefContent, PrepStamp } from '@/lib/types'
-import { deriveAskedFor } from './asked-for'
+import { deriveAskedFor, diffBriefs } from './asked-for'
+import type { CuratorMode } from './curator'
 import { checkMemoryUpdates } from './memory'
-import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate } from './types'
+import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate, RewriteCountKey, RewriteSummary } from './types'
 
 export type RoundValidation =
   | {
@@ -21,10 +26,12 @@ export type RoundValidation =
       askedFor: AskedFor
       memory: { accepted: MemoryUpdate[]; refused: MemoryRefusal[] }
       curatorNotes: { summary_for_builder: string; concerns: string[] }
+      // What a rewrite changed in the brief; null in patch mode.
+      rewrite: RewriteSummary | null
     }
   | {
       ok: false
-      code: 'invalid_payload' | 'drop_unmatched' | 'no_welcome'
+      code: 'invalid_payload' | 'drop_unmatched' | 'no_welcome' | 'rewrite_over_budget'
       message: string
       unmatched?: Record<string, string[]>
     }
@@ -48,7 +55,68 @@ function withoutLocks(briefPatch: unknown): unknown {
   return { ...patch, decisions }
 }
 
-export function validateSubmission(args: {
+// What only a builder or the code may set on a decision. The model's whole
+// brief loses all of it: the paste restores real locks from the live brief, and
+// code stamps provenance itself.
+const BUILDER_ONLY_DECISION_FIELDS = [
+  'locked',
+  'contested',
+  'contest_dismissed',
+  'decided_at',
+  'decided_in_session',
+  'revised_at',
+  'revised_in_session',
+] as const
+
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v)
+
+// A copy of the model's brief with those fields removed from every decision.
+function withoutBuilderOnlyFields(brief: Record<string, unknown>): Record<string, unknown> {
+  if (!Array.isArray(brief.decisions)) return brief
+  const decisions = brief.decisions.map((d) => {
+    if (!isPlainObject(d)) return d
+    const rest = { ...d }
+    for (const field of BUILDER_ONLY_DECISION_FIELDS) delete rest[field]
+    return rest
+  })
+  return { ...brief, decisions }
+}
+
+const shippedItemCount = (brief: BriefContent) => (brief.shipped ?? []).reduce((n, batch) => n + batch.items.length, 0)
+
+// Before and after, for the five lists the rewrite summary counts.
+function rewriteCounts(live: BriefContent, next: BriefContent): Record<RewriteCountKey, { before: number; after: number }> {
+  return {
+    decisions: { before: (live.decisions ?? []).length, after: (next.decisions ?? []).length },
+    features: { before: live.features.length, after: next.features.length },
+    open_risks: { before: normalizeRisks(live.open_risks).length, after: normalizeRisks(next.open_risks).length },
+    queued: { before: (live.queued ?? []).length, after: (next.queued ?? []).length },
+    shipped_items: { before: shippedItemCount(live), after: shippedItemCount(next) },
+  }
+}
+
+// Topics of the live brief's locked decisions that the model's brief left out
+// or reworded. The paste keeps each of them as it was.
+function locksRestored(live: BriefContent, modelDecisions: unknown): string[] {
+  const modelByTopic = new Map<string, string>()
+  if (Array.isArray(modelDecisions)) {
+    for (const d of modelDecisions) {
+      if (isPlainObject(d) && typeof d.topic === 'string' && typeof d.decision === 'string') {
+        modelByTopic.set(topicKey({ topic: d.topic, decision: d.decision }), d.decision)
+      }
+    }
+  }
+  return (live.decisions ?? [])
+    .filter((d) => d.locked && modelByTopic.get(topicKey(d)) !== d.decision)
+    .map((d) => d.topic)
+}
+
+// The answer to a rewrite is a whole brief. It is checked by a dry run of the
+// paste that will apply it, and the stored payload carries the brief that dry
+// run produced, so the email, the edit link and the approve all see what will
+// be saved.
+function validateRewrite(args: {
   input: Record<string, unknown>
   stamp: Required<PrepStamp>
   liveBrief: BriefContent
@@ -57,6 +125,80 @@ export function validateSubmission(args: {
   memory: Record<MemoryName, string>
 }): RoundValidation {
   const { input, stamp, liveBrief, liveVersion, currentMode, memory } = args
+  const invalid = (message: string): RoundValidation => ({ ok: false, code: 'invalid_payload', message })
+
+  if (!isPlainObject(input.brief)) return invalid('The answer has no whole brief.')
+  const modelBrief = withoutBuilderOnlyFields(input.brief)
+
+  const dry = wholeBriefDryRun(liveBrief, modelBrief)
+  if (!dry.ok) return invalid(dry.error)
+
+  const welcome = input.welcome_message
+  if (typeof welcome !== 'string' || welcome.trim() === '') {
+    return { ok: false, code: 'no_welcome', message: 'The answer has no welcome message.' }
+  }
+
+  const sizeAfter = briefSizeChars(dry.content)
+  if (sizeAfter > BRIEF_CHAR_BUDGET) {
+    return {
+      ok: false,
+      code: 'rewrite_over_budget',
+      message: `The rewrite is ${sizeAfter.toLocaleString('en-US')} characters, over the budget of ${BRIEF_CHAR_BUDGET.toLocaleString('en-US')}.`,
+    }
+  }
+
+  const obj: Record<string, unknown> = {
+    _payload_type: 'next-convo',
+    _prep_stamp: stamp,
+    brief: dry.content,
+    welcome_message: welcome,
+  }
+  for (const field of OPTIONAL_CONFIG_FIELDS) {
+    if (input[field] !== undefined) obj[field] = input[field]
+  }
+  const payload = JSON.stringify(obj, null, 2)
+
+  const parsed = parseNextConvoPayload(payload)
+  if (!parsed.ok) return invalid(parsed.error)
+  if (parsed.value.mode !== 'multi') return invalid('The answer is not a whole brief.')
+
+  const restored = locksRestored(liveBrief, modelBrief.decisions)
+  return {
+    ok: true,
+    payload,
+    previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
+    warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
+    locksTouched: restored,
+    askedFor: diffBriefs(liveBrief, dry.content),
+    memory: checkMemoryUpdates(memory, input.memory_updates),
+    curatorNotes: curatorNotesOf(input),
+    rewrite: {
+      size_before: briefSizeChars(liveBrief),
+      size_after: sizeAfter,
+      counts: rewriteCounts(liveBrief, dry.content),
+      locks_restored: restored,
+    },
+  }
+}
+
+function curatorNotesOf(input: Record<string, unknown>) {
+  return {
+    summary_for_builder: typeof input.summary_for_builder === 'string' ? input.summary_for_builder : '',
+    concerns: Array.isArray(input.concerns) ? input.concerns.filter((c): c is string => typeof c === 'string') : [],
+  }
+}
+
+export function validateSubmission(args: {
+  mode?: CuratorMode
+  input: Record<string, unknown>
+  stamp: Required<PrepStamp>
+  liveBrief: BriefContent
+  liveVersion: number
+  currentMode: 'discover' | 'converge' | undefined
+  memory: Record<MemoryName, string>
+}): RoundValidation {
+  const { input, stamp, liveBrief, liveVersion, currentMode, memory, mode = 'patch' } = args
+  if (mode === 'rewrite') return validateRewrite({ input, stamp, liveBrief, liveVersion, currentMode, memory })
 
   const obj: Record<string, unknown> = {
     _payload_type: 'next-convo',
@@ -102,9 +244,7 @@ export function validateSubmission(args: {
     locksTouched: applied.locksTouched,
     askedFor: deriveAskedFor(liveBrief, patch),
     memory: checkMemoryUpdates(memory, input.memory_updates),
-    curatorNotes: {
-      summary_for_builder: typeof input.summary_for_builder === 'string' ? input.summary_for_builder : '',
-      concerns: Array.isArray(input.concerns) ? input.concerns.filter((c): c is string => typeof c === 'string') : [],
-    },
+    curatorNotes: curatorNotesOf(input),
+    rewrite: null,
   }
 }

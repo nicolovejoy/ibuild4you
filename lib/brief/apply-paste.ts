@@ -1,5 +1,12 @@
 import { upsertBrief } from '@/lib/api/briefs'
-import { contestFor, dismissedFor, restoreLocksOnPaste, stampDecisionProvenance, topicKey } from '@/lib/api/brief-merge'
+import {
+  briefWithoutProvenance,
+  contestFor,
+  dismissedFor,
+  restoreLocksOnPaste,
+  stampDecisionProvenance,
+  topicKey,
+} from '@/lib/api/brief-merge'
 import { carryRiskOwners, normalizeRisks } from '@/lib/brief/risks'
 import { applyBriefPatch, normalizeBriefPatch, type ApplyBriefPatchResult } from '@/lib/brief/patch'
 import { hasBriefContent } from '@/lib/brief/has-content'
@@ -229,6 +236,22 @@ export async function applyBriefPaste(
       ...(patchSummary && { patch_summary: patchSummary, locks_kept: locksKept }),
     },
   }
+}
+
+// What a stamped whole-brief paste of `content` would save over `prev`, without
+// provenance stamps: validate, normalize, restore locks, carry risk owners. The
+// same steps, in the same order, as applyBriefPaste takes for a stamped whole
+// brief (a test pins the two together). Pure: nothing is read or written.
+export function wholeBriefDryRun(
+  prev: BriefContent,
+  content: unknown
+): { ok: true; content: BriefContent } | { ok: false; error: string } {
+  const error = validateBriefContent(content)
+  if (error) return { ok: false, error }
+  const brief = normalizeWholeBrief(content as Record<string, unknown>)
+  brief.decisions = restoreLocksOnPaste(prev.decisions, brief.decisions)
+  brief.open_risks = carryRiskOwners(normalizeRisks(prev.open_risks), brief.open_risks ?? [])
+  return { ok: true, content: briefWithoutProvenance(brief) }
 }
 
 function validateBriefContent(content: unknown): string | null {

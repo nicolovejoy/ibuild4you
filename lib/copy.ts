@@ -1014,8 +1014,9 @@ export const copy = {
       `No round drafted for this brief: ${reason}. The manual path works as before.`,
     failureReason: {
       no_brief: 'the brief has no content yet',
-      over_budget:
-        'the brief is too long to draft from, so a compaction round by hand is needed first',
+      // Only a draft stored before the curator could rewrite carries over_budget.
+      over_budget: 'the brief is over its size budget',
+      rewrite_over_budget: 'the rewritten brief was still over the size budget',
       model_failed: 'the drafting model did not return a usable answer',
       invalid_payload: 'the drafted round was not a valid paste',
       drop_unmatched: 'the drafted round dropped text that is not in the brief',
