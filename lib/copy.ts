@@ -2,7 +2,13 @@
 // Organized by context. Functions accept dynamic values; strings are static.
 
 import type { BriefNoteSource, BriefPatchSummary } from '@/lib/types'
-import type { AskedFor, MemoryRefusal, RoundDraftState, RoundFailCode } from '@/lib/rounds/types'
+import type {
+  AskedFor,
+  MemoryRefusal,
+  RewriteCountKey,
+  RoundDraftState,
+  RoundFailCode,
+} from '@/lib/rounds/types'
 
 export const copy = {
   // --- Invite & nudge messages ---
@@ -1033,6 +1039,29 @@ export const copy = {
         kind === 'start'
           ? `Approve imports this round, starts conversation ${n} and emails ${name} the invitation.`
           : `Approve imports this round into conversation ${n} and emails ${name} a reminder.`,
+      // A rewrite round: the curator rewrote the whole over-budget brief.
+      subjectRewrite: (title: string, n: number, name: string) =>
+        `Round ready, brief rewritten: ${title}, conversation ${n} for ${name}`,
+      firstLineRewrite: (kind: 'start' | 'remind', n: number, name: string) =>
+        kind === 'start'
+          ? `Approve replaces the whole brief with a shorter rewrite, starts conversation ${n} and emails ${name} the invitation.`
+          : `Approve replaces the whole brief with a shorter rewrite, imports this round into conversation ${n} and emails ${name} a reminder.`,
+      // Sizes are character counts; `budget` is BRIEF_CHAR_BUDGET.
+      rewriteSize: (before: number, after: number, budget: number) =>
+        `The brief was over its size budget of ${budget.toLocaleString('en-US')} characters, so the curator rewrote all of it: ${before.toLocaleString('en-US')} characters before, ${after.toLocaleString('en-US')} after.`,
+      rewriteCountLabels: {
+        decisions: 'decisions',
+        features: 'features',
+        open_risks: 'open risks',
+        queued: 'queued items',
+        shipped_items: 'shipped items',
+      } satisfies Record<RewriteCountKey, string>,
+      // `parts` is one "label N to M" per kind, in rewriteCountLabels order.
+      rewriteCounts: (parts: string[]) => `Entries before and after: ${parts.join(', ')}.`,
+      rewriteChanges:
+        'What the rewrite changes (a reworded entry shows as one dropped and one new):',
+      rewriteLocksRestored: (topics: string[]) =>
+        `Locked decisions the rewrite left out or reworded, kept as they were: ${topics.join(', ')}`,
       // Stands in for the maker's first name when there is none.
       makerFallback: 'the maker',
       // One risk whose owner changed: its text and who has it now.
