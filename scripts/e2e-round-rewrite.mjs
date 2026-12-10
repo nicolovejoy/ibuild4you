@@ -11,7 +11,10 @@
 //   2. One chat message from the test-cast originator (an apprentice on the brief,
 //      so it counts as the maker's answer) asking for one new thing, then one
 //      note by POST /api/briefs/notes. SKIP the rest when the note writer writes
-//      no note (`brief.note_empty`).
+//      no note (`brief.note_empty`): the run then prints that the rewrite was not
+//      tested and exits non-zero, never ALL PASS. The message asks for something
+//      the brief does not hold (no mute button anywhere in it), so the note writer
+//      has something to write down.
 //   3. POST /api/rounds -> 200, state `pending`. This makes ONE real curator call
 //      (Opus, rewriting a whole brief: more output than a patch, so dearer and
 //      slower than the round-draft check's calls; read the duration printed and
@@ -57,6 +60,8 @@ const grade = (ok, label) => {
 const skip = (label) => console.log(`SKIP: ${label}`)
 // Not a failure, but worth a look when reading the run.
 const warn = (label) => console.log(`WARN: ${label}`)
+// Set when the rewrite was never drafted, so the run cannot end on ALL PASS.
+let untested = null
 
 // The maker is an example.com address: preview sends only to @ibuild4you.com
 // and one personal address, so a maker email to this one is suppressed.
@@ -171,7 +176,7 @@ const buildBrief = () => {
       items: [0, 1, 2, 3].map((k) => `Batch ${b + 1} item ${k + 1}: the ${SHAPES[(b + k) % SHAPES.length]} board loads in under a second and shows the level number at the top.`),
     })
   }
-  const queued = ['A mute button', 'A pause screen', 'A score history page', 'A bigger font option', 'A dark colour theme', 'A short tutorial'].map(
+  const queued = ['A sound volume slider', 'A pause screen', 'A score history page', 'A bigger font option', 'A dark colour theme', 'A short tutorial'].map(
     (t) => `${t} (not built yet, ${stamp})`
   )
   const brief = {
@@ -247,6 +252,7 @@ try {
   const liveVersion = n.brief_version
   if (!noteId) {
     skip(`steps 3 to 6: the note writer wrote no note for the speaker's message (brief.note_empty; ${n.notes?.length} unfolded)`)
+    untested = 'no note was written, so the rewrite was not tested'
   } else {
     grade(true, `1 unfolded note, brief v${liveVersion}`)
 
@@ -384,5 +390,13 @@ try {
   await browser.close()
 }
 
-console.log(failures === 0 ? 'ALL PASS' : `${failures} FAILED`)
-process.exit(failures === 0 ? 0 : 1)
+if (failures > 0) {
+  console.log(`${failures} FAILED`)
+  process.exit(1)
+}
+if (untested) {
+  console.log(`SKIPPED: ${untested}. Not a pass.`)
+  process.exit(1)
+}
+console.log('ALL PASS')
+process.exit(0)
