@@ -164,7 +164,7 @@ Vercel runs crons on production only, so preview never drafts by itself. The pre
 
 - Piece 1 (the L6 agent reads Loop feedback).
 - Any brief other than L6, and a Settings control for the switch.
-- Whole-brief rewrites and compactions by the curator.
+- Whole-brief rewrites and compactions by the curator. (2026-12-09: built since, as a rewrite round for an over-budget brief; see `docs/superpowers/specs/2026-12-09-round-rewrite-over-budget-design.md`.)
 - Approving from the email without signing in.
 - Changing the Brief tab's own copy-prep path to use the server builder.
 - Showing Nico the invitation email's text before approve (see question 2).
