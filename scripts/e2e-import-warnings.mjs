@@ -133,6 +133,19 @@ const press = async (button, shotName) => {
 
 const passedWarnings = () => page.getByTestId('import-passed-warning').allInnerTexts()
 
+// A reminder ran when its line shows: "Reminder emailed to ..." on production,
+// "Dev: would have emailed ..." on preview, where email is suppressed.
+const checkReminderRan = async () => {
+  const shown = await visible('import-dispatched')
+  const line = shown ? (await page.getByTestId('import-dispatched').innerText()).trim() : ''
+  check(
+    /^(Reminder emailed to|Dev: would have emailed) /.test(line),
+    'the reminder ran',
+    `no reminder line on the hand-over: "${line}"`
+  )
+  check((await page.getByTestId('import-dispatch-failed').count()) === 0, 'the reminder did not fail', 'the reminder failed')
+}
+
 try {
   // Create through the Import JSON modal, which also captures the builder token.
   await page.getByRole('button', { name: 'New brief' }).first().click()
@@ -169,6 +182,7 @@ try {
         const text = await mainText()
         check(text.includes('Payload loaded.'), '"Payload loaded." shows', `"Payload loaded." missing: "${text.slice(0, 300)}"`)
         check((await passedWarnings()).length === 0, 'no repeated warning on the hand-over', 'the hand-over repeats a warning nobody showed')
+        await checkReminderRan()
         check((await getSessions()).length === 1, 'still one conversation', 'the quiet press changed the conversation count')
       }
     }
@@ -195,6 +209,7 @@ try {
           `a repeated warning says "${FOLDED_WARNING}"`,
           `no repeated warning says "${FOLDED_WARNING}": ${JSON.stringify(warnings)}`
         )
+        await checkReminderRan()
       }
     }
   }

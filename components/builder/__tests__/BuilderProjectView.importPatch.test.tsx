@@ -145,7 +145,7 @@ describe('Brief tab: import a brief_patch payload', () => {
     await paste(JSON.stringify({ brief_patch: { problem: 'x' } }))
     await screen.findByTestId('paste-unstamped') // the preview has read the live brief
     fireEvent.click(importButton())
-    expect(await screen.findByText(copy.brief.pasteNotFromPrep)).toBeTruthy()
+    expect((await screen.findByTestId('import-passed-warning')).textContent).toBe(copy.brief.pasteNotFromPrep)
     // The note is on the hand-over now, not on a stop.
     expect(screen.queryByText(copy.brief.importStayHint)).toBeNull()
   })
@@ -233,7 +233,7 @@ describe('Brief tab: import a brief_patch payload', () => {
 
     fireEvent.click(importButton())
     await waitFor(() => expect(callsTo('/api/projects', 'PATCH')).toHaveLength(2))
-    expect(await screen.findByText(copy.brief.pasteNotFromPrep)).toBeTruthy()
+    expect((await screen.findByTestId('import-passed-warning')).textContent).toBe(copy.brief.pasteNotFromPrep)
     expect(screen.queryByText(copy.brief.importStayHint)).toBeNull()
     expect(callsTo('/api/briefs', 'PUT')).toHaveLength(1)
   })

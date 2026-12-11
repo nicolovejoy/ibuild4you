@@ -185,11 +185,20 @@ export function FerryDesk({
   const showPasteLines = !importing
   // The two lines that judge the paste against the live brief.
   const showPasteCheck = showPasteLines && !pasteBriefSaved
-  // A warning line on screen turns the Import button amber and says "anyway".
-  const showsWarning = showPasteCheck && preview.lines.some((l) => l.warn)
   // The warnings the builder read, for the press. Nothing was read while the
   // paste's brief is already saved.
   const shownAtPress = showPasteCheck ? preview.warnings : null
+  // A warning line turns the Import button amber and says "anyway". The lines are
+  // hidden while an import runs, but the button keeps what the press was made
+  // with: the preview, recomputed against the brief the import just saved, could
+  // read differently.
+  const previewWarns = !pasteBriefSaved && preview.lines.some((l) => l.warn)
+  const [warnedAtPress, setWarnedAtPress] = useState<boolean | null>(null)
+  const showsWarning = importing && warnedAtPress !== null ? warnedAtPress : previewWarns
+  const press = (run: (shown: PasteWarnings | null) => void) => {
+    setWarnedAtPress(previewWarns)
+    run(shownAtPress)
+  }
 
   // The page-level useEscapeBack ignores keydowns inside a textarea, so the
   // paste box handles Escape itself: empty box → leave, filled box → blur
@@ -293,7 +302,7 @@ export function FerryDesk({
           icon={Upload}
           loading={importing}
           disabled={pasteValue.trim() === ''}
-          onClick={() => onImport(shownAtPress)}
+          onClick={() => press(onImport)}
         >
           {followUp.kind === 'start'
             ? showsWarning
@@ -331,7 +340,7 @@ export function FerryDesk({
         {followUp.kind !== 'none' && onImportOnly && (
           <button
             type="button"
-            onClick={() => onImportOnly(shownAtPress)}
+            onClick={() => press(onImportOnly)}
             disabled={importing || pasteValue.trim() === ''}
             className="text-sm text-brand-ink-soft hover:text-brand-navy hover:underline disabled:opacity-40 disabled:no-underline"
           >

@@ -7,6 +7,7 @@ import { nextConvoImportWarnings, parseNextConvoPayload, type SessionMode } from
 import { BRIEF_CHAR_BUDGET, briefSizeChars, briefSizeLevel } from '@/lib/agent/brief-size'
 import { applyBriefPatch, normalizeBriefPatch, removedDecisionTopics } from '@/lib/brief/patch'
 import { hasBriefContent } from '@/lib/brief/has-content'
+import { restoreLocksOnPaste } from '@/lib/api/brief-merge'
 import type { BriefContent } from '@/lib/types'
 
 export type PastePreviewLine = {
@@ -149,6 +150,11 @@ function buildPreview(
       const lockedTopics = new Set((live.decisions ?? []).filter((d) => d.locked).map((d) => d.topic))
       const removed = removedDecisionTopics(live, next).filter((t) => !(payload.stamp && lockedTopics.has(t)))
       if (removed.length > 0) push({ id: 'rewrite', text: copy.brief.wholeRewriteRemoves(removed), warn: true })
+    }
+    // The server measures the saved brief, which for a stamped paste has the
+    // locked decisions it left out put back (the same call applyBriefPaste makes).
+    if (payload.stamp && live && next) {
+      savedBrief = { ...payload.brief, decisions: restoreLocksOnPaste(live.decisions, next.decisions) }
     }
   }
 

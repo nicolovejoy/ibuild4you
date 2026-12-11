@@ -78,6 +78,36 @@ describe('pastePreview size line', () => {
     expect(r.warnings?.kinds).toContain('size-over')
   })
 
+  describe('a whole brief that leaves out a locked decision', () => {
+    // The live brief holds one long locked decision; the pasted brief leaves it out.
+    const longLock = { topic: 'Auth', decision: 'Google, '.repeat(250), locked: true }
+    const live = liveBrief({ decisions: [longLock] })
+    const pasted = liveBrief({ features: filler(OVER_BUDGET - 20), decisions: [{ topic: 'Hosting', decision: 'Vercel' }] })
+    const restored = { ...pasted, decisions: [longLock, ...(pasted.decisions ?? [])] }
+
+    it('size: a stamped whole brief is measured with the locked decisions the save puts back', () => {
+      expect(briefSizeChars(pasted)).toBeLessThan(BRIEF_CHAR_BUDGET)
+      expect(briefSizeChars(restored)).toBeGreaterThan(BRIEF_CHAR_BUDGET)
+      const r = pastePreview(wholePaste(pasted), live, 4)
+      expect(r.lines).toContainEqual({
+        id: 'size',
+        warn: true,
+        text: copy.brief.previewSizeOver(briefSizeChars(restored), BRIEF_CHAR_BUDGET),
+      })
+      expect(r.warnings?.kinds).toContain('size-over')
+    })
+
+    it('size: an unstamped whole brief is measured as pasted, as the server restores no locks for it', () => {
+      const r = pastePreview(wholePaste(pasted, false), live, 4)
+      expect(r.lines).toContainEqual({
+        id: 'size',
+        warn: true,
+        text: copy.brief.previewSizeNear(briefSizeChars(pasted), BRIEF_CHAR_BUDGET),
+      })
+      expect(r.warnings?.kinds).not.toContain('size-over')
+    })
+  })
+
   it('size: a whole brief with no live brief is still measured', () => {
     const pasted = liveBrief({ features: filler(OVER_BUDGET) })
     const r = pastePreview(wholePaste(pasted), null, null)

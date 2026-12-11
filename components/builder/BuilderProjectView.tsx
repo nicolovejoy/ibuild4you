@@ -2349,9 +2349,7 @@ function StartDispatch({
 
 // --- Helpers ---
 
-// The email half of the line shown after a one-press import.
-// The import's warnings the builder read under the paste box before pressing.
-// The press ran through them; the hand-over repeats them.
+// The warnings the builder read under the paste box before pressing, repeated in the hand-over.
 function PassedWarnings({ messages }: { messages: string[] }) {
   return (
     <>
@@ -2364,6 +2362,7 @@ function PassedWarnings({ messages }: { messages: string[] }) {
   )
 }
 
+// The email half of the line shown after a one-press import.
 function dispatchedEmailLine(d: Extract<ImportDispatched, { kind: 'start' | 'remind' }>): string {
   const to = d.sent.join(' + ')
   if (d.suppressed) return copy.nextRound.importSuppressed(to)

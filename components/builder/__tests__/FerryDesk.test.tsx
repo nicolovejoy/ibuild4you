@@ -794,7 +794,7 @@ describe('FerryDesk warnings before the press', () => {
       briefContent: liveBrief({ features: filler(300) }),
       pasteValue: stampedPatch({ features: ['x'] }),
     })
-    expect(screen.getByTestId('paste-size')).toBeTruthy()
+    expect(screen.getByTestId('paste-size').className).toContain('text-amber-700')
   })
 
   it('onImport gets the warnings of the text in the box at the press', () => {
@@ -809,6 +809,38 @@ describe('FerryDesk warnings before the press', () => {
     renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: start, onImportOnly })
     fireEvent.click(screen.getByRole('button', { name: 'Import without starting' }))
     expect(onImportOnly).toHaveBeenCalledWith({ kinds: ['unstamped'], lockTopics: [] })
+  })
+
+  it('a stale stamped patch: the button says "anyway" and the press passes null', () => {
+    const stale = JSON.stringify({
+      _prep_stamp: { brief_version: 3, note_ids: [] },
+      brief_patch: { features: ['x'] },
+    })
+    const h = renderDesk({ briefContent: liveBrief(), pasteValue: stale, followUp: start })
+    expect(screen.getByTestId('paste-not-evaluated')).toBeTruthy()
+    const btn = screen.getByRole('button', { name: 'Import & start conversation 34 anyway' })
+    expect(btn.className).toContain('bg-amber-600')
+    fireEvent.click(btn)
+    expect(h.onImport).toHaveBeenCalledWith(null)
+  })
+
+  it('keeps the "anyway" label and warning style while the import runs', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: start, importing: true })
+    // The lines are hidden while importing, but the button keeps the label of the press.
+    expect(screen.queryByTestId('paste-unstamped')).toBeNull()
+    const btn = screen.getByRole('button', { name: /Import & start conversation 34 anyway/ })
+    expect(btn.className).toContain('bg-amber-600')
+  })
+
+  it('keeps the label the press was made with when the paste reads differently mid-import', () => {
+    // Pressed on a clean stamped patch; the import's own save moves the brief to v5,
+    // so the same paste now reads as stale. The label stays the plain one.
+    const clean = JSON.stringify({ _prep_stamp: stamp, brief_patch: { features: ['x'] } })
+    const h = renderDesk({ briefContent: liveBrief(), pasteValue: clean, followUp: start })
+    fireEvent.click(screen.getByRole('button', { name: 'Import & start conversation 34' }))
+    h.rerender({ importing: true, briefVersion: 5 })
+    expect(screen.getByRole('button', { name: /Import & start conversation 34$/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /anyway/ })).toBeNull()
   })
 
   it('passes null while the paste\'s brief is already saved', () => {
