@@ -17,6 +17,7 @@ import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { draftFreshness } from './freshness'
 import { writeCuratorMemory } from './memory'
 import { APPROVE_CLAIM_MS, claimExpired, interruptedClose } from './claim'
+import type { BriefContent } from '@/lib/types'
 import type { MemoryName, RoundDraft, RoundResult } from './types'
 
 // Kept exported from here, where the claim is taken; it lives in claim.ts.
@@ -39,6 +40,10 @@ type Ctx = {
   // The claim's `applying_at`, which tells this call's claim from a later one.
   claimedAt: string
 }
+
+// What the brief paste carries: a patch (the usual round) or a whole brief (a
+// rewrite round, drafted when the brief is over its budget).
+type BriefInput = { patch: Record<string, unknown> } | { content: BriefContent }
 
 const log = (event: string, fields: Record<string, unknown>) =>
   console.log(JSON.stringify({ event, ...fields }))
@@ -97,7 +102,7 @@ export async function approveRound(
   }
   if (ready.kind === 'stale' || ready.kind === 'expired') return closeStale(ctx, ready.kind)
   if (ready.kind === 'invalid') return closeFailed(ctx, 'invalid_payload', ready.message)
-  const { patch, projectUpdate } = ready
+  const { brief, projectUpdate } = ready
 
   // The reads may have run past the claim's time, and another call may have
   // closed the draft meanwhile. Save nothing then.
@@ -111,7 +116,7 @@ export async function approveRound(
   if (lost) return lost
 
   // Step 4.
-  const saved = await saveBrief(ctx, draft, patch)
+  const saved = await saveBrief(ctx, draft, brief)
   if (saved.kind === 'stale') return closeStale(ctx, 'stale')
   if (saved.kind === 'failed') return closeFailed(ctx, saved.code, saved.message)
 
@@ -225,28 +230,42 @@ async function readAndParse(
   | { kind: 'stale' }
   | { kind: 'expired' }
   | { kind: 'invalid'; message: string }
-  | { kind: 'ready'; patch: Record<string, unknown>; projectUpdate: Record<string, unknown> }
+  | { kind: 'ready'; brief: BriefInput; projectUpdate: Record<string, unknown> }
 > {
   const freshness = await readFreshness(ctx, draft)
   if (freshness !== 'fresh') return { kind: freshness }
 
   const parsed = parseNextConvoPayload(draft.payload)
   if (!parsed.ok) return { kind: 'invalid', message: parsed.error }
-  if (parsed.value.mode !== 'patch') {
+  // `patch` is the usual round; `multi` is a rewrite round, whose payload
+  // carries a whole `brief`. A bare brief with no payload type stays refused.
+  if (parsed.value.mode === 'patch') {
     return {
-      kind: 'invalid',
-      message: `The payload is a "${parsed.value.mode}" round, not a brief_patch.`,
+      kind: 'ready',
+      brief: { patch: parsed.value.patch },
+      projectUpdate: parsed.value.projectUpdate,
     }
   }
-  return { kind: 'ready', patch: parsed.value.patch, projectUpdate: parsed.value.projectUpdate }
+  if (parsed.value.mode === 'multi') {
+    return {
+      kind: 'ready',
+      brief: { content: parsed.value.brief },
+      projectUpdate: parsed.value.projectUpdate,
+    }
+  }
+  return {
+    kind: 'invalid',
+    message: `The payload is a "${parsed.value.mode}" round, not a brief_patch.`,
+  }
 }
 
 // Step 4. The brief paste, exactly as the Brief tab sends it, with the
-// draft's own stamp and no force.
+// draft's own stamp and no force. A whole brief goes in as `content`; the
+// paste keeps locked decisions either way.
 async function saveBrief(
   ctx: Ctx,
   draft: RoundDraft,
-  patch: Record<string, unknown>
+  brief: BriefInput
 ): Promise<
   | { kind: 'saved'; version: number }
   | { kind: 'stale' }
@@ -254,7 +273,7 @@ async function saveBrief(
 > {
   try {
     const res = await applyBriefPaste(ctx.db, ctx.projectId, {
-      patch,
+      ...brief,
       prep_stamp: draft.stamp,
       force: false,
     })

@@ -103,6 +103,7 @@ describe('a real round, redacted', () => {
       risks_reassigned: [],
       risks_settled: realRoundExpected.oldRisks,
       shipped_added: realRoundExpected.shippedItems.map((item) => `2026-12-04: ${item}`),
+      shipped_removed: [],
       fields_replaced: [],
     })
   })

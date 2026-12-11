@@ -26,6 +26,17 @@ export type RoundFailCode =
   | 'invalid_payload'
   | 'drop_unmatched'
   | 'no_welcome'
+  | 'rewrite_over_budget'
+
+// What a rewrite did to the brief, for the approval email and the review page.
+export type RewriteCountKey = 'decisions' | 'features' | 'open_risks' | 'queued' | 'shipped_items'
+export type RewriteSummary = {
+  size_before: number // briefSizeChars of the live brief
+  size_after: number // briefSizeChars of the brief the paste will save
+  counts: Record<RewriteCountKey, { before: number; after: number }>
+  // Topics of locked decisions the model's brief left out or reworded. The paste keeps them as they were.
+  locks_restored: string[]
+}
 
 // The curator's three memory files, per brief. Fixed names.
 export type MemoryName = 'about' | 'voice' | 'promises'
@@ -45,9 +56,10 @@ export type MemoryRefusal = {
   reason: 'unknown_file' | 'over_file_cap' | 'over_total_cap'
 }
 
-// What the patch changes in the brief, as text, derived by code: twelve lists
-// that between them cover everything applyBriefPatch can change. Every entry is
-// one display line.
+// What the patch changes in the brief, as text, derived by code: thirteen lists
+// that between them cover everything applyBriefPatch can change, and what a
+// whole rewritten brief can change besides: shipped_removed, which a patch
+// never fills. Every entry is one display line.
 export type AskedFor = {
   new_decisions: string[] // "Topic: text"
   revised_decisions: string[] // worded by copy.rounds.approval.revised
@@ -60,6 +72,7 @@ export type AskedFor = {
   risks_reassigned: string[] // worded by copy.rounds.approval.reassigned
   risks_settled: string[] // risk texts dropped
   shipped_added: string[] // "DATE: item"
+  shipped_removed: string[] // "DATE: item", the date it had in the live brief; always empty for a patch
   fields_replaced: string[] // names of replaced text fields, from copy.rounds.approval.fieldLabels
 }
 
@@ -101,6 +114,9 @@ export interface RoundDraft {
   // Code-derived lists of what the patch changes. Null on a draft that failed.
   asked_for: AskedFor | null
   curator_notes: { summary_for_builder: string; concerns: string[] } | null
+  // What a whole-brief rewrite changed; null for a patch. A draft stored
+  // before rewrites existed has none: read a missing one as null.
+  rewrite?: RewriteSummary | null
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]
   memory_refused: MemoryRefusal[]

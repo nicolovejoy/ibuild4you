@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { applyBriefPaste } from '../apply-paste'
+import { applyBriefPaste, wholeBriefDryRun } from '../apply-paste'
+import { briefWithoutProvenance } from '@/lib/api/brief-merge'
+import { overBudgetBrief, rewrittenBrief } from '@/lib/rounds/__tests__/fixtures/over-budget'
 
 // =============================================================================
 // applyBriefPaste called directly, with no route in front of it. The route's
@@ -98,6 +100,18 @@ describe('applyBriefPaste', () => {
     mockListUnfoldedNotes.mockResolvedValue([])
     mockFoldNotes.mockResolvedValue(undefined)
     mockFoldReports.mockResolvedValue([])
+  })
+
+  it('a stamped whole-brief paste saves what wholeBriefDryRun says it will', async () => {
+    storedBrief = { version: 3, content: overBudgetBrief as unknown as Record<string, unknown> }
+    const result = await applyBriefPaste(db, 'proj1', {
+      content: rewrittenBrief,
+      prep_stamp: { brief_version: 3, note_ids: [] },
+    })
+    expect(result.ok).toBe(true)
+    const dry = wholeBriefDryRun(overBudgetBrief, rewrittenBrief)
+    if (!dry.ok) throw new Error(dry.error)
+    expect(briefWithoutProvenance(mockUpsertBrief.mock.calls[0][2])).toEqual(dry.content)
   })
 
   it('a stamped patch with an unlisted note: stale_prep, nothing written or folded', async () => {

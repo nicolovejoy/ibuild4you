@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { validateSubmission } from '../validate'
+import { parseNextConvoPayload } from '@/lib/api/import-payload'
+import { BRIEF_CHAR_BUDGET, briefSizeChars } from '@/lib/agent/brief-size'
 import type { BriefContent } from '@/lib/types'
+import { overBudgetBrief, rewrittenBrief } from './fixtures/over-budget'
 
 const liveBrief: BriefContent = {
   problem: 'Kids learn shapes',
@@ -146,5 +149,107 @@ describe('validateSubmission', () => {
     const before = JSON.stringify(input)
     run(input)
     expect(JSON.stringify(input)).toBe(before)
+  })
+})
+
+// The answer to a rewrite: a whole brief, checked by a dry run of the paste.
+function base(over: Partial<Parameters<typeof validateSubmission>[0]> = {}): Parameters<typeof validateSubmission>[0] {
+  return {
+    mode: 'rewrite',
+    input: { brief: rewrittenBrief, welcome_message: 'Hi', summary_for_builder: 'S' },
+    stamp,
+    liveBrief: overBudgetBrief,
+    liveVersion: 4,
+    currentMode: 'discover',
+    memory,
+    ...over,
+  }
+}
+
+describe('a rewrite', () => {
+  it('stores the brief the paste will save, lock included', () => {
+    const r = validateSubmission(base())
+    if (!r.ok) throw new Error(r.message)
+    const payload = JSON.parse(r.payload)
+    expect(payload.brief_patch).toBeUndefined()
+    expect(payload._prep_stamp).toEqual(stamp)
+    expect(payload.brief.decisions[0]).toEqual({ topic: 'Payment', decision: 'Stripe only', locked: true })
+    const parsed = parseNextConvoPayload(r.payload)
+    expect(parsed.ok && parsed.value.mode).toBe('multi')
+  })
+  it('summarizes sizes, counts and the lock it put back', () => {
+    const r = validateSubmission(base())
+    if (!r.ok) throw new Error(r.message)
+    expect(r.rewrite?.size_before).toBe(briefSizeChars(overBudgetBrief))
+    expect(r.rewrite?.size_after).toBe(briefSizeChars(JSON.parse(r.payload).brief))
+    expect(r.rewrite?.size_after).toBeLessThanOrEqual(BRIEF_CHAR_BUDGET)
+    expect(r.rewrite?.counts.decisions).toEqual({ before: 3, after: 2 })
+    expect(r.rewrite?.locks_restored).toEqual(['Payment'])
+    expect(r.locksTouched).toEqual(['Payment'])
+    expect(r.askedFor.decisions_dropped).toEqual(['Sounds'])
+  })
+  it('a lock the model reworded is restored and named', () => {
+    const brief = { ...rewrittenBrief, decisions: [{ topic: 'Payment', decision: 'Any card', locked: true }] }
+    const r = validateSubmission(base({ input: { ...base().input, brief } }))
+    if (!r.ok) throw new Error(r.message)
+    expect(JSON.parse(r.payload).brief.decisions[0].decision).toBe('Stripe only')
+    expect(r.rewrite?.locks_restored).toEqual(['Payment'])
+  })
+  it('a lock copied as it is is not named', () => {
+    const brief = { ...rewrittenBrief, decisions: [{ topic: 'Payment', decision: 'Stripe only', locked: true }] }
+    const r = validateSubmission(base({ input: { ...base().input, brief } }))
+    expect(r.ok && r.rewrite?.locks_restored).toEqual([])
+  })
+  it('removes a lock and provenance the model added', () => {
+    const brief = {
+      ...rewrittenBrief,
+      decisions: [
+        {
+          topic: 'Levels',
+          decision: 'Three levels',
+          locked: true,
+          decided_at: '2020-01-01T00:00:00.000Z',
+          contested: { proposed: 'x', reason: 'y' },
+        },
+      ],
+    }
+    const r = validateSubmission(base({ input: { ...base().input, brief } }))
+    if (!r.ok) throw new Error(r.message)
+    const levels = JSON.parse(r.payload).brief.decisions.find((d: { topic: string }) => d.topic === 'Levels')
+    expect(levels).toEqual({ topic: 'Levels', decision: 'Three levels' })
+  })
+  it('refuses a rewrite that is still over budget', () => {
+    const r = validateSubmission(base({ input: { ...base().input, brief: overBudgetBrief } }))
+    expect(r).toMatchObject({ ok: false, code: 'rewrite_over_budget' })
+  })
+  it('refuses an answer with no brief, an empty brief, or a brief_patch', () => {
+    for (const input of [
+      { welcome_message: 'Hi', summary_for_builder: 'S' },
+      { brief: { problem: '', features: [] }, welcome_message: 'Hi', summary_for_builder: 'S' },
+      { brief_patch: {}, welcome_message: 'Hi', summary_for_builder: 'S' },
+    ]) {
+      expect(validateSubmission(base({ input }))).toMatchObject({ ok: false, code: 'invalid_payload' })
+    }
+  })
+  it('refuses a blank welcome', () => {
+    expect(validateSubmission(base({ input: { ...base().input, welcome_message: ' ' } }))).toMatchObject({
+      ok: false,
+      code: 'no_welcome',
+    })
+  })
+  it('patch mode ignores a brief the model sent', () => {
+    const r = validateSubmission(
+      base({
+        mode: 'patch',
+        input: { brief: rewrittenBrief, brief_patch: {}, welcome_message: 'Hi', summary_for_builder: 'S' },
+      })
+    )
+    expect(r.ok && r.rewrite).toBeNull()
+    expect(r.ok && JSON.parse(r.payload).brief).toBeUndefined()
+  })
+  it('does not change the live brief or the input', () => {
+    const before = JSON.stringify([overBudgetBrief, rewrittenBrief])
+    validateSubmission(base())
+    expect(JSON.stringify([overBudgetBrief, rewrittenBrief])).toBe(before)
   })
 })

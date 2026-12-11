@@ -25,6 +25,7 @@ const emptyAskedFor: AskedFor = {
   risks_reassigned: [],
   risks_settled: [],
   shipped_added: [],
+  shipped_removed: [],
   fields_replaced: [],
 }
 
@@ -368,6 +369,90 @@ describe('approvalPageText', () => {
     expect(page).not.toContain(approval.approveLabel('Danny'))
     // No gap is left where the links were.
     expect(page).not.toContain('\n\n\n')
+  })
+})
+
+describe('buildApprovalEmail, a rewrite round', () => {
+  // A pending rewrite draft: start conversation 2, title "Shapes".
+  function rewriteInput(
+    rewrite: Partial<NonNullable<RoundDraft['rewrite']>> = {},
+    asked: Partial<AskedFor> = {}
+  ): ApprovalEmailInput {
+    const base = input()
+    return {
+      ...base,
+      project: { ...base.project, title: 'Shapes' },
+      draft: draft({
+        payload: JSON.stringify({ welcome_message: WELCOME, brief: { problem: 'x' } }),
+        asked_for: { ...emptyAskedFor, ...asked },
+        next_step: { kind: 'start', conversation_number: 2 },
+        rewrite: {
+          size_before: 20412,
+          size_after: 14870,
+          counts: {
+            decisions: { before: 3, after: 2 },
+            features: { before: 30, after: 22 },
+            open_risks: { before: 1, after: 1 },
+            queued: { before: 4, after: 4 },
+            shipped_items: { before: 9, after: 5 },
+          },
+          locks_restored: ['Payment'],
+          ...rewrite,
+        },
+      }),
+    }
+  }
+
+  it('says so in the subject and first line', () => {
+    const { subject, text } = buildApprovalEmail(rewriteInput())
+    expect(subject).toBe('Round ready, brief rewritten: Shapes, conversation 2 for Danny')
+    expect(
+      text.startsWith(
+        'Approve replaces the whole brief with a shorter rewrite, starts conversation 2 and emails Danny the invitation.'
+      )
+    ).toBe(true)
+  })
+
+  it('gives the sizes, the counts and the heading, in that order, before the lists', () => {
+    const { text } = buildApprovalEmail(rewriteInput({}, { new_decisions: ['Sounds: Soft pop'] }))
+    const size = text.indexOf('rewrote all of it: 20,412 characters before, 14,870 after.')
+    const counts = text.indexOf(
+      'Entries before and after: decisions 3 to 2, features 30 to 22, open risks 1 to 1, queued items 4 to 4, shipped items 9 to 5.'
+    )
+    const heading = text.indexOf(
+      'What the rewrite changes (a reworded entry shows as one dropped and one new):'
+    )
+    const list = text.indexOf('New decisions')
+    expect(size).toBeGreaterThan(0)
+    expect(counts).toBeGreaterThan(size)
+    expect(heading).toBeGreaterThan(counts)
+    expect(list).toBeGreaterThan(heading)
+    expect(text).not.toContain('New from Danny:')
+  })
+
+  it('names the locks put back, and leaves the line out when there are none', () => {
+    expect(buildApprovalEmail(rewriteInput()).text).toContain(
+      'Locked decisions the rewrite left out or reworded, kept as they were: Payment'
+    )
+    expect(buildApprovalEmail(rewriteInput({ locks_restored: [] })).text).not.toContain(
+      'kept as they were'
+    )
+  })
+
+  it('lists shipped items removed', () => {
+    const { text } = buildApprovalEmail(
+      rewriteInput({}, { shipped_removed: ['2026-10-01: Old splash screen'] })
+    )
+    expect(text).toContain('Shipped items removed\n\n- 2026-10-01: Old splash screen')
+  })
+
+  it('a draft with no rewrite field reads as a patch round', () => {
+    const patch = input()
+    delete (patch.draft as { rewrite?: unknown }).rewrite
+    delete (patch.draft.asked_for as { shipped_removed?: unknown }).shipped_removed
+    const { subject, text } = buildApprovalEmail(patch)
+    expect(subject.startsWith('Round ready: ')).toBe(true)
+    expect(text).toContain('New from Danny:')
   })
 })
 

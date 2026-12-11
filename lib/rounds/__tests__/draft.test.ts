@@ -43,7 +43,7 @@ vi.mock('../validate', async (orig) => ({
 vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
 
 import { draftRound, STORE_ATTEMPTS, STORE_RETRY_PAUSES_MS } from '../draft'
-import { CURATOR_MODEL, type CuratorClient } from '../curator'
+import { CURATOR_MODEL, SUBMIT_REWRITE_TOOL, type CuratorClient } from '../curator'
 import { failedInputKey, pacificDay } from '../budget'
 
 const NOW = new Date('2026-12-03T18:00:00.000Z')
@@ -64,6 +64,23 @@ const goodAnswer = {
   welcome_message: welcome,
   summary_for_builder: 'Added sounds.',
   memory_updates: [{ file: 'voice', text: 'Short sentences.' }],
+}
+
+// The answer to a rewrite: the whole brief, shorter than the live one.
+const rewriteAnswer = {
+  brief: {
+    problem: 'Kids learn shapes',
+    target_users: 'Grade 1',
+    features: ['Drag shapes'],
+    constraints: '',
+    additional_context: '',
+    decisions: [{ topic: 'Levels', decision: 'Three levels' }],
+    open_risks: [],
+    queued: [],
+  },
+  welcome_message: welcome,
+  summary_for_builder: 'Dropped the settled risk and the queue.',
+  memory_updates: [],
 }
 
 function prep(over: Record<string, unknown> = {}) {
@@ -100,7 +117,10 @@ function toolUse(input: Record<string, unknown>): Anthropic.ContentBlock {
 }
 
 function clientReturning(msg: Anthropic.Message) {
-  const stream = vi.fn(() => ({ finalMessage: async () => msg }))
+  const stream = vi.fn((params?: { tools: Anthropic.Tool[] }) => {
+    void params
+    return { finalMessage: async () => msg }
+  })
   return { client: { messages: { stream } } as unknown as CuratorClient, stream }
 }
 
@@ -296,7 +316,7 @@ describe('draftRound: the approval email', () => {
   })
 
   it('a failed draft stores no email and sends none', async () => {
-    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     await run(answering(goodAnswer).client)
     const d = fake.all('round_drafts')[0]
     expect(d.state).toBe('failed')
@@ -351,15 +371,60 @@ describe('draftRound: the approval email', () => {
 })
 
 describe('draftRound: failures before the model', () => {
-  it('over_budget: failed draft, no model call, one email under cron', async () => {
+  it('an over-budget brief is drafted as a rewrite', async () => {
     buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    const { client, stream } = answering(rewriteAnswer)
+    const r = await run(client)
+
+    expect(r.body).toMatchObject({ state: 'pending', reused: false })
+    expect(stream.mock.calls[0][0]!.tools[0]).toBe(SUBMIT_REWRITE_TOOL)
+    expect(validateSubmission.mock.calls[0][0].mode).toBe('rewrite')
+    const d = fake.all('round_drafts')[0]
+    expect(d.rewrite).toMatchObject({
+      counts: { open_risks: { before: 1, after: 0 }, queued: { before: 1, after: 0 } },
+      locks_restored: [],
+    })
+    expect(d.error).toBeNull()
+    expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({ mode: 'rewrite' })
+  })
+
+  it('a brief under budget is drafted as a patch, with rewrite null', async () => {
+    const { client, stream } = answering(goodAnswer)
+    await run(client)
+
+    expect(stream.mock.calls[0][0]!.tools[0].input_schema.properties).toHaveProperty('brief_patch')
+    expect(validateSubmission.mock.calls[0][0].mode).toBe('patch')
+    expect(fake.all('round_drafts')[0].rewrite).toBeNull()
+    expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({ mode: 'patch' })
+  })
+
+  it('a rewrite still over budget fails with its cost and leaves nothing pending', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    validateSubmission.mockReturnValue({
+      ok: false,
+      code: 'rewrite_over_budget',
+      message: 'The rewrite is 21,000 characters, over the budget of 20,000.',
+    })
+    const r = await run(answering(rewriteAnswer).client, 'cron')
+
+    expect(r.body).toMatchObject({ state: 'failed', code: 'rewrite_over_budget' })
+    const d = fake.all('round_drafts')[0]
+    expect(d.state).toBe('failed')
+    expect(d.cost_usd).toBeGreaterThan(0)
+    expect(d.model).toBe(CURATOR_MODEL)
+    expect(project().round_draft_pending_id ?? null).toBeNull()
+    expect(project().round_draft_running_until).toBeNull()
+    expect(sendRoundEmail).toHaveBeenCalledTimes(1) // the cron's failure email
+  })
+
+  it('no_brief: stores a zero-cost failed draft, with the slot counted and the input remembered', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     const { client, stream } = answering(goodAnswer)
     const r = await run(client, 'cron')
 
     expect(r.status).toBe(200)
-    expect(r.body).toMatchObject({ state: 'failed', code: 'over_budget' })
+    expect(r.body).toMatchObject({ state: 'failed', code: 'no_brief' })
     expect(stream).not.toHaveBeenCalled()
-    expect(sendRoundEmail).toHaveBeenCalledTimes(1)
     expect(sendRoundEmail.mock.calls[0][0]).toEqual(['nico@example.com'])
     const d = fake.all('round_drafts')[0]
     expect(d.state).toBe('failed')
@@ -372,15 +437,14 @@ describe('draftRound: failures before the model', () => {
       cache_creation_input_tokens: 0,
     })
     expect(d.next_step).toBeNull()
-    expect((d.error as { code: string }).code).toBe('over_budget')
-    // The slot was counted, the lock is released, and the input is remembered.
+    expect((d.error as { code: string }).code).toBe('no_brief')
     expect(project().round_draft_calls_today).toEqual({ day: pacificDay(NOW), count: 1 })
     expect(project().round_draft_running_until).toBeNull()
     expect(project().round_draft_pending_id).toBeUndefined()
   })
 
-  it('over_budget under a manual press sends no email', async () => {
-    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+  it('no_brief under a manual press sends no email', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     await run(answering(goodAnswer).client, 'manual')
     expect(sendRoundEmail).not.toHaveBeenCalled()
   })
@@ -397,7 +461,7 @@ describe('draftRound: failures before the model', () => {
   })
 
   it('records the failed-input key from the prep stamp, the maker answer and the paste time', async () => {
-    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     await run(answering(goodAnswer).client)
     expect(project().round_draft_failed_key).toBe(
       failedInputKey({
@@ -489,10 +553,10 @@ describe('draftRound: failures after the model', () => {
   it('cron with no owner rows and a send that throws is still a 200 failed draft', async () => {
     ownerEmails.mockResolvedValue(['ops@example.com'])
     sendRoundEmail.mockRejectedValue(new Error('resend 500'))
-    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     const r = await run(answering(goodAnswer).client, 'cron')
     expect(r.status).toBe(200)
-    expect(r.body).toMatchObject({ state: 'failed', code: 'over_budget' })
+    expect(r.body).toMatchObject({ state: 'failed', code: 'no_brief' })
     expect(events().find((e) => e.event === 'round_draft_failure_email_failed')).toMatchObject({
       project_id: 'p1',
     })
@@ -501,7 +565,7 @@ describe('draftRound: failures after the model', () => {
 
   it('a failure to look up the owners does not change the response either', async () => {
     ownerEmails.mockRejectedValue(new Error('firestore down'))
-    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
     const r = await run(answering(goodAnswer).client, 'cron')
     expect(r.body).toMatchObject({ state: 'failed' })
   })

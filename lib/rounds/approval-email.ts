@@ -2,11 +2,12 @@
 // says what Approve will do, what the patch changes in the brief, the welcome
 // the maker will get word for word, and carries the two links. A pure builder:
 // it reads nothing and sends nothing. Nothing here is sent to a maker.
+import { BRIEF_CHAR_BUDGET } from '@/lib/agent/brief-size'
 import { copy } from '@/lib/copy'
 import { textToEmailHtml, type LinkLabels } from '@/lib/email/html'
 import { LOCALE_NAMES, isLocale } from '@/lib/locale'
 import type { RoundEmail } from './send-email'
-import type { AskedFor, RoundDraft } from './types'
+import type { AskedFor, RewriteCountKey, RoundDraft } from './types'
 
 export interface ApprovalEmailInput {
   draftId: string
@@ -41,6 +42,7 @@ const ASKED_ORDER: (keyof AskedFor)[] = [
   'risks_reassigned',
   'risks_settled',
   'shipped_added',
+  'shipped_removed',
   'fields_replaced',
 ]
 
@@ -145,11 +147,27 @@ export function buildApprovalEmail({
   const name = approvalMakerName(project.makerFirstName)
   const { kind, conversation_number: n } = draft.next_step
 
-  // 1. What Approve does.
-  const paragraphs = [approval.firstLine(kind, n, name)]
+  // A draft stored before rewrite rounds existed has no `rewrite`: a patch round.
+  const rewrite = draft.rewrite ?? null
+
+  // 1. What Approve does. A rewrite round also says how much shorter the brief
+  // gets and how many entries of each kind it keeps.
+  const paragraphs = [
+    rewrite ? approval.firstLineRewrite(kind, n, name) : approval.firstLine(kind, n, name),
+  ]
+  if (rewrite) {
+    const counts = (Object.keys(approval.rewriteCountLabels) as RewriteCountKey[]).map(
+      (key) =>
+        `${approval.rewriteCountLabels[key]} ${rewrite.counts[key].before} to ${rewrite.counts[key].after}`
+    )
+    paragraphs.push(
+      approval.rewriteSize(rewrite.size_before, rewrite.size_after, BRIEF_CHAR_BUDGET),
+      approval.rewriteCounts(counts)
+    )
+  }
 
   // 2. What is new, from the lists code derived; then the curator's own words.
-  paragraphs.push(approval.newFrom(name))
+  paragraphs.push(rewrite ? approval.rewriteChanges : approval.newFrom(name))
   // A stored draft may lack a list (or all of them): that reads as empty.
   const askedList = (key: keyof AskedFor): string[] => draft.asked_for?.[key] ?? []
   const changed = ASKED_ORDER.filter((key) => askedList(key).length > 0)
@@ -204,6 +222,9 @@ export function buildApprovalEmail({
     )
     paragraphs.push(approval.memoryRefused, bullets(refused))
   }
+  if (rewrite && rewrite.locks_restored.length > 0) {
+    paragraphs.push(approval.rewriteLocksRestored(rewrite.locks_restored))
+  }
   if (contestedTopics.length > 0) paragraphs.push(approval.contested(contestedTopics))
 
   // 7. The two links, each under its label.
@@ -227,5 +248,8 @@ export function buildApprovalEmail({
 
   const text = paragraphs.join('\n\n')
   const html = approvalEmailHtml(text, draftId, name)
-  return { subject: approval.subject(project.title, n, name), text, html }
+  const subject = rewrite
+    ? approval.subjectRewrite(project.title, n, name)
+    : approval.subject(project.title, n, name)
+  return { subject, text, html }
 }

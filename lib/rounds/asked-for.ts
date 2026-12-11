@@ -1,6 +1,7 @@
-// What a brief patch changes, as text lists for the approval email and page.
+// What a brief patch, or a whole new brief, changes, as text lists for the
+// approval email and page.
 //
-// Nothing is matched here. The patch goes through applyBriefPatch, the same
+// Nothing is matched here. A patch goes through applyBriefPatch, the same
 // applier a paste uses, and the result is compared with the live brief by exact
 // stored text. So the lists say what approving would really do: a locked
 // decision the patch touched is not listed (the applier leaves it alone), and
@@ -21,8 +22,11 @@ function notIn(list: string[], other: string[]): string[] {
 const TEXT_FIELDS = ['problem', 'target_users', 'constraints', 'additional_context'] as const
 
 export function deriveAskedFor(live: BriefContent, patch: BriefPatch): AskedFor {
-  const next = applyBriefPatch(live, patch).content
+  return diffBriefs(live, applyBriefPatch(live, patch).content)
+}
 
+// Compares two whole briefs. `next` is a patched brief or a rewritten one.
+export function diffBriefs(live: BriefContent, next: BriefContent): AskedFor {
   // Decisions, by topic. The applier keeps the stored topic spelling on a
   // revision, so an exact topic match is enough.
   const liveDecisions = live.decisions ?? []
@@ -70,11 +74,23 @@ export function deriveAskedFor(live: BriefContent, patch: BriefPatch): AskedFor 
     }
   }
 
-  // Shipped items, batch by batch: what a date holds now that it did not before.
+  // Shipped items, by text across all batches: an item that only moved to
+  // another date is neither added nor removed. An item is listed under the date
+  // it has in the brief it is found in (added: next, removed: live). A patch
+  // never removes a shipped item, so the removed list is empty for one.
+  const liveShippedTexts = new Set((live.shipped ?? []).flatMap((b) => b.items))
+  const nextShippedTexts = new Set((next.shipped ?? []).flatMap((b) => b.items))
   const shippedAdded: string[] = []
   for (const batch of next.shipped ?? []) {
-    const before = (live.shipped ?? []).find((b) => b.date === batch.date)?.items ?? []
-    for (const item of notIn(batch.items, before)) shippedAdded.push(`${batch.date}: ${item}`)
+    for (const item of batch.items) {
+      if (!liveShippedTexts.has(item)) shippedAdded.push(`${batch.date}: ${item}`)
+    }
+  }
+  const shippedRemoved: string[] = []
+  for (const batch of live.shipped ?? []) {
+    for (const item of batch.items) {
+      if (!nextShippedTexts.has(item)) shippedRemoved.push(`${batch.date}: ${item}`)
+    }
   }
 
   return {
@@ -89,6 +105,7 @@ export function deriveAskedFor(live: BriefContent, patch: BriefPatch): AskedFor 
     risks_reassigned: risksReassigned,
     risks_settled: notIn(liveRisks, nextRisks),
     shipped_added: shippedAdded,
+    shipped_removed: shippedRemoved,
     fields_replaced: fieldsReplaced,
   }
 }
