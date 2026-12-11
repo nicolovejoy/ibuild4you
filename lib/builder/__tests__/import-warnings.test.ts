@@ -136,6 +136,39 @@ describe('splitImportWarnings', () => {
     expect(r.unpredicted).toEqual(['Server near text.'])
   })
 
+  it('size warning on a brief the server measures at level none is unpredicted', () => {
+    const r = splitImportWarnings({
+      shown: shown(['size-near']),
+      ignored: [],
+      unstamped: false,
+      saved: { size_chars: 100, size_warning: 'Server text.' },
+    })
+    expect(r.predicted).toEqual([])
+    expect(r.unpredicted).toEqual(['Server text.'])
+  })
+
+  it('unstamped not shown: unpredicted', () => {
+    const r = splitImportWarnings({
+      shown: shown([]),
+      ignored: [],
+      unstamped: true,
+      saved: undefined,
+    })
+    expect(r.predicted).toEqual([])
+    expect(r.unpredicted).toEqual([copy.brief.pasteNotFromPrep])
+  })
+
+  it('locks kept, none named by the preview: unpredicted', () => {
+    const r = splitImportWarnings({
+      shown: shown([], []),
+      ignored: [],
+      unstamped: false,
+      saved: { locks_kept: ['A'] },
+    })
+    expect(r.predicted).toEqual([])
+    expect(r.unpredicted).toEqual([copy.brief.patchLocksKept(['A'])])
+  })
+
   it('size with no size_chars in the answer is unpredicted', () => {
     const r = splitImportWarnings({
       shown: shown(['size-over']),

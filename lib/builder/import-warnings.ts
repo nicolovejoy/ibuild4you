@@ -59,7 +59,10 @@ export function splitImportWarnings(args: {
       typeof saved.size_chars === 'number' ? briefSizeLevel(saved.size_chars) : null
     add(
       saved.size_warning,
-      !!shown && savedLevel !== null && LEVEL_RANK[savedLevel] <= LEVEL_RANK[shownLevel]
+      !!shown &&
+        savedLevel !== null &&
+        savedLevel !== 'none' && // a warning on a brief that measures as fine is not one the preview forecast
+        LEVEL_RANK[savedLevel] <= LEVEL_RANK[shownLevel]
     )
   }
 

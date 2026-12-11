@@ -192,7 +192,8 @@ describe('pastePreview warning kinds', () => {
     expect(noBrief.warnings).toBeNull()
     const old = pastePreview(
       JSON.stringify({ _prep_stamp: { brief_version: 3, note_ids: [] }, brief_patch: { features: ['x'] } }),
-      nearBrief(),
+      // Over the budget, so a preview that ran would carry a size line and kind.
+      liveBrief({ features: filler(OVER_BUDGET) }),
       4
     )
     expect(old.lines).toEqual([{ id: 'not-evaluated', text: copy.brief.patchNotEvaluated, warn: true }])
