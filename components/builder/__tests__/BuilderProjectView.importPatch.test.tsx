@@ -7,6 +7,7 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import React from 'react'
 import { copy } from '@/lib/copy'
+import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 
 // GET answers by path. PUT /api/briefs and PATCH /api/projects are scripted per test.
 const answers: Record<string, unknown> = {}
@@ -27,9 +28,16 @@ vi.mock('@/lib/hooks/useAuth', () => ({
 vi.mock('@/lib/hooks/useRealtimeMessages', () => ({ useRealtimeMessages: () => {} }))
 vi.mock('@/components/brief-switcher', () => ({ BriefSwitcher: () => null }))
 vi.mock('@/lib/hooks/useEscapeBack', () => ({ useEscapeBack: () => {} }))
+// The URL is kept, so the import's hand-over to Conversations shows.
+let search = ''
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({
+    replace: (url: string) => {
+      search = url.split('?')[1] ?? ''
+    },
+    push: vi.fn(),
+  }),
+  useSearchParams: () => new URLSearchParams(search),
 }))
 
 import { BuilderProjectView } from '../BuilderProjectView'
@@ -64,9 +72,10 @@ async function paste(text: string) {
 }
 
 // The import alone: the plain button, or the "without" link once the page offers a next step.
-const importButton = () => screen.getByRole('button', { name: /^Import (JSON|anyway)$|^Import without/ })
+const importButton = () => screen.getByRole('button', { name: /^Import JSON$|^Import anyway$|^Import without/ })
 
 beforeEach(() => {
+  search = ''
   for (const key of Object.keys(answers)) delete answers[key]
   apiFetch.mockClear()
   answers['/api/projects'] = { id: 'p1', slug: 'cafe', title: 'Cafe', language: 'en', requester_email: 'sam@example.com', session_mode: 'discover' }
@@ -134,8 +143,11 @@ describe('Brief tab: import a brief_patch payload', () => {
 
   it('warns that a patch not made from a prep folded no notes', async () => {
     await paste(JSON.stringify({ brief_patch: { problem: 'x' } }))
+    await screen.findByTestId('paste-unstamped') // the preview has read the live brief
     fireEvent.click(importButton())
     expect(await screen.findByText(copy.brief.pasteNotFromPrep)).toBeTruthy()
+    // The note is on the hand-over now, not on a stop.
+    expect(screen.queryByText(copy.brief.importStayHint)).toBeNull()
   })
 
   it('keeps Save anyway working for a patch after a stale-prep 409', async () => {
@@ -201,6 +213,48 @@ describe('Brief tab: import a brief_patch payload', () => {
     expect(screen.getByText('The server says this brief is too big.')).toBeTruthy()
     // Still one brief save: the warnings came from memory, not a second PUT.
     expect(callsTo('/api/briefs', 'PUT')).toHaveLength(1)
+  })
+
+  it('a retry after a failed config PATCH compares against the first press, not against the hidden preview', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    let patches = 0
+    patchProject = () => {
+      patches += 1
+      return patches === 1 ? json({ error: 'boom' }, 500) : json({ id: 'p1' })
+    }
+    // Unstamped: the preview forecast it at the first press. After the first
+    // save the box says nothing (the brief moved), so the retry must not read
+    // that silence as "not shown".
+    const text = JSON.stringify({ brief_patch: { problem: 'x' }, welcome_message: 'Hello again' })
+    await paste(text)
+    await screen.findByTestId('paste-unstamped')
+    fireEvent.click(importButton())
+    await screen.findByText(copy.brief.configSaveFailedBriefSaved)
+
+    fireEvent.click(importButton())
+    await waitFor(() => expect(callsTo('/api/projects', 'PATCH')).toHaveLength(2))
+    expect(await screen.findByText(copy.brief.pasteNotFromPrep)).toBeTruthy()
+    expect(screen.queryByText(copy.brief.importStayHint)).toBeNull()
+    expect(callsTo('/api/briefs', 'PUT')).toHaveLength(1)
+  })
+
+  it('Save anyway after a stale prep runs through on the warnings shown at the first press', async () => {
+    // The live brief is in the near band, so the first press's preview showed a size line.
+    answers['/api/briefs'] = { version: 3, content: { problem: 'Orders are slow', additional_context: 'x'.repeat(BRIEF_WARN_CHARS) } }
+    let calls = 0
+    putBrief = () => {
+      calls += 1
+      if (calls === 1) {
+        return json({ error: 'stale_prep', unlisted_notes: [{ id: 'n9', created_at: '2026-11-18T10:00:00.000Z' }], live_version: 3, prep_version: 3 }, 409)
+      }
+      return json({ version: 4, content: {}, size_warning: 'Size note from the server.', size_chars: BRIEF_WARN_CHARS + 10, locks_kept: [] })
+    }
+    await paste(patchPayload())
+    fireEvent.click(await screen.findByRole('button', { name: /^Import anyway$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: copy.brief.saveAnyway }))
+    await waitFor(() => expect(callsTo('/api/briefs', 'PUT')).toHaveLength(2))
+    expect(await screen.findByText('Size note from the server.')).toBeTruthy()
+    expect(screen.queryByText(copy.brief.importStayHint)).toBeNull()
   })
 
   it('forgets the saved brief when the paste text changes', async () => {

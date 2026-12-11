@@ -62,7 +62,7 @@ async function paste(text: string) {
 }
 
 // The import alone: the plain button, or the "without" link once the page offers a next step.
-const importButton = () => screen.getByRole('button', { name: /^Import JSON$|^Import without/ })
+const importButton = () => screen.getByRole('button', { name: /^Import JSON$|^Import anyway$|^Import without/ })
 
 // Resolves the held PATCH /api/projects.
 let releasePatch: (r: Response) => void
