@@ -175,7 +175,7 @@ describe('Import and start the next conversation in one press', () => {
 
   it('waits on a warning, then starts from the button beside it', async () => {
     await pasteOnBriefTab(payload(false)) // no prep stamp: the import warns
-    fireEvent.click(await screen.findByRole('button', { name: 'Import & start conversation 2' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Import & start conversation 2 anyway' }))
     expect(await screen.findByText(copy.brief.pasteNotFromPrep)).toBeTruthy()
     expect(callsTo('/api/sessions', 'POST')).toHaveLength(0)
 

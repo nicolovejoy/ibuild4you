@@ -64,7 +64,7 @@ async function paste(text: string) {
 }
 
 // The import alone: the plain button, or the "without" link once the page offers a next step.
-const importButton = () => screen.getByRole('button', { name: /^Import JSON$|^Import without/ })
+const importButton = () => screen.getByRole('button', { name: /^Import (JSON|anyway)$|^Import without/ })
 
 beforeEach(() => {
   for (const key of Object.keys(answers)) delete answers[key]
