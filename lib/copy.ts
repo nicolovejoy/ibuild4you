@@ -235,6 +235,10 @@ export const copy = {
       'This payload includes seed questions, but the brief is in converge mode — seed questions are only sent in discover mode. They were saved and will apply if the mode flips.',
     importIgnoredDirectives:
       'This payload includes builder directives, but the brief is in discover mode — directives are only sent in converge mode. They were saved and will apply if the mode flips.',
+    importIgnoredSeedQuestionsForecast:
+      'This payload includes seed questions, but the brief is in converge mode — seed questions are only sent in discover mode. They will be saved and will apply if the mode flips.',
+    importIgnoredDirectivesForecast:
+      'This payload includes builder directives, but the brief is in discover mode — directives are only sent in converge mode. They will be saved and will apply if the mode flips.',
     // Brief size vs. the curation budget the comms agent works to (lib/agent/brief-size.ts)
     briefNearSizeLimit: (chars: number, budget: number) =>
       `This brief is ${chars.toLocaleString('en-US')} characters, close to the ${budget.toLocaleString('en-US')} curation budget. Trim or merge decisions when you next curate it.`,

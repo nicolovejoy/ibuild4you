@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { BRIEF_CHAR_BUDGET, briefSizeChars, briefSizeWarning, regenFailureNotice } from '../brief-size'
+import {
+  BRIEF_CHAR_BUDGET,
+  BRIEF_WARN_CHARS,
+  briefSizeChars,
+  briefSizeLevel,
+  briefSizeWarning,
+  regenFailureNotice,
+} from '../brief-size'
 
 describe('briefSizeWarning', () => {
   // JSON.stringify({ problem: 'x'.repeat(n) }) is n + 14 chars.
@@ -42,6 +49,15 @@ describe('briefSizeWarning', () => {
     expect(briefSizeChars({ problem: 'x' })).toBe(JSON.stringify({ problem: 'x' }).length)
     expect(briefSizeChars(null)).toBe(2)
     expect(briefSizeChars({ decisions: 'not a list' })).toBe(JSON.stringify({ decisions: 'not a list' }).length)
+  })
+})
+
+describe('briefSizeLevel', () => {
+  it('is none below the warn share, near from it, over only above the budget', () => {
+    expect(briefSizeLevel(BRIEF_WARN_CHARS - 1)).toBe('none')
+    expect(briefSizeLevel(BRIEF_WARN_CHARS)).toBe('near')
+    expect(briefSizeLevel(BRIEF_CHAR_BUDGET)).toBe('near')
+    expect(briefSizeLevel(BRIEF_CHAR_BUDGET + 1)).toBe('over')
   })
 })
 

@@ -162,6 +162,8 @@ export type SessionMode = 'discover' | 'converge'
 export function nextConvoImportWarnings(
   projectUpdate: Record<string, unknown>,
   currentMode: SessionMode | undefined,
+  // 'before' words the same warnings as a forecast, for the line shown before the press.
+  when: 'before' | 'after' = 'after',
 ): string[] {
   const payloadMode = projectUpdate.session_mode
   const effective: SessionMode =
@@ -172,10 +174,10 @@ export function nextConvoImportWarnings(
   const isPresent = (value: unknown) => Array.isArray(value) && value.length > 0
   const warnings: string[] = []
   if (effective === 'converge' && isPresent(projectUpdate.seed_questions)) {
-    warnings.push(copy.brief.importIgnoredSeedQuestions)
+    warnings.push(when === 'before' ? copy.brief.importIgnoredSeedQuestionsForecast : copy.brief.importIgnoredSeedQuestions)
   }
   if (effective === 'discover' && isPresent(projectUpdate.builder_directives)) {
-    warnings.push(copy.brief.importIgnoredDirectives)
+    warnings.push(when === 'before' ? copy.brief.importIgnoredDirectivesForecast : copy.brief.importIgnoredDirectives)
   }
   return warnings
 }
