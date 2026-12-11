@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { applyBriefPaste, wholeBriefDryRun } from '../apply-paste'
 import { briefWithoutProvenance } from '@/lib/api/brief-merge'
+import { briefSizeChars } from '@/lib/agent/brief-size'
 import { overBudgetBrief, rewrittenBrief } from '@/lib/rounds/__tests__/fixtures/over-budget'
 
 // =============================================================================
@@ -209,6 +210,26 @@ describe('applyBriefPaste', () => {
     expect(mockFoldNotes).toHaveBeenCalledWith(expect.anything(), 'brief-1', ['aaa'], expect.any(String))
     if (!result.ok) return
     expect(result.body).toMatchObject({ id: 'brief-1', version: 3, folded: ['aaa'], folded_reports: [] })
+  })
+
+  it('the answer carries size_chars, the size of the brief as saved', async () => {
+    const result = await applyBriefPaste(db, 'proj1', {
+      patch: { features: ['Loyalty card'] },
+      prep_stamp: { brief_version: 3, note_ids: [] },
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.body.size_chars).toBe(briefSizeChars(mockUpsertBrief.mock.calls[0][2]))
+  })
+
+  it("a patch that changes nothing answers the live brief's size", async () => {
+    const result = await applyBriefPaste(db, 'proj1', {
+      patch: {},
+      prep_stamp: { brief_version: 3, note_ids: [] },
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.body.size_chars).toBe(briefSizeChars(liveContent))
   })
 
   it('refuses content and patch together, and a patch that is not an object', async () => {
