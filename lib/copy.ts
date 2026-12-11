@@ -222,6 +222,10 @@ export const copy = {
     // One press for the paste and the next step (lib/builder/import-follow-up.ts).
     importAndStart: (n: number) => `Import & start conversation ${n}`,
     importAndRemind: (names: string) => `Import & remind ${names}`,
+    // The same three labels once the preview has warned: the press is a second look.
+    importAnyway: 'Import anyway',
+    importAndStartAnyway: (n: number) => `Import & start conversation ${n} anyway`,
+    importAndRemindAnyway: (names: string) => `Import & remind ${names} anyway`,
     importOnlyInsteadOfStart: 'Import without starting',
     importOnlyInsteadOfRemind: 'Import without emailing',
     followUpStartLine: (n: number, names: string) =>
