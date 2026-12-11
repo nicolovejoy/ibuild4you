@@ -349,6 +349,13 @@ export const copy = {
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',
+    // Shown under the paste box before Import, for the warnings the import raises after the save.
+    previewSizeNear: (chars: number, budget: number) =>
+      `After this paste the brief will be ${chars.toLocaleString('en-US')} characters, close to the ${budget.toLocaleString('en-US')} curation budget.`,
+    previewSizeOver: (chars: number, budget: number) =>
+      `After this paste the brief will be ${chars.toLocaleString('en-US')} characters, over the ${budget.toLocaleString('en-US')} curation budget. It will still save, and the next prep will ask for a whole rewrite.`,
+    previewUnstamped:
+      'This paste was not made from a prep, so no notes will fold. They stay visible to Sam and in the next prep.',
     patchNoBrief: 'This project has no brief yet. The first one must be a whole "brief".',
     configSaveFailedBriefSaved:
       'The brief is saved, but the rest of the payload was not. Click Import again to retry the rest.',
