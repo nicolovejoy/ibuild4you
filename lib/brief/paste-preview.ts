@@ -3,16 +3,41 @@
 // renders what this returns. A patch is run through the same applyBriefPatch
 // the server uses, so the preview and the import cannot disagree.
 import { copy } from '@/lib/copy'
-import { parseNextConvoPayload } from '@/lib/api/import-payload'
+import { nextConvoImportWarnings, parseNextConvoPayload, type SessionMode } from '@/lib/api/import-payload'
+import { BRIEF_CHAR_BUDGET, briefSizeChars, briefSizeLevel } from '@/lib/agent/brief-size'
 import { applyBriefPatch, normalizeBriefPatch, removedDecisionTopics } from '@/lib/brief/patch'
 import { hasBriefContent } from '@/lib/brief/has-content'
+import { restoreLocksOnPaste } from '@/lib/api/brief-merge'
 import type { BriefContent } from '@/lib/types'
 
 export type PastePreviewLine = {
-  id: 'changes' | 'implicit' | 'unmatched' | 'locks' | 'rewrite' | 'no-brief' | 'not-evaluated'
+  id:
+    | 'changes'
+    | 'implicit'
+    | 'unmatched'
+    | 'locks'
+    | 'rewrite'
+    | 'no-brief'
+    | 'not-evaluated'
+    | 'ignored-fields'
+    | 'unstamped'
+    | 'size'
   text: string
   warn: boolean // warning style, like a stale version line
 }
+
+// The warnings the import itself raises after the save, as shown before the press.
+export type PasteWarningKind = 'size-near' | 'size-over' | 'locks' | 'ignored-fields' | 'unstamped'
+export type PasteWarnings = {
+  kinds: PasteWarningKind[]
+  lockTopics: string[] // the topics on the locks line; [] when there is none
+}
+// warnings is null when nothing was evaluated: empty box, JSON that does not
+// parse, a throw, a patch with no brief to merge into, a patch that is not an
+// object, or a patch "not evaluated" because the brief moved.
+export type PastePreview = { lines: PastePreviewLine[]; warnings: PasteWarnings | null }
+
+const NOT_EVALUATED: PastePreview = { lines: [], warnings: null }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -32,68 +57,123 @@ function wholeBriefForCompare(brief: unknown): BriefContent | null {
 // The preview runs on every keystroke and the pasted JSON and the stored brief
 // are both untrusted shapes, so any failure means no preview, never a crash.
 // briefVersion is the live brief's version, null when it is not known.
+// sessionMode is the project's, undefined while the project loads.
+export function pastePreview(
+  pasteValue: string,
+  briefContent: BriefContent | null,
+  briefVersion: number | null = null,
+  sessionMode?: SessionMode
+): PastePreview {
+  try {
+    return buildPreview(pasteValue, briefContent, briefVersion, sessionMode)
+  } catch {
+    return NOT_EVALUATED
+  }
+}
+
+// The round drafts store and email these lines, so they keep the lines they
+// always had: none of the three the import raises after the save.
+const AFTER_SAVE_LINE_IDS: PastePreviewLine['id'][] = ['size', 'ignored-fields', 'unstamped']
+
 export function pastePreviewLines(
   pasteValue: string,
   briefContent: BriefContent | null,
   briefVersion: number | null = null
 ): PastePreviewLine[] {
-  try {
-    return buildLines(pasteValue, briefContent, briefVersion)
-  } catch {
-    return []
-  }
+  return pastePreview(pasteValue, briefContent, briefVersion).lines.filter(
+    (line) => !AFTER_SAVE_LINE_IDS.includes(line.id)
+  )
 }
 
-function buildLines(
+function buildPreview(
   pasteValue: string,
   briefContent: BriefContent | null,
-  briefVersion: number | null
-): PastePreviewLine[] {
-  if (pasteValue.trim() === '') return []
+  briefVersion: number | null,
+  sessionMode: SessionMode | undefined
+): PastePreview {
+  if (pasteValue.trim() === '') return NOT_EVALUATED
   const parsed = parseNextConvoPayload(pasteValue)
-  if (!parsed.ok) return []
+  if (!parsed.ok) return NOT_EVALUATED
   const payload = parsed.value
   const live = briefContent && hasBriefContent(briefContent) ? briefContent : null
 
+  const lines: PastePreviewLine[] = []
+  const kinds: PasteWarningKind[] = []
+  let lockTopics: string[] = []
+  // A line and its kind go in together, so no warning is counted apart from its line.
+  const push = (line: PastePreviewLine, kind?: PasteWarningKind) => {
+    lines.push(line)
+    if (kind) kinds.push(kind)
+  }
+  // The brief as it will be saved, for the size line; set by each branch.
+  let savedBrief: unknown
+
   if (payload.mode === 'patch') {
     // The first brief must be a whole one, so a patch has nothing to merge into.
-    if (!live) return [{ id: 'no-brief', text: copy.brief.patchNoBrief, warn: true }]
+    if (!live) return { lines: [{ id: 'no-brief', text: copy.brief.patchNoBrief, warn: true }], warnings: null }
     const patch = normalizeBriefPatch(payload.patch)
-    if (!patch) return []
+    if (!patch) return NOT_EVALUATED
     // The patch was written against an older brief. Merged into the live one,
     // a drop already made reads as a failed drop and an entry already added
     // reads as "Changes: none", so say it was not evaluated. The version line
     // above this one says the brief moved and what to do.
     if (payload.stamp && briefVersion != null && payload.stamp.brief_version < briefVersion) {
-      return [{ id: 'not-evaluated', text: copy.brief.patchNotEvaluated, warn: true }]
+      return { lines: [{ id: 'not-evaluated', text: copy.brief.patchNotEvaluated, warn: true }], warnings: null }
     }
-    const { summary, unmatched, locksTouched } = applyBriefPatch(live, patch)
+    const { summary, unmatched, locksTouched, content } = applyBriefPatch(live, patch)
+    savedBrief = content
     // A payload that left "brief_patch" out (read as an empty patch) and would
     // still fold notes gets a warning in place of the plain "Changes: none".
     const noteCount = payload.stamp?.note_ids.length ?? 0
-    const lines: PastePreviewLine[] =
-      payload.implicit && noteCount > 0
-        ? [{ id: 'implicit', text: copy.brief.patchImplicitFolds(noteCount), warn: true }]
-        : [{ id: 'changes', text: copy.brief.patchPreview(summary, payload.stamp !== null), warn: false }]
-    const anyUnmatched = Object.values(unmatched).some((list) => list.length > 0)
-    if (anyUnmatched) {
-      lines.push({ id: 'unmatched', text: copy.brief.patchDropUnmatched(unmatched, true), warn: true })
+    if (payload.implicit && noteCount > 0) {
+      push({ id: 'implicit', text: copy.brief.patchImplicitFolds(noteCount), warn: true })
+    } else {
+      push({ id: 'changes', text: copy.brief.patchPreview(summary, payload.stamp !== null), warn: false })
+    }
+    if (Object.values(unmatched).some((list) => list.length > 0)) {
+      push({ id: 'unmatched', text: copy.brief.patchDropUnmatched(unmatched, true), warn: true })
     }
     if (locksTouched.length > 0) {
-      lines.push({ id: 'locks', text: copy.brief.patchLocksKept(locksTouched), warn: true })
+      push({ id: 'locks', text: copy.brief.patchLocksKept(locksTouched), warn: true }, 'locks')
+      lockTopics = locksTouched
     }
-    return lines
+  } else {
+    // A whole brief (multi, or the bare legacy form) is untrusted pasted JSON.
+    if (!isPlainObject(payload.brief)) return NOT_EVALUATED
+    savedBrief = payload.brief
+    // A whole brief drops a decision by leaving it out. Nothing to compare
+    // against when there is no live brief or its decisions are not a list.
+    const next = live ? wholeBriefForCompare(payload.brief) : null
+    if (live && next) {
+      // A stamped paste has its locks restored by the server (restoreLocksOnPaste),
+      // so a locked decision left out is not lost. An unstamped raw paste loses them.
+      const lockedTopics = new Set((live.decisions ?? []).filter((d) => d.locked).map((d) => d.topic))
+      const removed = removedDecisionTopics(live, next).filter((t) => !(payload.stamp && lockedTopics.has(t)))
+      if (removed.length > 0) push({ id: 'rewrite', text: copy.brief.wholeRewriteRemoves(removed), warn: true })
+    }
+    // The server measures the saved brief, which for a stamped paste has the
+    // locked decisions it left out put back (the same call applyBriefPaste makes).
+    if (payload.stamp && live && next) {
+      savedBrief = { ...payload.brief, decisions: restoreLocksOnPaste(live.decisions, next.decisions) }
+    }
   }
 
-  // A whole brief (multi, or the bare legacy form) drops a decision by leaving
-  // it out. Nothing to compare against when there is no live brief.
-  if (!live) return []
-  const next = wholeBriefForCompare(payload.brief)
-  if (!next) return []
-  // A stamped paste has its locks restored by the server (restoreLocksOnPaste),
-  // so a locked decision left out is not lost. An unstamped raw paste loses them.
-  const lockedTopics = new Set((live.decisions ?? []).filter((d) => d.locked).map((d) => d.topic))
-  const removed = removedDecisionTopics(live, next).filter((t) => !(payload.stamp && lockedTopics.has(t)))
-  if (removed.length === 0) return []
-  return [{ id: 'rewrite', text: copy.brief.wholeRewriteRemoves(removed), warn: true }]
+  // What the import raises after the save, worded as a forecast. Skipped while
+  // the project is unloaded, as the import skips it: the mode would default to
+  // discover and could warn falsely. The bare legacy form has no config fields.
+  if (payload.mode !== 'brief-only' && (sessionMode !== undefined || payload.projectUpdate.session_mode !== undefined)) {
+    for (const text of nextConvoImportWarnings(payload.projectUpdate, sessionMode, 'before')) {
+      push({ id: 'ignored-fields', text, warn: true }, 'ignored-fields')
+    }
+  }
+  if (payload.stamp === null) push({ id: 'unstamped', text: copy.brief.previewUnstamped, warn: true }, 'unstamped')
+  const chars = briefSizeChars(savedBrief)
+  const level = briefSizeLevel(chars)
+  if (level === 'near') {
+    push({ id: 'size', text: copy.brief.previewSizeNear(chars, BRIEF_CHAR_BUDGET), warn: true }, 'size-near')
+  } else if (level === 'over') {
+    push({ id: 'size', text: copy.brief.previewSizeOver(chars, BRIEF_CHAR_BUDGET), warn: true }, 'size-over')
+  }
+
+  return { lines, warnings: { kinds, lockTopics } }
 }

@@ -702,6 +702,7 @@ export function useUpdateBrief() {
         Brief & {
           folded?: string[]
           size_warning?: string | null
+          size_chars?: number
           // Only for a patch
           patch_summary?: BriefPatchSummary
           locks_kept?: string[]

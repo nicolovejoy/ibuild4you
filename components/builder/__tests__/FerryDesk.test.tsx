@@ -186,9 +186,11 @@ describe('FerryDesk', () => {
     expect(empty.onImport).not.toHaveBeenCalled()
     cleanup()
 
+    // An unstamped payload warns, so the filled button reads "Import anyway".
     const filled = renderDesk({ pasteValue: '{"brief":{}}' })
-    fireEvent.click(screen.getByRole('button', { name: /Import JSON/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Import (JSON|anyway)$/ }))
     expect(filled.onImport).toHaveBeenCalledTimes(1)
+    expect(filled.onImport).toHaveBeenCalledWith({ kinds: ['unstamped'], lockTopics: [] })
   })
 
   it('Copy prep is disabled when copyPrepDisabled is set and enabled otherwise', () => {
@@ -729,5 +731,128 @@ describe('FerryDesk while importing', () => {
     expect(screen.getByTestId('paste-follow-up').textContent).toBe(
       'Then starts conversation 32 and emails Danny.'
     )
+  })
+})
+
+// --- The warnings before the press ---
+
+describe('FerryDesk warnings before the press', () => {
+  const stamp = { brief_version: 4, note_ids: [] as string[] }
+  const stampedPatch = (patch: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ _prep_stamp: stamp, brief_patch: patch, ...extra })
+  const unstampedPatch = JSON.stringify({ brief_patch: { features: ['x'] } })
+  const filler = (n: number): string[] =>
+    Array.from({ length: n }, (_, i) => `Feature ${String(i + 1).padStart(3, '0')} lorem ipsum dolor sit amet consectetur`)
+  const start = { kind: 'start' as const, sessionNumber: 34, names: 'Mara' }
+  const remind = { kind: 'remind' as const, sessionNumber: 34, names: 'Mara' }
+
+  it('the button says "anyway" in warning style when a preview line warns', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: start })
+    const btn = screen.getByRole('button', { name: 'Import & start conversation 34 anyway' })
+    expect(btn.className).toContain('bg-amber-600')
+  })
+
+  it('the remind and plain labels gain "anyway" too', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: remind })
+    expect(screen.getByRole('button', { name: 'Import & remind Mara anyway' })).toBeTruthy()
+    cleanup()
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch })
+    const plain = screen.getByRole('button', { name: 'Import anyway' })
+    expect(plain.className).toContain('bg-amber-600')
+  })
+
+  it('no warning, no "anyway"', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: stampedPatch({ features: ['x'] }), followUp: start })
+    const btn = screen.getByRole('button', { name: 'Import & start conversation 34' })
+    expect(btn.className).toContain('bg-brand-navy')
+    expect(screen.queryByRole('button', { name: /anyway/ })).toBeNull()
+  })
+
+  it('the secondary import link is unchanged when the preview warns', () => {
+    renderDesk({
+      briefContent: liveBrief(),
+      pasteValue: unstampedPatch,
+      followUp: start,
+      onImportOnly: vi.fn(),
+    })
+    expect(screen.getByRole('button', { name: 'Import without starting' })).toBeTruthy()
+  })
+
+  it('shows the unstamped, ignored-fields and size lines', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch })
+    expect(screen.getByTestId('paste-unstamped').textContent).toBe(copy.brief.previewUnstamped)
+    cleanup()
+    renderDesk({
+      briefContent: liveBrief(),
+      pasteValue: stampedPatch({}, { seed_questions: ['q'] }),
+      sessionMode: 'converge',
+    })
+    expect(screen.getByTestId('paste-ignored-fields').className).toContain('text-amber-700')
+    cleanup()
+    // 300 filler features put the saved brief over the 16,000 warn line.
+    renderDesk({
+      briefContent: liveBrief({ features: filler(300) }),
+      pasteValue: stampedPatch({ features: ['x'] }),
+    })
+    expect(screen.getByTestId('paste-size').className).toContain('text-amber-700')
+  })
+
+  it('onImport gets the warnings of the text in the box at the press', () => {
+    const h = renderDesk({ briefContent: liveBrief(), pasteValue: stampedPatch({ features: ['x'] }) })
+    h.rerender({ pasteValue: unstampedPatch })
+    fireEvent.click(screen.getByRole('button', { name: 'Import anyway' }))
+    expect(h.onImport).toHaveBeenCalledWith({ kinds: ['unstamped'], lockTopics: [] })
+  })
+
+  it('Import without starting passes the same warnings', () => {
+    const onImportOnly = vi.fn()
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: start, onImportOnly })
+    fireEvent.click(screen.getByRole('button', { name: 'Import without starting' }))
+    expect(onImportOnly).toHaveBeenCalledWith({ kinds: ['unstamped'], lockTopics: [] })
+  })
+
+  it('a stale stamped patch: the button says "anyway" and the press passes null', () => {
+    const stale = JSON.stringify({
+      _prep_stamp: { brief_version: 3, note_ids: [] },
+      brief_patch: { features: ['x'] },
+    })
+    const h = renderDesk({ briefContent: liveBrief(), pasteValue: stale, followUp: start })
+    expect(screen.getByTestId('paste-not-evaluated')).toBeTruthy()
+    const btn = screen.getByRole('button', { name: 'Import & start conversation 34 anyway' })
+    expect(btn.className).toContain('bg-amber-600')
+    fireEvent.click(btn)
+    expect(h.onImport).toHaveBeenCalledWith(null)
+  })
+
+  it('keeps the "anyway" label and warning style while the import runs', () => {
+    renderDesk({ briefContent: liveBrief(), pasteValue: unstampedPatch, followUp: start, importing: true })
+    // The lines are hidden while importing, but the button keeps the label of the press.
+    expect(screen.queryByTestId('paste-unstamped')).toBeNull()
+    const btn = screen.getByRole('button', { name: /Import & start conversation 34 anyway/ })
+    expect(btn.className).toContain('bg-amber-600')
+  })
+
+  it('keeps the label the press was made with when the paste reads differently mid-import', () => {
+    // Pressed on a clean stamped patch; the import's own save moves the brief to v5,
+    // so the same paste now reads as stale. The label stays the plain one.
+    const clean = JSON.stringify({ _prep_stamp: stamp, brief_patch: { features: ['x'] } })
+    const h = renderDesk({ briefContent: liveBrief(), pasteValue: clean, followUp: start })
+    fireEvent.click(screen.getByRole('button', { name: 'Import & start conversation 34' }))
+    h.rerender({ importing: true, briefVersion: 5 })
+    expect(screen.getByRole('button', { name: /Import & start conversation 34$/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /anyway/ })).toBeNull()
+  })
+
+  it('passes null while the paste\'s brief is already saved', () => {
+    const h = renderDesk({
+      briefContent: liveBrief(),
+      pasteValue: unstampedPatch,
+      followUp: start,
+      pasteBriefSaved: true,
+    })
+    const btn = screen.getByRole('button', { name: 'Import & start conversation 34' })
+    expect(btn.className).toContain('bg-brand-navy')
+    fireEvent.click(btn)
+    expect(h.onImport).toHaveBeenCalledWith(null)
   })
 })

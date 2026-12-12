@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest'
+import { pastePreview, pastePreviewLines } from '../paste-preview'
+import { applyBriefPatch } from '../patch'
+import { BRIEF_CHAR_BUDGET, BRIEF_WARN_CHARS, briefSizeChars } from '@/lib/agent/brief-size'
+import { copy } from '@/lib/copy'
+import type { BriefContent } from '@/lib/types'
+
+const filler = (n: number): string[] =>
+  Array.from({ length: n }, (_, i) => `Feature ${String(i + 1).padStart(3, '0')} lorem ipsum dolor sit amet consectetur`)
+
+const liveBrief = (over: Partial<BriefContent> = {}): BriefContent => ({
+  problem: 'p',
+  target_users: 't',
+  features: ['f1'],
+  constraints: 'c',
+  additional_context: '',
+  decisions: [
+    { topic: 'Hosting', decision: 'Vercel' },
+    { topic: 'Auth', decision: 'Google', locked: true },
+    { topic: 'Billing', decision: 'Stripe' },
+  ],
+  open_risks: ['Slow imports'],
+  ...over,
+})
+
+// Sizes found by measuring, pinned by the guard test below.
+const JUST_UNDER_WARN = 296 // briefSizeChars just under 16,000
+const OVER_BUDGET = 373 // briefSizeChars over 20,000
+const nearBrief = () => liveBrief({ features: filler(JUST_UNDER_WARN) })
+
+const stamp = { brief_version: 4, note_ids: [] as string[] }
+const patchPaste = (patch: Record<string, unknown>, stamped = true, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ ...(stamped ? { _prep_stamp: stamp } : {}), brief_patch: patch, ...extra })
+const wholePaste = (brief: unknown, stamped = true, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ ...(stamped ? { _prep_stamp: stamp } : {}), brief, ...extra })
+
+const ids = (lines: { id: string }[]) => lines.map((l) => l.id)
+
+describe('fixture guard', () => {
+  it('pins the sizes the size tests rely on', () => {
+    expect(briefSizeChars(nearBrief())).toBeLessThan(BRIEF_WARN_CHARS)
+    expect(briefSizeChars(nearBrief())).toBeGreaterThan(BRIEF_WARN_CHARS - 200)
+    expect(briefSizeChars(liveBrief({ features: filler(OVER_BUDGET) }))).toBeGreaterThan(BRIEF_CHAR_BUDGET)
+    expect(briefSizeChars(liveBrief({ features: filler(OVER_BUDGET - 1) }))).toBeLessThan(BRIEF_CHAR_BUDGET)
+  })
+})
+
+describe('pastePreview size line', () => {
+  it('size: no line and no kind below the warn share', () => {
+    const r = pastePreview(patchPaste({ features: ['one more'] }), liveBrief(), 4)
+    expect(ids(r.lines)).not.toContain('size')
+    expect(r.warnings?.kinds).not.toContain('size-near')
+    expect(r.warnings?.kinds).not.toContain('size-over')
+  })
+
+  it('size: near for a patch whose merged brief crosses the warn share, though the patch alone is small', () => {
+    const live = nearBrief()
+    const patch = { features: ['Feature 999 lorem ipsum dolor sit amet consectetur, a long one to cross the line'.repeat(2)] }
+    const merged = applyBriefPatch(live, patch).content
+    expect(briefSizeChars(merged)).toBeGreaterThanOrEqual(BRIEF_WARN_CHARS)
+    const r = pastePreview(patchPaste(patch), live, 4)
+    expect(r.lines).toContainEqual({
+      id: 'size',
+      warn: true,
+      text: copy.brief.previewSizeNear(briefSizeChars(merged), BRIEF_CHAR_BUDGET),
+    })
+    expect(r.warnings?.kinds).toContain('size-near')
+  })
+
+  it('size: over for a whole brief over the budget, measured on the pasted brief', () => {
+    const pasted = liveBrief({ features: filler(OVER_BUDGET) })
+    const r = pastePreview(wholePaste(pasted), liveBrief(), 4)
+    expect(r.lines).toContainEqual({
+      id: 'size',
+      warn: true,
+      text: copy.brief.previewSizeOver(briefSizeChars(pasted), BRIEF_CHAR_BUDGET),
+    })
+    expect(r.warnings?.kinds).toContain('size-over')
+  })
+
+  describe('a whole brief that leaves out a locked decision', () => {
+    // The live brief holds one long locked decision; the pasted brief leaves it out.
+    const longLock = { topic: 'Auth', decision: 'Google, '.repeat(250), locked: true }
+    const live = liveBrief({ decisions: [longLock] })
+    const pasted = liveBrief({ features: filler(OVER_BUDGET - 20), decisions: [{ topic: 'Hosting', decision: 'Vercel' }] })
+    const restored = { ...pasted, decisions: [longLock, ...(pasted.decisions ?? [])] }
+
+    it('size: a stamped whole brief is measured with the locked decisions the save puts back', () => {
+      expect(briefSizeChars(pasted)).toBeLessThan(BRIEF_CHAR_BUDGET)
+      expect(briefSizeChars(restored)).toBeGreaterThan(BRIEF_CHAR_BUDGET)
+      const r = pastePreview(wholePaste(pasted), live, 4)
+      expect(r.lines).toContainEqual({
+        id: 'size',
+        warn: true,
+        text: copy.brief.previewSizeOver(briefSizeChars(restored), BRIEF_CHAR_BUDGET),
+      })
+      expect(r.warnings?.kinds).toContain('size-over')
+    })
+
+    it('size: an unstamped whole brief is measured as pasted, as the server restores no locks for it', () => {
+      const r = pastePreview(wholePaste(pasted, false), live, 4)
+      expect(r.lines).toContainEqual({
+        id: 'size',
+        warn: true,
+        text: copy.brief.previewSizeNear(briefSizeChars(pasted), BRIEF_CHAR_BUDGET),
+      })
+      expect(r.warnings?.kinds).not.toContain('size-over')
+    })
+  })
+
+  it('size: a whole brief with no live brief is still measured', () => {
+    const pasted = liveBrief({ features: filler(OVER_BUDGET) })
+    const r = pastePreview(wholePaste(pasted), null, null)
+    expect(ids(r.lines)).toEqual(['size'])
+    expect(r.warnings?.kinds).toEqual(['size-over'])
+  })
+
+  it('size: the legacy bare brief is measured too', () => {
+    const pasted = liveBrief({ features: filler(OVER_BUDGET) })
+    const r = pastePreview(JSON.stringify({ _prep_stamp: stamp, ...pasted }), liveBrief(), 4)
+    expect(r.warnings?.kinds).toContain('size-over')
+  })
+})
+
+describe('pastePreview ignored fields', () => {
+  it('ignored-fields: forecast line for seed questions in converge, and for directives in discover', () => {
+    const seeds = pastePreview(patchPaste({}, true, { seed_questions: ['q'] }), liveBrief(), 4, 'converge')
+    expect(seeds.lines).toContainEqual({
+      id: 'ignored-fields',
+      warn: true,
+      text: copy.brief.importIgnoredSeedQuestionsForecast,
+    })
+    expect(seeds.warnings?.kinds).toContain('ignored-fields')
+    const directives = pastePreview(patchPaste({}, true, { builder_directives: ['d'] }), liveBrief(), 4, 'discover')
+    expect(directives.lines).toContainEqual({
+      id: 'ignored-fields',
+      warn: true,
+      text: copy.brief.importIgnoredDirectivesForecast,
+    })
+    expect(directives.warnings?.kinds).toContain('ignored-fields')
+  })
+
+  it('ignored-fields: also for a whole brief, none for the bare legacy form', () => {
+    const whole = pastePreview(wholePaste(liveBrief(), true, { seed_questions: ['q'] }), liveBrief(), 4, 'converge')
+    expect(ids(whole.lines)).toContain('ignored-fields')
+    const bare = pastePreview(
+      JSON.stringify({ _prep_stamp: stamp, ...liveBrief(), seed_questions: ['q'] }),
+      liveBrief(),
+      4,
+      'converge'
+    )
+    expect(ids(bare.lines)).not.toContain('ignored-fields')
+  })
+
+  it('ignored-fields: left out while the mode is unknown, unless the payload sets session_mode', () => {
+    const unknown = pastePreview(patchPaste({}, true, { seed_questions: ['q'] }), liveBrief(), 4, undefined)
+    expect(ids(unknown.lines)).not.toContain('ignored-fields')
+    const set = pastePreview(
+      patchPaste({}, true, { seed_questions: ['q'], session_mode: 'converge' }),
+      liveBrief(),
+      4,
+      undefined
+    )
+    expect(set.lines).toContainEqual({
+      id: 'ignored-fields',
+      warn: true,
+      text: copy.brief.importIgnoredSeedQuestionsForecast,
+    })
+  })
+})
+
+describe('pastePreview unstamped line', () => {
+  it('unstamped: shown for an unstamped patch and an unstamped whole brief, not for a stamped one', () => {
+    const line = { id: 'unstamped', warn: true, text: copy.brief.previewUnstamped }
+    const patch = pastePreview(patchPaste({ features: ['x'] }, false), liveBrief(), 4)
+    expect(patch.lines).toContainEqual(line)
+    expect(patch.warnings?.kinds).toContain('unstamped')
+    const whole = pastePreview(wholePaste(liveBrief(), false), liveBrief(), 4)
+    expect(whole.lines).toContainEqual(line)
+    expect(whole.warnings?.kinds).toContain('unstamped')
+    const noLive = pastePreview(wholePaste(liveBrief(), false), null, null)
+    expect(noLive.lines).toContainEqual(line)
+    const stamped = pastePreview(patchPaste({ features: ['x'] }, true), liveBrief(), 4)
+    expect(ids(stamped.lines)).not.toContain('unstamped')
+    expect(stamped.warnings?.kinds).not.toContain('unstamped')
+  })
+})
+
+describe('pastePreview warning kinds', () => {
+  it('locks: the kind carries the topics on the line', () => {
+    const r = pastePreview(patchPaste({ decisions: [{ topic: 'Auth', decision: 'Email link' }] }), liveBrief(), 4)
+    expect(ids(r.lines)).toContain('locks')
+    expect(r.warnings?.kinds).toContain('locks')
+    expect(r.warnings?.lockTopics).toEqual(['Auth'])
+  })
+
+  it('kinds follow the warning lines and nothing else', () => {
+    const quiet = pastePreview(patchPaste({ features: ['x'] }), liveBrief(), 4)
+    expect(quiet.warnings).toEqual({ kinds: [], lockTopics: [] })
+    // unmatched and rewrite warn on screen but are not import warnings
+    const unmatched = pastePreview(patchPaste({ drop: { features: ['Not there'] } }), liveBrief(), 4)
+    expect(ids(unmatched.lines)).toContain('unmatched')
+    expect(unmatched.warnings).toEqual({ kinds: [], lockTopics: [] })
+    const rewrite = pastePreview(wholePaste(liveBrief({ decisions: [] })), liveBrief(), 4)
+    expect(ids(rewrite.lines)).toContain('rewrite')
+    expect(rewrite.warnings).toEqual({ kinds: [], lockTopics: [] })
+    const implicit = pastePreview(
+      JSON.stringify({ _prep_stamp: { brief_version: 4, note_ids: ['n1'] }, welcome_message: 'hi' }),
+      liveBrief(),
+      4
+    )
+    expect(ids(implicit.lines)).toContain('implicit')
+    expect(implicit.warnings).toEqual({ kinds: [], lockTopics: [] })
+  })
+
+  it('warnings is null when nothing was evaluated', () => {
+    const nothing = { lines: [], warnings: null }
+    expect(pastePreview('', liveBrief(), 4)).toEqual(nothing)
+    expect(pastePreview('{ "brief_patch": ', liveBrief(), 4)).toEqual(nothing)
+    const noBrief = pastePreview(patchPaste({ features: ['x'] }, false), null, null)
+    expect(noBrief.lines).toEqual([{ id: 'no-brief', text: copy.brief.patchNoBrief, warn: true }])
+    expect(noBrief.warnings).toBeNull()
+    const old = pastePreview(
+      JSON.stringify({ _prep_stamp: { brief_version: 3, note_ids: [] }, brief_patch: { features: ['x'] } }),
+      // Over the budget, so a preview that ran would carry a size line and kind.
+      liveBrief({ features: filler(OVER_BUDGET) }),
+      4
+    )
+    expect(old.lines).toEqual([{ id: 'not-evaluated', text: copy.brief.patchNotEvaluated, warn: true }])
+    expect(old.warnings).toBeNull()
+  })
+
+  it('warnings is null for a patch that is not an object, and for a pasted brief that is not an object', () => {
+    expect(pastePreview(JSON.stringify({ brief_patch: ['x'] }), liveBrief(), 4).warnings).toBeNull()
+    expect(pastePreview(JSON.stringify({ brief: 'text' }), liveBrief(), 4).warnings).toBeNull()
+  })
+})
+
+describe('pastePreviewLines', () => {
+  it('returns the lines of pastePreview without the size, ignored-fields and unstamped lines', () => {
+    const paste = wholePaste(liveBrief({ features: filler(OVER_BUDGET), decisions: [] }), false, {
+      seed_questions: ['q'],
+    })
+    const full = pastePreview(paste, liveBrief(), 4, 'converge')
+    expect(ids(full.lines)).toEqual(expect.arrayContaining(['size', 'ignored-fields', 'unstamped']))
+    const lines = pastePreviewLines(paste, liveBrief(), 4)
+    expect(ids(lines)).toEqual(['rewrite'])
+    expect(lines).toEqual(
+      full.lines.filter((l) => !['size', 'ignored-fields', 'unstamped'].includes(l.id))
+    )
+  })
+
+  it('keeps an empty result for a whole brief with nothing to compare, as the round drafts had it', () => {
+    expect(pastePreviewLines(wholePaste(liveBrief()), null, null)).toEqual([])
+    expect(pastePreviewLines(wholePaste(liveBrief()), liveBrief(), 4)).toEqual([])
+  })
+})
+
+describe('pastePreview never throws', () => {
+  it('a malformed live brief gives { lines: [], warnings: null } or a valid preview', () => {
+    const malformed = { features: 'not a list', decisions: 'nope' } as unknown as BriefContent
+    for (const paste of [patchPaste({ features: ['x'] }), wholePaste(liveBrief()), '{"brief":{"decisions":5}}']) {
+      const r = pastePreview(paste, malformed, 4, 'discover')
+      expect(Array.isArray(r.lines)).toBe(true)
+      expect(r.warnings === null || Array.isArray(r.warnings.kinds)).toBe(true)
+    }
+  })
+})

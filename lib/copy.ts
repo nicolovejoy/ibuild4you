@@ -222,6 +222,10 @@ export const copy = {
     // One press for the paste and the next step (lib/builder/import-follow-up.ts).
     importAndStart: (n: number) => `Import & start conversation ${n}`,
     importAndRemind: (names: string) => `Import & remind ${names}`,
+    // The same three labels once the preview has warned: the press is a second look.
+    importAnyway: 'Import anyway',
+    importAndStartAnyway: (n: number) => `Import & start conversation ${n} anyway`,
+    importAndRemindAnyway: (names: string) => `Import & remind ${names} anyway`,
     importOnlyInsteadOfStart: 'Import without starting',
     importOnlyInsteadOfRemind: 'Import without emailing',
     followUpStartLine: (n: number, names: string) =>
@@ -235,6 +239,10 @@ export const copy = {
       'This payload includes seed questions, but the brief is in converge mode — seed questions are only sent in discover mode. They were saved and will apply if the mode flips.',
     importIgnoredDirectives:
       'This payload includes builder directives, but the brief is in discover mode — directives are only sent in converge mode. They were saved and will apply if the mode flips.',
+    importIgnoredSeedQuestionsForecast:
+      'This payload includes seed questions, but the brief is in converge mode — seed questions are only sent in discover mode. They will be saved and will apply if the mode flips.',
+    importIgnoredDirectivesForecast:
+      'This payload includes builder directives, but the brief is in discover mode — directives are only sent in converge mode. They will be saved and will apply if the mode flips.',
     // Brief size vs. the curation budget the comms agent works to (lib/agent/brief-size.ts)
     briefNearSizeLimit: (chars: number, budget: number) =>
       `This brief is ${chars.toLocaleString('en-US')} characters, close to the ${budget.toLocaleString('en-US')} curation budget. Trim or merge decisions when you next curate it.`,
@@ -345,6 +353,13 @@ export const copy = {
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',
+    // Shown under the paste box before Import, for the warnings the import raises after the save.
+    previewSizeNear: (chars: number, budget: number) =>
+      `After this paste the brief will be ${chars.toLocaleString('en-US')} characters, close to the ${budget.toLocaleString('en-US')} curation budget.`,
+    previewSizeOver: (chars: number, budget: number) =>
+      `After this paste the brief will be ${chars.toLocaleString('en-US')} characters, over the ${budget.toLocaleString('en-US')} curation budget. It will still save, and the next prep will ask for a whole rewrite.`,
+    previewUnstamped:
+      'This paste was not made from a prep, so no notes will fold. They stay visible to Sam and in the next prep.',
     patchNoBrief: 'This project has no brief yet. The first one must be a whole "brief".',
     configSaveFailedBriefSaved:
       'The brief is saved, but the rest of the payload was not. Click Import again to retry the rest.',

@@ -20,11 +20,25 @@ export function briefSizeChars(content: unknown): number {
   return JSON.stringify(briefWithoutProvenance(content as { decisions?: unknown })).length
 }
 
+export type BriefSizeLevel = 'none' | 'near' | 'over'
+
+// Over only above the budget; near from the warn share up to and including it.
+export function briefSizeLevel(chars: number): BriefSizeLevel {
+  if (chars > BRIEF_CHAR_BUDGET) return 'over'
+  if (chars >= BRIEF_WARN_CHARS) return 'near'
+  return 'none'
+}
+
 export function briefSizeWarning(content: unknown): string | null {
   const chars = briefSizeChars(content)
-  if (chars > BRIEF_CHAR_BUDGET) return copy.brief.briefOverSizeLimit(chars, BRIEF_CHAR_BUDGET)
-  if (chars >= BRIEF_WARN_CHARS) return copy.brief.briefNearSizeLimit(chars, BRIEF_CHAR_BUDGET)
-  return null
+  switch (briefSizeLevel(chars)) {
+    case 'over':
+      return copy.brief.briefOverSizeLimit(chars, BRIEF_CHAR_BUDGET)
+    case 'near':
+      return copy.brief.briefNearSizeLimit(chars, BRIEF_CHAR_BUDGET)
+    case 'none':
+      return null
+  }
 }
 
 interface RegenState {

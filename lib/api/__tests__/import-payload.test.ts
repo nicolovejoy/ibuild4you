@@ -334,4 +334,16 @@ describe('nextConvoImportWarnings', () => {
   it('returns nothing for a projectUpdate without either field', () => {
     expect(nextConvoImportWarnings({ welcome_message: 'hi' }, 'converge')).toEqual([])
   })
+  it('words the same warnings as a forecast before the press', () => {
+    expect(nextConvoImportWarnings({ seed_questions: ['q'] }, 'converge', 'before')).toEqual([
+      copy.brief.importIgnoredSeedQuestionsForecast,
+    ])
+    expect(nextConvoImportWarnings({ builder_directives: ['d'] }, 'discover', 'before')).toEqual([
+      copy.brief.importIgnoredDirectivesForecast,
+    ])
+    expect(nextConvoImportWarnings({ seed_questions: ['q'] }, 'discover', 'before')).toEqual([])
+  })
+  it('keeps the past-tense text by default', () => {
+    expect(nextConvoImportWarnings({ seed_questions: ['q'] }, 'converge')).toEqual([copy.brief.importIgnoredSeedQuestions])
+  })
 })

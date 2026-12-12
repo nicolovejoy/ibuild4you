@@ -13,7 +13,7 @@ import { hasBriefContent } from '@/lib/brief/has-content'
 import { normalizeShipped, normalizeQueued, isShippedArrayShape } from '@/lib/brief/shipped'
 import { foldNotes, listUnfoldedNotes, parsePrepStamp } from '@/lib/api/brief-notes'
 import { foldReports } from '@/lib/build-status/reports'
-import { briefSizeWarning } from '@/lib/agent/brief-size'
+import { briefSizeChars, briefSizeWarning } from '@/lib/agent/brief-size'
 import type { BriefContent, BriefNote, BriefPatchSummary, BriefSource, PrepStamp } from '@/lib/types'
 
 // The rules of a brief paste, shared by PUT /api/briefs and the round approval.
@@ -233,6 +233,7 @@ export async function applyBriefPaste(
       folded,
       folded_reports: foldedReports,
       size_warning: briefSizeWarning(briefContent),
+      size_chars: briefSizeChars(briefContent),
       ...(patchSummary && { patch_summary: patchSummary, locks_kept: locksKept }),
     },
   }

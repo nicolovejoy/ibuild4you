@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextResponse } from 'next/server'
 import { GET, PUT } from '../route'
+import { BRIEF_CHAR_BUDGET } from '@/lib/agent/brief-size'
 
 // =============================================================================
 // BRIEF ROUTE TESTS
@@ -905,6 +906,13 @@ describe('PUT /api/briefs — paste guard (#229)', () => {
     liveBrief(3)
     const res = await put({ content: { problem: 'x'.repeat(21000) } })
     expect((await res.json()).size_warning).toMatch(/over the 20,000/)
+  })
+
+  it('the PUT answer carries size_chars over the budget', async () => {
+    liveBrief(3)
+    const res = await put({ content: { problem: 'x'.repeat(21000) } })
+    const data = await res.json()
+    expect(data.size_chars).toBeGreaterThan(BRIEF_CHAR_BUDGET)
   })
 })
 

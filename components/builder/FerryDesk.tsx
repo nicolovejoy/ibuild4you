@@ -5,8 +5,8 @@ import { Upload, ClipboardCopy, Check, ChevronRight, ChevronDown } from 'lucide-
 import { LoadingButton } from '@/components/ui/LoadingButton'
 import { StatusMessage } from '@/components/ui/StatusMessage'
 import { copy } from '@/lib/copy'
-import { parseNextConvoPayload } from '@/lib/api/import-payload'
-import { pastePreviewLines } from '@/lib/brief/paste-preview'
+import { parseNextConvoPayload, type SessionMode } from '@/lib/api/import-payload'
+import { pastePreview, type PasteWarnings } from '@/lib/brief/paste-preview'
 import type { BriefContent } from '@/lib/types'
 import type { FerryStamp, FerryStamps, StampRecency } from '@/lib/builder/ferry-stamps'
 import type { ImportFollowUp } from '@/lib/builder/import-follow-up'
@@ -21,6 +21,7 @@ type FerryDeskProps = {
   stamps: FerryStamps
   briefVersion: number | null
   briefContent: BriefContent | null // the live brief, for the paste preview; null before it loads or when none
+  sessionMode?: SessionMode // the project's session_mode; undefined while the project loads
   sessionCount: number | undefined // undefined while sessions load: the line omits it
   pasteValue: string
   onPasteChange: (v: string) => void
@@ -29,11 +30,13 @@ type FerryDeskProps = {
   // This exact paste already saved its brief and only the rest failed. The brief
   // moved because of it, so the version and preview lines would be untrue.
   pasteBriefSaved?: boolean
-  onImport: () => void
+  // What the builder read under the box when pressing: null when no preview was
+  // showing (the paste's brief is already saved).
+  onImport: (shown: PasteWarnings | null) => void
   // What the Import button also does after the import (start the next
   // conversation, or remind the maker). 'none' = plain import, one button.
   followUp?: ImportFollowUp
-  onImportOnly?: () => void // the import alone, when a follow-up is offered
+  onImportOnly?: (shown: PasteWarnings | null) => void // the import alone, when a follow-up is offered
   copyingPrep: boolean
   prepCopied: boolean // 2s "Copied!" flash state owned by parent
   onCopyPrep: () => void
@@ -102,6 +105,7 @@ export function FerryDesk({
   stamps,
   briefVersion,
   briefContent,
+  sessionMode,
   sessionCount,
   pasteValue,
   onPasteChange,
@@ -169,9 +173,9 @@ export function FerryDesk({
   }, [pasteValue, briefVersion])
 
   // What the pasted payload will change, shown before Import.
-  const previewLines = useMemo(
-    () => pastePreviewLines(pasteValue, briefContent, briefVersion),
-    [pasteValue, briefContent, briefVersion]
+  const preview = useMemo(
+    () => pastePreview(pasteValue, briefContent, briefVersion, sessionMode),
+    [pasteValue, briefContent, briefVersion, sessionMode]
   )
 
   // The lines under the box describe a paste not yet imported. While an import
@@ -181,6 +185,20 @@ export function FerryDesk({
   const showPasteLines = !importing
   // The two lines that judge the paste against the live brief.
   const showPasteCheck = showPasteLines && !pasteBriefSaved
+  // The warnings the builder read, for the press. Nothing was read while the
+  // paste's brief is already saved.
+  const shownAtPress = showPasteCheck ? preview.warnings : null
+  // A warning line turns the Import button amber and says "anyway". The lines are
+  // hidden while an import runs, but the button keeps what the press was made
+  // with: the preview, recomputed against the brief the import just saved, could
+  // read differently.
+  const previewWarns = !pasteBriefSaved && preview.lines.some((l) => l.warn)
+  const [warnedAtPress, setWarnedAtPress] = useState<boolean | null>(null)
+  const showsWarning = importing && warnedAtPress !== null ? warnedAtPress : previewWarns
+  const press = (run: (shown: PasteWarnings | null) => void) => {
+    setWarnedAtPress(previewWarns)
+    run(shownAtPress)
+  }
 
   // The page-level useEscapeBack ignores keydowns inside a textarea, so the
   // paste box handles Escape itself: empty box → leave, filled box → blur
@@ -257,7 +275,7 @@ export function FerryDesk({
       )}
 
       {showPasteCheck &&
-        previewLines.map((line) => (
+        preview.lines.map((line) => (
           <p
             key={line.id}
             data-testid={`paste-${line.id}`}
@@ -280,17 +298,23 @@ export function FerryDesk({
 
       <div className="flex flex-wrap items-center gap-3">
         <LoadingButton
-          variant="primary"
+          variant={showsWarning ? 'warning' : 'primary'}
           icon={Upload}
           loading={importing}
           disabled={pasteValue.trim() === ''}
-          onClick={onImport}
+          onClick={() => press(onImport)}
         >
           {followUp.kind === 'start'
-            ? copy.brief.importAndStart(followUp.sessionNumber)
+            ? showsWarning
+              ? copy.brief.importAndStartAnyway(followUp.sessionNumber)
+              : copy.brief.importAndStart(followUp.sessionNumber)
             : followUp.kind === 'remind'
-              ? copy.brief.importAndRemind(followUp.names)
-              : copy.brief.importButton}
+              ? showsWarning
+                ? copy.brief.importAndRemindAnyway(followUp.names)
+                : copy.brief.importAndRemind(followUp.names)
+              : showsWarning
+                ? copy.brief.importAnyway
+                : copy.brief.importButton}
         </LoadingButton>
         <LoadingButton
           variant="secondary"
@@ -316,7 +340,7 @@ export function FerryDesk({
         {followUp.kind !== 'none' && onImportOnly && (
           <button
             type="button"
-            onClick={onImportOnly}
+            onClick={() => press(onImportOnly)}
             disabled={importing || pasteValue.trim() === ''}
             className="text-sm text-brand-ink-soft hover:text-brand-navy hover:underline disabled:opacity-40 disabled:no-underline"
           >

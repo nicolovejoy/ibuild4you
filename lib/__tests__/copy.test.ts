@@ -113,3 +113,23 @@ describe('nothingQueuedGreeting twins (#214)', () => {
     expect(makerCopy.fr.chat.nothingQueuedGreeting('Nico')).not.toBe(makerCopy.en.chat.nothingQueuedGreeting('Nico'))
   })
 })
+
+describe('one-press import: warnings before the press', () => {
+  it('the Import labels gain "anyway"', () => {
+    expect(copy.brief.importAndStartAnyway(34)).toBe('Import & start conversation 34 anyway')
+    expect(copy.brief.importAndRemindAnyway('Mara')).toBe('Import & remind Mara anyway')
+    expect(copy.brief.importAnyway).toBe('Import anyway')
+  })
+
+  it('the preview lines are worded as a forecast, the import notes as done', () => {
+    expect(copy.brief.previewUnstamped).toMatch(/will fold/)
+    expect(copy.brief.pasteNotFromPrep).toMatch(/were folded/)
+    expect(copy.brief.previewSizeNear(16500, 20000)).toBe(
+      'After this paste the brief will be 16,500 characters, close to the 20,000 curation budget.'
+    )
+    expect(copy.brief.previewSizeOver(21000, 20000)).toMatch(
+      /^After this paste the brief will be 21,000 characters, over the 20,000 curation budget\./
+    )
+    expect(copy.brief.importIgnoredDirectivesForecast).toMatch(/They will be saved/)
+  })
+})

@@ -24,6 +24,8 @@ import { sessionNumberById, decisionProvenanceMarkdown } from '@/lib/builder/dec
 import { Modal } from '@/components/ui/Modal'
 import { makerAnsweredOpening, makerSpokeAfter } from '@/lib/sessions/maker-replied'
 import { importFollowUp, followUpMatchesImport, type ImportFollowUp } from '@/lib/builder/import-follow-up'
+import { splitImportWarnings, type SavedBriefWarnings } from '@/lib/builder/import-warnings'
+import type { PasteWarnings } from '@/lib/brief/paste-preview'
 import { conversationOpeningAt, headerReminderLine, reminderText } from '@/lib/builder/reminder-line'
 import {
   useProject,
@@ -97,6 +99,9 @@ type SavedBrief = {
   version: number | undefined
   locks_kept?: string[]
   size_warning?: string | null
+  size_chars?: number
+  // What the preview showed at the first press; a retry compares against it.
+  shown: PasteWarnings | null
 }
 
 // What the builder was told after a paste, from the PATCH answer.
@@ -109,6 +114,8 @@ type SavedBrief = {
 //   created_at); null when the answer had none.
 // dispatched: the Brief tab's one press also ran the next step (start the next
 //   conversation, or remind the maker), or tried to. Absent for a plain import.
+// passedWarnings: the import's warnings the preview had shown before the press
+//   (past tense). The press ran through them; the hand-over repeats them.
 type ImportDispatched =
   | { kind: 'start'; sessionNumber: number; sent: string[]; suppressed: boolean }
   | { kind: 'remind'; sent: string[]; suppressed: boolean }
@@ -119,6 +126,7 @@ type ImportedPayload = {
   applied: boolean
   welcomePosted: boolean
   importedAt: string | null
+  passedWarnings: string[]
   dispatched?: ImportDispatched
 }
 // What the import answered, kept until the follow-up runs. importApplied is the
@@ -571,7 +579,13 @@ function BriefTab({
   const [genNothingRelevant, setGenNothingRelevant] = useState(false)
   // #229: a paste the server refused as a stale prep (409). Keeps the payload
   // as parsed, so Save anyway resends exactly that with force: true.
-  const [stalePrep, setStalePrep] = useState<{ info: StalePrepInfo; payload: NextConvoPayload; followUp: ImportFollowUp } | null>(null)
+  // shown: what the preview showed at that first press, so Save anyway compares against it.
+  const [stalePrep, setStalePrep] = useState<{
+    info: StalePrepInfo
+    payload: NextConvoPayload
+    followUp: ImportFollowUp
+    shown: PasteWarnings | null
+  } | null>(null)
   // A paste whose brief saved but whose config PATCH failed: the text and the
   // version it saved. The next Import of the same text skips the brief save, so
   // a retry cannot save the brief twice. Cleared on success or when the text changes.
@@ -866,8 +880,9 @@ function BriefTab({
   }
 
   // `then` is the next step this press also runs: the button's follow-up, or
-  // none for "Import without starting".
-  const handleImportJson = async (then: ImportFollowUp) => {
+  // none for "Import without starting". `shown` is what the preview showed
+  // under the box at the press, read before the save changes the live brief.
+  const handleImportJson = async (then: ImportFollowUp, shown: PasteWarnings | null) => {
     setPasteError(null)
     setImportWarnings(null)
     setStalePrep(null)
@@ -876,7 +891,7 @@ function BriefTab({
       setPasteError(result.error)
       return
     }
-    await savePayload(result.value, false, then)
+    await savePayload(result.value, false, then, shown)
   }
 
   // After the import: start the next conversation and email the makers, or
@@ -931,7 +946,12 @@ function BriefTab({
 
   // Save a parsed payload. `force` is the stale-prep 409's Save anyway: the
   // same payload and stamp, resent so the server saves despite missed notes.
-  const savePayload = async (payload: NextConvoPayload, force: boolean, then: ImportFollowUp) => {
+  const savePayload = async (
+    payload: NextConvoPayload,
+    force: boolean,
+    then: ImportFollowUp,
+    shown: PasteWarnings | null
+  ) => {
     setImporting(true)
     // Set once the brief is saved, so a later failure can be told apart.
     let briefSaved: SavedBrief | null = null
@@ -943,9 +963,9 @@ function BriefTab({
       let welcomePosted = false
       let importApplied: string | null = null
       let importedAt: string | null = null
-      let warnings: string[] = []
+      let ignored: string[] = []
       // What the brief save answered (or, on a retry, what the first save answered).
-      let saved: { version?: number; locks_kept?: string[]; size_warning?: string | null } | undefined
+      let saved: SavedBriefWarnings & { version?: number } | undefined
       // "Payload pasted" stamp: written only once the brief save (and any
       // config PATCH) succeeded — never on a failed path. When the payload
       // carries config, it rides in that same PATCH; otherwise it is its own
@@ -977,7 +997,15 @@ function BriefTab({
         // Retry of a paste whose brief already saved: reuse that version, save nothing twice.
         const resume = savedBriefRef.current?.text === pasteJson ? savedBriefRef.current : null
         if (resume) {
-          saved = { version: resume.version, locks_kept: resume.locks_kept, size_warning: resume.size_warning }
+          saved = {
+            version: resume.version,
+            locks_kept: resume.locks_kept,
+            size_warning: resume.size_warning,
+            size_chars: resume.size_chars,
+          }
+          // The first press's preview is the one the builder read; the box is
+          // blank about this paste now that its brief is saved.
+          shown = resume.shown
         } else {
           saved = await updateBrief.mutateAsync(
             payload.mode === 'patch'
@@ -992,6 +1020,8 @@ function BriefTab({
           version: saved?.version,
           locks_kept: saved?.locks_kept,
           size_warning: saved?.size_warning,
+          size_chars: saved?.size_chars,
+          shown,
         }
         if (Object.keys(payload.projectUpdate).length > 0) {
           const res = await updateProject.mutateAsync({
@@ -1010,41 +1040,41 @@ function BriefTab({
         }
         // Skip while the project is unloaded: session_mode would default to
         // discover and could warn falsely.
-        warnings =
+        ignored =
           project || payload.projectUpdate.session_mode !== undefined
             ? nextConvoImportWarnings(payload.projectUpdate, project?.session_mode)
             : []
-        // Locks the patch tried to change: the server kept them as they were.
-        if (saved?.locks_kept?.length) warnings = [...warnings, copy.brief.patchLocksKept(saved.locks_kept)]
       } else {
-        saved = await updateBrief.mutateAsync({ project_id: projectId, content: payload.brief as BriefContent, ...guard })
+        const answer = await updateBrief.mutateAsync({ project_id: projectId, content: payload.brief as BriefContent, ...guard })
+        // A bare brief carries no locks line: it reports only its size.
+        saved = { version: answer?.version, size_warning: answer?.size_warning, size_chars: answer?.size_chars }
         await stampPasted(saved?.version)
       }
-      // A payload without a prep stamp (old prep, hand-written JSON) folds no
-      // notes. Say so here only: the structured editor and Restore don't warn.
-      if (payload.stamp === null) warnings = [...warnings, copy.brief.pasteNotFromPrep]
-      // A brief over the curation budget saves fine; it just costs every chat
-      // turn and every prep more. Warn, never reject: the paste is the builder's call.
-      // The server computed it on the brief as saved (a patch has no whole brief here).
-      if (saved?.size_warning) warnings = [...warnings, saved.size_warning]
+      // Every warning the import can raise, split by whether the preview showed
+      // it before the press. A payload without a prep stamp (old prep,
+      // hand-written JSON) folds no notes; the structured editor and Restore
+      // don't warn. A brief over the curation budget saves fine, it just costs
+      // every chat turn and every prep more: warn, never reject.
+      const split = splitImportWarnings({ shown, ignored, unstamped: payload.stamp === null, saved })
       savedBriefRef.current = null
       setPasteBriefSaved(false)
       setPasteJson('')
       setStalePrep(null)
-      // Ignored fields: stay on the Brief tab so the builder reads the warning.
-      const outcome: ImportOutcome = { configUpdated, applied, welcomePosted, importedAt, importApplied }
-      // The next step waits too: the builder reads the note, then runs it by hand.
-      if (warnings.length > 0) {
-        setImportWarnings({ messages: warnings, followUp: then, ...outcome })
+      const outcome: ImportOutcome = { configUpdated, applied, welcomePosted, importedAt, importApplied, passedWarnings: [] }
+      // A warning the preview did not show is a surprise: stay on the Brief tab
+      // so the builder reads it, and the next step waits for a press by hand.
+      if (split.unpredicted.length > 0) {
+        setImportWarnings({ messages: split.all, followUp: then, ...outcome })
         return
       }
       // Import succeeded — hand the builder to the next step instead of leaving
       // them staring at the updated brief with no cue (#25). With a follow-up,
-      // that step runs here first.
-      await runFollowUp(then, outcome)
+      // that step runs here first. The warnings the builder read before the
+      // press ride along to the hand-over.
+      await runFollowUp(then, { ...outcome, passedWarnings: split.predicted })
     } catch (err) {
       if (err instanceof StalePrepError) {
-        setStalePrep({ info: err.info, payload, followUp: then })
+        setStalePrep({ info: err.info, payload, followUp: then, shown })
         return
       }
       if (err instanceof PatchDropUnmatchedError) {
@@ -1137,9 +1167,11 @@ function BriefTab({
           pasteError={pasteError}
           importing={importing}
           pasteBriefSaved={pasteBriefSaved}
-          onImport={() => handleImportJson(followUp)}
+          // A loaded project with no stored mode counts as discover, as the import does.
+          sessionMode={project ? (project.session_mode ?? 'discover') : undefined}
+          onImport={(shown) => handleImportJson(followUp, shown)}
           followUp={followUp}
-          onImportOnly={() => handleImportJson({ kind: 'none' })}
+          onImportOnly={(shown) => handleImportJson({ kind: 'none' }, shown)}
           copyingPrep={copying === 'full'}
           prepCopied={copiedKind === 'full'}
           onCopyPrep={() => handleCopy('full')}
@@ -1167,7 +1199,7 @@ function BriefTab({
                   <StalePrepNotice
                     info={stalePrep.info}
                     saving={importing}
-                    onSaveAnyway={() => savePayload(stalePrep.payload, true, stalePrep.followUp)}
+                    onSaveAnyway={() => savePayload(stalePrep.payload, true, stalePrep.followUp, stalePrep.shown)}
                   />
                 )}
                 {/* The last automatic update failed and nothing has refreshed
@@ -1204,6 +1236,7 @@ function BriefTab({
                                 welcomePosted: w.welcomePosted,
                                 importedAt: w.importedAt,
                                 importApplied: w.importApplied,
+                                passedWarnings: [],
                               })
                               setImportWarnings(null)
                             }}
@@ -1220,7 +1253,7 @@ function BriefTab({
                         onClick={() => {
                           const { configUpdated, applied, welcomePosted, importedAt } = importWarnings
                           setImportWarnings(null)
-                          onImported?.({ configUpdated, applied, welcomePosted, importedAt })
+                          onImported?.({ configUpdated, applied, welcomePosted, importedAt, passedWarnings: [] })
                         }}
                       >
                         {copy.brief.importContinueButton}
@@ -1604,31 +1637,34 @@ function StatusStrip({
         <div className="flex items-start justify-between gap-2 text-sm border-t border-brand-line-soft pt-2">
           <div className="flex items-start gap-2">
             <Check className="h-4 w-4 text-green-600 mt-0.5 shrink-0" />
-            {justImported.dispatched?.kind === 'start' ? (
-              // The one press also started the conversation: say that, not
-              // where the config "applies from".
-              <p data-testid="import-dispatched">
-                <span className="font-medium text-green-800">
-                  {copy.nextRound.importStarted(justImported.dispatched.sessionNumber)}
-                </span>{' '}
-                <span className="text-brand-ink-soft">{dispatchedEmailLine(justImported.dispatched)}</span>
-              </p>
-            ) : (
-              <p>
-                <span className="font-medium text-green-800">Payload loaded.</span>{' '}
-                <span className="text-brand-ink-soft">
-                  {`Brief updated${justImported.configUpdated ? configNote : ''}.`}
-                  {justImported.dispatched?.kind === 'remind' && (
-                    <span data-testid="import-dispatched"> {dispatchedEmailLine(justImported.dispatched)}</span>
-                  )}
-                </span>
-                {justImported.dispatched?.kind === 'failed' && (
-                  <span data-testid="import-dispatch-failed" className="block font-medium text-amber-700">
-                    {dispatchFailedLine(justImported.dispatched)}
+            <div>
+              {justImported.dispatched?.kind === 'start' ? (
+                // The one press also started the conversation: say that, not
+                // where the config "applies from".
+                <p data-testid="import-dispatched">
+                  <span className="font-medium text-green-800">
+                    {copy.nextRound.importStarted(justImported.dispatched.sessionNumber)}
+                  </span>{' '}
+                  <span className="text-brand-ink-soft">{dispatchedEmailLine(justImported.dispatched)}</span>
+                </p>
+              ) : (
+                <p>
+                  <span className="font-medium text-green-800">Payload loaded.</span>{' '}
+                  <span className="text-brand-ink-soft">
+                    {`Brief updated${justImported.configUpdated ? configNote : ''}.`}
+                    {justImported.dispatched?.kind === 'remind' && (
+                      <span data-testid="import-dispatched"> {dispatchedEmailLine(justImported.dispatched)}</span>
+                    )}
                   </span>
-                )}
-              </p>
-            )}
+                  {justImported.dispatched?.kind === 'failed' && (
+                    <span data-testid="import-dispatch-failed" className="block font-medium text-amber-700">
+                      {dispatchFailedLine(justImported.dispatched)}
+                    </span>
+                  )}
+                </p>
+              )}
+              <PassedWarnings messages={justImported.passedWarnings} />
+            </div>
           </div>
           <button onClick={onImportedConsumed} aria-label="Dismiss" className="text-gray-400 hover:text-brand-ink-soft shrink-0">
             <X className="h-4 w-4" />
@@ -2250,6 +2286,7 @@ function StartDispatch({
               <span>
                 <span className="font-medium">Payload loaded</span> — brief
                 {justImported.configUpdated ? ' + agent config' : ''} updated.
+                <PassedWarnings messages={justImported.passedWarnings} />
               </span>
             </div>
           )}
@@ -2311,6 +2348,19 @@ function StartDispatch({
 }
 
 // --- Helpers ---
+
+// The warnings the builder read under the paste box before pressing, repeated in the hand-over.
+function PassedWarnings({ messages }: { messages: string[] }) {
+  return (
+    <>
+      {messages.map((m) => (
+        <span key={m} data-testid="import-passed-warning" className="block text-amber-700">
+          {m}
+        </span>
+      ))}
+    </>
+  )
+}
 
 // The email half of the line shown after a one-press import.
 function dispatchedEmailLine(d: Extract<ImportDispatched, { kind: 'start' | 'remind' }>): string {

@@ -4,7 +4,7 @@ import { LucideIcon } from 'lucide-react'
 interface LoadingButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   loading?: boolean
   loadingText?: string
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost'
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'warning'
   size?: 'sm' | 'md' | 'lg'
   icon?: LucideIcon
   fullWidth?: boolean
@@ -39,6 +39,8 @@ export function LoadingButton({
       'bg-gray-200 text-gray-700 hover:bg-gray-300 disabled:bg-gray-100 disabled:cursor-not-allowed',
     danger:
       'bg-red-500 text-white hover:bg-red-600 disabled:bg-red-300 disabled:cursor-not-allowed',
+    warning:
+      'bg-amber-600 text-white hover:bg-amber-700 disabled:bg-amber-300 disabled:cursor-not-allowed',
     ghost: 'text-gray-600 hover:bg-gray-100 disabled:text-gray-400 disabled:cursor-not-allowed',
   }
 
