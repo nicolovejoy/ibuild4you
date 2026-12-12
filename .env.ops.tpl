@@ -34,8 +34,9 @@ GARM_KEY=op://dev-secrets/garm-consumer-ibuild4you/password
 GARM_ADMIN_KEY=op://dev-secrets/garm/password
 
 # Deliberately absent, and why:
-#   CRON_SECRET     — ibuild4you's is prod-only on Vercel and has no dev-secrets item.
-#                     (`garm-cron-secret` is Garm's own, NOT this app's — do not wire it here.)
 #   GITHUB_TOKEN    — item `ibuild4you-feedback-to-issues` exists but its field name
 #                     is unconfirmed; add the ref once verified rather than guessing.
+
+# One value for every Vercel environment, rotated 2026-12-04 (docs/env-vars.md).
+# `garm-cron-secret` is Garm's own, NOT this app's: do not wire it here.
 CRON_SECRET=op://dev-secrets/ibuild4you-cron-secret/credential
