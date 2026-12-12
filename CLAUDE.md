@@ -13,32 +13,21 @@ MVP: conversational intake → living brief → builder review → next session 
 ## Stack
 
 - Next.js App Router on Vercel
-- Firestore (`ibuild4you-a0c4d` Firebase project) — all DB access through API routes using Firebase Admin SDK, never from client components
+- Firestore (`ibuild4you-a0c4d` Firebase project), reached only from API routes with the Admin SDK, never from client components
 - Firebase Auth with Google OAuth + email/password login (passcodes are retired; `/api/auth/passcode` answers 410)
-- Shared `apiFetch()` client helper with Bearer tokens
 - React Query for state management
 - Tailwind CSS v4 with @theme inline tokens
 - Claude API (Sonnet) for agent conversations via SSE streaming
 
-Architecture is cloned from NoteMaxxing (`/Users/nico/src/notemaxxing`). NoteMaxxing patterns are the reference for how things should be done here.
+Architecture is cloned from NoteMaxxing (`/Users/nico/src/notemaxxing`); its patterns are the reference.
 
 ## Commands
 
-```
-npm run dev          # Start dev server
-npm run build        # Production build
-npm run lint         # ESLint
-npm run lint:fix     # ESLint with auto-fix
-npm run type-check   # TypeScript check (tsc --noEmit)
-npm run format       # Prettier format all files
-npm test             # Run tests (vitest)
-npm run test:watch   # Run tests in watch mode
-```
+`npm run dev`, `build`, `lint`, `lint:fix`, `type-check` (`tsc --noEmit`), `format` (Prettier), `test:watch`; `npm test` (vitest).
 
 ## Architecture
 
-- `app/` — Next.js App Router pages and API routes
-- `app/api/` — All data access goes through API routes using Firebase Admin SDK
+- `app/` — pages; `app/api/` — API routes, the only path to data
 - `lib/firebase/` — Client SDK (`client.ts`), Admin SDK (`admin.ts`), `apiFetch()` helper
 - `lib/s3/` — S3 client for file storage (`ibuild4you-files` bucket)
 - `lib/api/` — Server-side auth helpers (`getAuthenticatedUser`, `requireAdmin`)
@@ -50,7 +39,7 @@ npm run test:watch   # Run tests in watch mode
 - `lib/integration/` + `app/api/integrations/` — stars-demo round-two integration
 - **Loop** — the feedback mechanism: a widget embedded on host apps → `/api/feedback` → admin inbox at `/admin/feedback` (per-app at `/admin/apps/<slug>`) → optional GitHub issue. Overview and how to embed: `docs/loop.md`. Wire contract: `lib/feedback/README.md`.
 
-Key pattern: clients call `apiFetch()` which attaches the Firebase Bearer token. API routes call `getAuthenticatedUser(request)` to verify the token server-side before accessing Firestore via `getAdminDb()`.
+Key pattern: clients call `apiFetch()`, which attaches the Firebase Bearer token; API routes call `getAuthenticatedUser(request)` before touching Firestore through `getAdminDb()`.
 
 ## Data Model
 
@@ -153,7 +142,7 @@ Clarity over cleverness: clear and straightforward code, no clever abstractions,
 
 ## Gotchas and runbooks
 
-**🔴 `npm run type-check` is NOT equivalent to `npm run build` in a worktree.** `type-check` is `tsc --noEmit`, and tsconfig includes `.next/types/**/*.ts` — absent in a fresh worktree, so Next's route-signature validation silently checks **nothing** (a branch with `export const` in a `route.ts` passed three reviews this way). **In a worktree, run BOTH `npm run build` AND `npm run type-check` before claiming clean**: `build` skips test files (a badly typed test mock passes `build` and fails CI's `tsc`, PR #176); `type-check` skips route-export validation without `.next/types`. Either alone is a false green.
+**🔴 In a worktree, run BOTH `npm run build` AND `npm run type-check` before claiming clean.** Either alone is a false green: `type-check` validates route exports only through `.next/types`, absent in a fresh worktree (an `export const` in a `route.ts` passed three reviews this way); `build` skips test files (a badly typed test mock fails CI's `tsc`, PR #176).
 
 The rest is in `docs/runbooks.md`. Read the matching section before working in that area:
 - Note-writer cost runaway (how to find it, the emergency stop script)
