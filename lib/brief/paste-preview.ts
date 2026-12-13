@@ -173,8 +173,11 @@ function buildPreview(
       const lockedTopics = new Set((live.decisions ?? []).filter((d) => d.locked).map((d) => d.topic))
       const removed = removedDecisionTopics(live, next).filter((t) => !(payload.stamp && lockedTopics.has(t)))
       if (removed.length > 0) push({ id: 'rewrite', text: copy.brief.wholeRewriteRemoves(removed), warn: true })
-      pushRemoved(live, next)
     }
+    // Queued items and risks do not depend on the decisions being a list, and
+    // removedFromBrief reads a wrong-typed decisions as nothing to compare, so
+    // name them from the pasted brief when wholeBriefForCompare found no list.
+    if (live) pushRemoved(live, next ?? (payload.brief as unknown as BriefContent))
     // The server measures the saved brief, which for a stamped paste has the
     // locked decisions it left out put back (the same call applyBriefPaste makes).
     if (payload.stamp && live && next) {

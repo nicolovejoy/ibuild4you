@@ -322,3 +322,14 @@ describe('pastePreview removed queued items and risks', () => {
     expect(ids(pastePreviewLines(paste, live, 4))).not.toContain('removed-risks')
   })
 })
+
+describe('pastePreview removed lines when the pasted decisions are not a list', () => {
+  it('still names the queued item and the risk a whole brief leaves out', () => {
+    const live = liveBrief({ queued: ['Add a timer'], open_risks: ['Slow imports'] })
+    const r = pastePreview(wholePaste({ ...live, decisions: 'x', queued: [], open_risks: [] }), live, 4)
+    expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Add a timer']) })
+    expect(r.lines).toContainEqual({ id: 'removed-risks', warn: true, text: copy.brief.removesRisks(['Slow imports']) })
+    // The decision line keeps its behaviour: nothing to compare, so no rewrite line.
+    expect(ids(r.lines)).not.toContain('rewrite')
+  })
+})

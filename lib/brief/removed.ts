@@ -21,7 +21,7 @@
 import { matchKey, removedDecisionTopics } from '@/lib/brief/patch'
 import { normalizeRisks, resolvedText, riskText } from '@/lib/brief/risks'
 import { normalizeQueued, normalizeShipped } from '@/lib/brief/shipped'
-import type { BriefContent, BriefNote } from '@/lib/types'
+import type { BriefContent, BriefDecision, BriefNote } from '@/lib/types'
 
 export type BriefRemovals = {
   decisions: string[] // topics, exactly removedDecisionTopics(live, next)
@@ -34,6 +34,15 @@ export type BriefRemovals = {
 // the exact text, so two punctuation-only items do not match each other.
 function keyOf(text: string): string {
   return matchKey(text) || `\0${text}`
+}
+
+function withTopicedDecisions(next: BriefContent): BriefContent {
+  if (!Array.isArray(next.decisions)) return next
+  const decisions = (next.decisions as unknown[]).filter(
+    (d): d is BriefDecision =>
+      !!d && typeof d === 'object' && typeof (d as { topic?: unknown }).topic === 'string'
+  )
+  return { ...next, decisions }
 }
 
 // `settled` is risk texts (see settledRiskTexts).
@@ -60,9 +69,12 @@ export function removedFromBrief(
     else open_risks.push(text)
   }
 
-  // removedDecisionTopics reads next.decisions as a list; a wrong type is not one.
+  // removedDecisionTopics reads next.decisions as a list of objects with a topic.
+  // `next` may be pasted or model-written JSON, so a wrong type is not a list and
+  // an entry that is not an object with a string topic is left out of the
+  // comparison (it matches no live decision).
   const decisionsOk = next.decisions === undefined || Array.isArray(next.decisions)
-  const decisions = decisionsOk ? removedDecisionTopics(live, next) : []
+  const decisions = decisionsOk ? removedDecisionTopics(live, withTopicedDecisions(next)) : []
 
   return { decisions, queued, open_risks, risks_settled }
 }

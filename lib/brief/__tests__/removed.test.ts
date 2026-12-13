@@ -85,6 +85,22 @@ describe('removedFromBrief', () => {
   })
 })
 
+describe('removedFromBrief with malformed decision entries', () => {
+  // The next brief may be pasted or model-written JSON: an entry that is not an
+  // object with a string topic must not throw, and matches no live decision.
+  it.each([
+    ['a null entry', [null]],
+    ['an entry with no topic', [{ decision: 'x' }]],
+  ])('%s: no throw, and the live decisions it does not match are named', (_name, decisions) => {
+    const next = { ...live, decisions } as unknown as BriefContent
+    expect(removedFromBrief(live, next).decisions).toEqual(['Hosting', 'Billing'])
+  })
+  it('a good entry beside a malformed one still counts as kept', () => {
+    const next = { ...live, decisions: [null, { topic: 'hosting', decision: 'x' }] } as unknown as BriefContent
+    expect(removedFromBrief(live, next).decisions).toEqual(['Billing'])
+  })
+})
+
 describe('settledRiskTexts', () => {
   const notes = [
     note('n1', [{ text: 'Slow imports?', resolution: 'Fine' }]),
