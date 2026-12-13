@@ -149,6 +149,8 @@ const run = (client: CuratorClient, trigger: 'manual' | 'cron' = 'manual') =>
   draftRound(fake.db, 'p1', { trigger, now: NOW, client, sleep })
 const project = () => fake.get('projects', 'p1')!
 const events = () => logs.map((l) => JSON.parse(l) as Record<string, unknown>)
+const failedEvent = () => events().find((e) => e.event === 'round_draft_failed')!
+const SIZES = { size_before: 22638, size_after: 21000, budget: 20000 }
 
 beforeEach(async () => {
   fake = createFakeFirestore()
@@ -385,7 +387,9 @@ describe('draftRound: failures before the model', () => {
       locks_restored: [],
     })
     expect(d.error).toBeNull()
-    expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({ mode: 'rewrite' })
+    expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({
+      mode: 'rewrite',
+    })
   })
 
   it('a brief under budget is drafted as a patch, with rewrite null', async () => {
@@ -415,6 +419,63 @@ describe('draftRound: failures before the model', () => {
     expect(project().round_draft_pending_id ?? null).toBeNull()
     expect(project().round_draft_running_until).toBeNull()
     expect(sendRoundEmail).toHaveBeenCalledTimes(1) // the cron's failure email
+  })
+
+  it('an over-budget rewrite stores its sizes on the draft and logs them with the mode', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    validateSubmission.mockReturnValue({
+      ok: false,
+      code: 'rewrite_over_budget',
+      message: 'The rewrite is 21,000 characters, over the budget of 20,000.',
+      sizes: SIZES,
+    })
+    await run(answering(rewriteAnswer).client, 'cron')
+
+    const d = fake.all('round_drafts')[0]
+    expect(d.error).toEqual({
+      code: 'rewrite_over_budget',
+      message: 'The rewrite is 21,000 characters, over the budget of 20,000.',
+      sizes: SIZES,
+    })
+    expect(failedEvent()).toEqual({
+      event: 'round_draft_failed',
+      project_id: 'p1',
+      draft_id: expect.any(String),
+      code: 'rewrite_over_budget',
+      cost_usd: expect.any(Number),
+      mode: 'rewrite',
+      ...SIZES,
+    })
+  })
+
+  it('an over-budget verdict with no sizes leaves the fields out, never zero', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    validateSubmission.mockReturnValue({ ok: false, code: 'rewrite_over_budget', message: 'x' })
+    await run(answering(rewriteAnswer).client, 'cron')
+    expect('sizes' in (fake.all('round_drafts')[0].error as object)).toBe(false)
+    const e = failedEvent()
+    expect(e.mode).toBe('rewrite')
+    for (const key of ['size_before', 'size_after', 'budget']) expect(key in e).toBe(false)
+  })
+
+  it('a rewrite that fails for another reason logs the mode and no sizes', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    await run(answering({ ...rewriteAnswer, welcome_message: ' ' }).client)
+    const e = failedEvent()
+    expect(e).toMatchObject({ code: 'no_welcome', mode: 'rewrite' })
+    expect('size_after' in e).toBe(false)
+  })
+
+  it('a patch failure logs mode patch; no_brief logs no mode', async () => {
+    await run(answering({ ...goodAnswer, welcome_message: ' ' }).client)
+    expect(failedEvent()).toMatchObject({ code: 'no_welcome', mode: 'patch' })
+
+    logs.length = 0
+    seedProject()
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'no_brief', currentBrief: null }))
+    await run(answering(goodAnswer).client)
+    expect(failedEvent().code).toBe('no_brief')
+    expect('mode' in failedEvent()).toBe(false)
   })
 
   it('no_brief: stores a zero-cost failed draft, with the slot counted and the input remembered', async () => {
@@ -507,6 +568,16 @@ describe('draftRound: failures after the model', () => {
     )
     const r = await run(client)
     expect(r.body).toMatchObject({ state: 'failed', code: 'model_failed' })
+  })
+
+  it('an answer with no tool call in rewrite mode logs model_failed with mode rewrite', async () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    const { client } = clientReturning(
+      message({ content: [{ type: 'text', text: 'Here is the round.' } as Anthropic.ContentBlock] })
+    )
+    await run(client)
+    expect(failedEvent()).toMatchObject({ code: 'model_failed', mode: 'rewrite' })
+    expect('size_after' in failedEvent()).toBe(false)
   })
 
   it('max_tokens is model_failed even with a complete-looking tool call', async () => {

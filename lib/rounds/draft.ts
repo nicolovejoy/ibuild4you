@@ -28,7 +28,7 @@ import { ownerEmails } from './owners'
 import { buildRoundFailureEmail } from './failure-email'
 import { sendApprovalEmail } from './send-approval'
 import { sendRoundEmail } from './send-email'
-import type { RoundDraft, RoundFailCode, RoundNextStep } from './types'
+import type { RewriteFailSizes, RoundDraft, RoundFailCode, RoundNextStep } from './types'
 import { validateSubmission } from './validate'
 
 export type DraftResult = { status: 200 | 404 | 409 | 429; body: Record<string, unknown> }
@@ -69,6 +69,10 @@ type Failure = {
   code: RoundFailCode
   message: string
   unmatched?: Record<string, string[]>
+  // Unset when the failure came before the mode was decided: `no_brief`.
+  mode?: CuratorMode
+  // Set only for `rewrite_over_budget`.
+  sizes?: RewriteFailSizes
   // Set only when the curator was called.
   usage?: AnthropicUsage | null
   costUsd?: number
@@ -239,6 +243,7 @@ async function makeDraft(
     return recordFailure(ctx, {
       code: 'model_failed',
       message: curated.message,
+      mode,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -262,6 +267,7 @@ async function makeDraft(
     return recordFailure(ctx, {
       code: 'invalid_payload',
       message: `The answer could not be checked: ${err instanceof Error ? err.message : String(err)}`,
+      mode,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -271,6 +277,8 @@ async function makeDraft(
       code: checked.code,
       message: checked.message,
       unmatched: checked.unmatched,
+      mode,
+      sizes: checked.sizes,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -450,6 +458,7 @@ async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
       code: failure.code,
       message: failure.message,
       ...(failure.unmatched ? { unmatched: failure.unmatched } : {}),
+      ...(failure.sizes ? { sizes: failure.sizes } : {}),
     },
   }
   const draftRef = db.collection('round_drafts').doc()
@@ -471,6 +480,9 @@ async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
     draft_id: draftRef.id,
     code: failure.code,
     cost_usd: draft.cost_usd,
+    // Left out when not known: a missing number must not read as zero.
+    ...(failure.mode ? { mode: failure.mode } : {}),
+    ...(failure.sizes ?? {}),
   })
   if (ctx.trigger === 'cron') await sendFailureEmail(db, projectId, project, failure)
   return {

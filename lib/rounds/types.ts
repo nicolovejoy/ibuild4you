@@ -148,7 +148,14 @@ export interface RoundDraft {
   // Topics of locked decisions the patch touched; the server keeps the locks.
   locks_touched: string[]
   result: RoundResult | null
-  error: { code: RoundFailCode; message: string; unmatched?: Record<string, string[]> } | null
+  // `sizes` is set only for `rewrite_over_budget`; a draft stored before
+  // 2026-12-13 has the size only in `message`.
+  error: {
+    code: RoundFailCode
+    message: string
+    unmatched?: Record<string, string[]>
+    sizes?: RewriteFailSizes
+  } | null
   // Written by approve. A draft stored before the approve slice has none of
   // the three: read a missing one as null.
   // When the current claim was taken (state `applying`).
