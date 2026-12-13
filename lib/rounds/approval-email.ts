@@ -6,6 +6,7 @@ import { BRIEF_CHAR_BUDGET } from '@/lib/agent/brief-size'
 import { copy } from '@/lib/copy'
 import { textToEmailHtml, type LinkLabels } from '@/lib/email/html'
 import { LOCALE_NAMES, isLocale } from '@/lib/locale'
+import { DROP_LIST_CAP, capList, roundDrops } from './drops'
 import type { RoundEmail } from './send-email'
 import type { AskedFor, RewriteCountKey, RoundDraft } from './types'
 
@@ -40,6 +41,7 @@ const ASKED_ORDER: (keyof AskedFor)[] = [
   'features_dropped',
   'new_risks',
   'risks_reassigned',
+  'risks_dropped',
   'risks_settled',
   'shipped_added',
   'shipped_removed',
@@ -166,6 +168,13 @@ export function buildApprovalEmail({
     )
   }
 
+  // What the round takes out of the brief unanswered, counted in full; the
+  // lists below name them.
+  const drops = roundDrops(draft.asked_for)
+  if (drops.risks.length > 0 || drops.queued.length > 0) {
+    paragraphs.push(approval.dropsLine(drops.risks.length, drops.queued.length))
+  }
+
   // 2. What is new, from the lists code derived; then the curator's own words.
   paragraphs.push(rewrite ? approval.rewriteChanges : approval.newFrom(name))
   // A stored draft may lack a list (or all of them): that reads as empty.
@@ -173,7 +182,12 @@ export function buildApprovalEmail({
   const changed = ASKED_ORDER.filter((key) => askedList(key).length > 0)
   if (changed.length > 0) {
     for (const key of changed) {
-      paragraphs.push(approval.askedLabels[key], bullets(askedList(key)))
+      // Only the two dropped lists are capped; the Review page shows them whole.
+      const items =
+        key === 'queued_dropped' || key === 'risks_dropped'
+          ? capList(askedList(key), DROP_LIST_CAP, approval.dropsMore)
+          : askedList(key)
+      paragraphs.push(approval.askedLabels[key], bullets(items))
     }
   } else {
     paragraphs.push(approval.nothingChanges)

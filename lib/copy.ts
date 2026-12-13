@@ -1105,16 +1105,32 @@ export const copy = {
         revised_decisions: 'Revised decisions',
         decisions_dropped: 'Decisions dropped',
         new_queued: 'New queued items',
-        queued_dropped: 'Queued items dropped',
+        queued_dropped: 'Queued items dropped (not shipped)',
         new_features: 'New features',
         features_dropped: 'Features dropped',
         new_risks: 'New risks',
         risks_reassigned: 'Risks reassigned',
-        risks_settled: 'Risks settled',
+        risks_dropped: 'Open risks dropped (no note settles them)',
+        risks_settled: 'Risks settled by a note',
         shipped_added: 'Shipped',
         shipped_removed: 'Shipped items removed',
         fields_replaced: 'Brief fields replaced',
       } satisfies Record<keyof AskedFor, string>,
+      // Above the lists when the round takes open risks or queued items out
+      // unanswered. Counts are the whole lists, not the capped ones; a count of
+      // 0 leaves its part out.
+      dropsLine: (risks: number, queued: number) => {
+        const parts: string[] = []
+        if (risks > 0) {
+          parts.push(`${risks} open ${risks === 1 ? 'risk' : 'risks'} that no note settles`)
+        }
+        if (queued > 0) {
+          parts.push(`${queued} queued ${queued === 1 ? 'item' : 'items'} that did not ship`)
+        }
+        return `Approving takes out of the brief: ${parts.join(', ')}. They are listed below.`
+      },
+      // The last bullet of a dropped list cut at DROP_LIST_CAP.
+      dropsMore: (n: number) => `and ${n} more, listed on the Review page`,
       nothingChanges: 'Nothing in the brief changes.',
       // The model's own words, shown after the lists code derived.
       curatorSummary: "The curator's summary:",

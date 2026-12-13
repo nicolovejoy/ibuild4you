@@ -8,6 +8,7 @@ import type { DocumentData, DocumentReference, Firestore } from 'firebase-admin/
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { buildPrepForProject, type ServerPrep } from '@/lib/agent/prep-server'
+import { settledRiskTexts } from '@/lib/brief/removed'
 import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
 import { listVisibleSessions } from '@/lib/sessions/list'
@@ -262,6 +263,9 @@ async function makeDraft(
       currentMode: project.session_mode as 'discover' | 'converge' | undefined,
       memory,
       mode,
+      // The risks the notes this round folds settle; any other risk the round
+      // takes out is listed as dropped.
+      settledRisks: settledRiskTexts(prep.notes, prep.stamp.note_ids),
     })
   } catch (err) {
     return recordFailure(ctx, {

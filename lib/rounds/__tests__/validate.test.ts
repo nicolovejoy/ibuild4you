@@ -144,6 +144,29 @@ describe('validateSubmission', () => {
     expect(r.memory.refused).toEqual([{ file: 'x', reason: 'unknown_file' }])
   })
 
+  it('a dropped risk a folded note settles is settled; without the note it is dropped', () => {
+    const input = { brief_patch: { drop: { open_risks: ['Will the tablets cope?'] } }, welcome_message: welcome }
+    const settled = validateSubmission({
+      input,
+      stamp,
+      liveBrief,
+      liveVersion: 4,
+      currentMode: 'discover',
+      memory,
+      settledRisks: ['Will the tablets cope?'],
+    })
+    expect(settled.ok).toBe(true)
+    if (!settled.ok) return
+    expect(settled.askedFor.risks_settled).toEqual(['Will the tablets cope?'])
+    expect(settled.askedFor.risks_dropped).toEqual([])
+
+    const dropped = run(input)
+    expect(dropped.ok).toBe(true)
+    if (!dropped.ok) return
+    expect(dropped.askedFor.risks_dropped).toEqual(['Will the tablets cope?'])
+    expect(dropped.askedFor.risks_settled).toEqual([])
+  })
+
   it('does not change the live brief or the input', () => {
     const input = { brief_patch: { decisions: [{ ...newDecision, locked: true }] }, welcome_message: welcome }
     const before = JSON.stringify(input)
