@@ -342,7 +342,7 @@ describe('runLines', () => {
       failure: { code: 'model_failed', message: 'model call failed: 401' },
     }
     expect(runLines(threw)).toEqual([
-      'run 4: FAILED model_failed: model call failed: 401 (no brief came back); stop -; 1 s; input 0, output 0, cache read 0, cache write 0; $0.00',
+      'run 4: FAILED model_failed: model call failed: 401 (no brief came back); stop -; 1 s; input 0, output 0, cache read 0, cache write 0; cost unknown',
     ])
   })
 })
@@ -375,5 +375,37 @@ describe('summaryLines', () => {
 
   it('a dry run', () => {
     expect(summaryLines([])).toEqual(['0 runs: dry run, no model call.'])
+  })
+
+  // A call that threw has no usage, and a timeout mid-stream may still have
+  // been paid: such a run is never counted as free.
+  it('a run with no usage is an unknown cost, not a free one', () => {
+    const threw: RewriteEvalRun = {
+      ...maxTokensRun,
+      run: 2,
+      stopReason: null,
+      usage: null,
+      costUsd: 0,
+      failure: { code: 'model_failed', message: 'model call failed: timeout' },
+    }
+    expect(summaryLines([validatedRun, threw])).toEqual([
+      '2 runs: 1 validated, 1 failed. Cost $0.43, and 1 run of unknown cost (no usage came back; it may have been paid).',
+      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'NOT GOOD: 1 of 2 runs did not validate.',
+    ])
+  })
+
+  it('two runs with no usage', () => {
+    const threw = (run: number): RewriteEvalRun => ({
+      ...maxTokensRun,
+      run,
+      stopReason: null,
+      usage: null,
+      costUsd: 0,
+      failure: { code: 'model_failed', message: 'model call failed: timeout' },
+    })
+    expect(summaryLines([threw(1), threw(2)])[0]).toBe(
+      '2 runs: 0 validated, 2 failed. Cost $0.00, and 2 runs of unknown cost (no usage came back; they may have been paid).'
+    )
   })
 })

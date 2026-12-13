@@ -223,7 +223,10 @@ export function runLines(run: RewriteEvalRun): string[] {
     `stop ${run.stopReason ?? '-'}`,
     `${run.seconds} s`,
     `input ${n(usage?.input_tokens ?? 0)}, output ${n(usage?.output_tokens ?? 0)}, cache read ${n(usage?.cache_read_input_tokens ?? 0)}, cache write ${n(usage?.cache_creation_input_tokens ?? 0)}`,
-    `$${run.costUsd.toFixed(2)}`,
+    // No usage means the call threw. It may never have reached the model, or a
+    // timeout mid-stream may still have been paid: the cost is not known, and
+    // $0.00 would claim it was free.
+    usage ? `$${run.costUsd.toFixed(2)}` : 'cost unknown',
   ].join('; ')
   const modelBrief =
     run.modelBriefChars === null
@@ -249,9 +252,18 @@ export function summaryLines(runs: RewriteEvalRun[]): string[] {
   if (runs.length === 0) return ['0 runs: dry run, no model call.']
   const validated = runs.filter((r) => r.validated)
   const failed = runs.length - validated.length
-  const cost = runs.reduce((sum, r) => sum + r.costUsd, 0)
+  // A run with no usage has an unknown cost (see runLines): left out of the sum
+  // and named apart, never counted as free.
+  const cost = runs.reduce((sum, r) => sum + (r.usage ? r.costUsd : 0), 0)
+  const unknown = runs.filter((r) => !r.usage).length
+  const unknownText =
+    unknown === 0
+      ? ''
+      : unknown === 1
+        ? ', and 1 run of unknown cost (no usage came back; it may have been paid)'
+        : `, and ${unknown} runs of unknown cost (no usage came back; they may have been paid)`
   const lines = [
-    `${runs.length} runs: ${validated.length} validated, ${failed} failed. Cost $${cost.toFixed(2)}.`,
+    `${runs.length} runs: ${validated.length} validated, ${failed} failed. Cost $${cost.toFixed(2)}${unknownText}.`,
   ]
 
   const sizes = validated.map((r) => r.sizeAfter).filter((s): s is number => s !== null)
