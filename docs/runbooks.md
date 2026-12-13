@@ -84,6 +84,12 @@ Emergency stop: the same command with `off --apply`. It takes effect at the next
 
 **Prod diagnostics.** Reading logs: the Vercel CLI (65 and later) prints full messages as JSON lines and has no `--expand`; the default window is the last 30 minutes, so name one, for example `vercel logs -e production --since 2026-12-05T13:55:00Z --until 2026-12-05T14:15:00Z -n 500`, and read the `message` field. "Can't open the conversation" reports: `scripts/inspect-project.mjs`, run via `op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs …` (the laptop's local service account has no `private_key`, so `with-prod-env.mjs` alone fails). Prompt-cache misses on back-to-back chat turns: reinstate the fingerprint log (hash + length of system and each message, next to `applyPromptCaching` in the chat route) and diff turns via `vercel logs`; a non-zero `cache_creation` on the turn after a ≥1h gap is by design.
 
+**Round drafts and conversations: two read scripts.** `scripts/inspect-round-draft.ts` is read-only and prints numbers and names only, never the brief's words. For one project (`--slug`) it writes the latest drafts (`--limit`, default 5) with state, trigger, mode, error, usage, cost and stamp counts, then the live brief's size per list with the shipped list by batch date. An `invalid_payload` message is withheld (it can quote the model's answer): the line gives the code and the message's length. A draft stores no mode, so it is derived, and `unknown` means a failed draft that was not `rewrite_over_budget`. It runs from the main checkout, because the read-only wrapper needs the local env file there. The file lands at `.superpowers/round-draft-<slug>.txt` (git-ignored); `--out` is refused unless the path is inside a `.superpowers` directory. Stdout says only `Wrote <path> (<n> drafts).` Run it with:
+
+```
+op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/inspect-round-draft.ts -- --slug l6-shapes-positions-game
+```
+
 **Email links.** The Firebase console refuses to save a custom action URL for a non-Hosting project — don't retry it; `rewriteActionLink` is the permanent fix.
 
 **stars-demo.** Namespace and round are hard-wired to `stars-demo`/`r2`; a second tenant or round three generalises those two constants first. The secret is on Production only, so `scripts/smoke-stars-integration.mjs` runs against prod with `--allow-prod`. New Firestore composite indexes build asynchronously (lists 503 for a few minutes after deploy).
