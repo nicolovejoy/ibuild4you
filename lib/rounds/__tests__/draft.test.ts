@@ -446,6 +446,9 @@ describe('draftRound: failures before the model', () => {
       mode: 'rewrite',
       ...SIZES,
     })
+    expect((sendRoundEmail.mock.calls[0] as unknown[])[1]).toMatchObject({
+      text: expect.stringContaining('22,638 characters before the rewrite and 21,000 after it'),
+    })
   })
 
   it('an over-budget verdict with no sizes leaves the fields out, never zero', async () => {

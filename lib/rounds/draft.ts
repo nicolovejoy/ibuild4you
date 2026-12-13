@@ -507,6 +507,7 @@ async function sendFailureEmail(
       code: failure.code,
       message: failure.message,
       unmatched: failure.unmatched,
+      sizes: failure.sizes,
     })
     await sendRoundEmail(to, email)
   } catch (err) {
