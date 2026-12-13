@@ -65,7 +65,7 @@ export default function RoundPage() {
   )
 }
 
-// Every open risk no note settles and every queued item that did not ship,
+// Every open risk no note settles and every queued item not found in shipped,
 // named in full and uncapped (the email caps its lists). Shown in any state
 // when either list has something; amber, as the stale version line on the
 // Brief tab.
@@ -82,6 +82,7 @@ function RoundDrops({ askedFor }: { askedFor: AskedFor | null | undefined }) {
       className="bg-white rounded-lg border border-amber-300 p-4 text-sm text-amber-700 space-y-2"
     >
       <p className="font-medium">{t.dropsHeading}</p>
+      <p className="text-xs">{t.dropsHint}</p>
       {lists.map((list) => (
         <div key={list.label}>
           <p className="font-medium">{list.label}</p>

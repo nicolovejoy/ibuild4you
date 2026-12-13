@@ -113,6 +113,19 @@ describe('settledRiskTexts', () => {
       'Who picks the colours',
     ])
   })
+  // A stored note is read as written; a malformed risks_resolved must not
+  // throw, and its bad entries settle nothing.
+  it.each([
+    ['a null entry', [null]],
+    ['an entry with no text', [{ resolution: 'x' }]],
+    ['a string, not a list', 'Slow imports?'],
+  ])(
+    'a note whose risks_resolved has %s: no throw, nothing settled from it',
+    (_name, risks_resolved) => {
+      const bad = { ...note('n3', []), risks_resolved } as unknown as BriefNote
+      expect(settledRiskTexts([bad, ...notes], ['n3', 'n2'])).toEqual(['Who picks the colours'])
+    }
+  )
   it('no notes or no stamp settles nothing', () => {
     expect(settledRiskTexts(undefined, ['n1'])).toEqual([])
     expect(settledRiskTexts(notes, undefined)).toEqual([])

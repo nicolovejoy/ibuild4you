@@ -291,7 +291,7 @@ describe('pastePreview removed queued items and risks', () => {
     expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Bigger letters']) })
     expect(r.lines).toContainEqual({ id: 'removed-risks', warn: true, text: copy.brief.removesRisks(['Builder picks: a, b']) })
     expect(r.lines.find((l) => l.id === 'removed-risks')?.text).toBe(
-      'Removes 1 open risk that no folded note settles: "Builder picks: a, b"'
+      'Removes 1 open risk that no folded note settles (a reworded one counts): "Builder picks: a, b"'
     )
   })
   it('a queued item moved to shipped and a risk settled by a stamped note are not named', () => {
@@ -314,6 +314,10 @@ describe('pastePreview removed queued items and risks', () => {
   it('a whole brief with a wrong-typed queued list names every live queued item and does not throw', () => {
     const r = pastePreview(wholePaste({ ...live, queued: 'x' }), live, 4)
     expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Add a timer', 'Bigger letters']) })
+  })
+  it('the plural lines say what the comparison cannot tell apart', () => {
+    expect(copy.brief.removesQueued(['A', 'B'])).toBe('Removes 2 queued items not found in shipped (a reworded one counts): "A", "B"')
+    expect(copy.brief.removesRisks(['A', 'B'])).toBe('Removes 2 open risks that no folded note settles (a reworded one counts): "A", "B"')
   })
   it('adds no warning kind, and the round drafts do not get the lines', () => {
     const paste = wholePaste({ ...live, queued: [], open_risks: [] })

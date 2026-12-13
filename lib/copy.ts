@@ -352,11 +352,12 @@ export const copy = {
       `Whole rewrite: removes ${topics.length} decision${topics.length === 1 ? '' : 's'}: ${topics.map((t) => `"${t}"`).join(', ')}`,
     // A paste also drops queued items and open risks by leaving them out (or by name).
     // The preview names them whole; a queued item that moved to shipped, or a risk a
-    // folded note settles, is not listed.
+    // folded note settles, is not listed. Items are compared by their text, so one
+    // that was only reworded is named too.
     removesQueued: (items: string[]) =>
-      `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} that did not ship: ${items.map((t) => `"${t}"`).join(', ')}`,
+      `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} not found in shipped (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     removesRisks: (items: string[]) =>
-      `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles: ${items.map((t) => `"${t}"`).join(', ')}`,
+      `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',
@@ -1105,7 +1106,7 @@ export const copy = {
         revised_decisions: 'Revised decisions',
         decisions_dropped: 'Decisions dropped',
         new_queued: 'New queued items',
-        queued_dropped: 'Queued items dropped (not shipped)',
+        queued_dropped: 'Queued items dropped (not found in shipped)',
         new_features: 'New features',
         features_dropped: 'Features dropped',
         new_risks: 'New risks',
@@ -1125,9 +1126,9 @@ export const copy = {
           parts.push(`${risks} open ${risks === 1 ? 'risk' : 'risks'} that no note settles`)
         }
         if (queued > 0) {
-          parts.push(`${queued} queued ${queued === 1 ? 'item' : 'items'} that did not ship`)
+          parts.push(`${queued} queued ${queued === 1 ? 'item' : 'items'} not found in shipped`)
         }
-        return `Approving takes out of the brief: ${parts.join(', ')}. They are listed below.`
+        return `Approving takes out of the brief: ${parts.join(', ')}. Listed below; an item that was only reworded is listed too.`
       },
       // The last bullet of a dropped list cut at DROP_LIST_CAP.
       dropsMore: (n: number) => `and ${n} more, listed on the Review page`,
@@ -1174,7 +1175,9 @@ export const copy = {
       // The box above the draft that names what approving takes out of the brief.
       dropsHeading: 'Approving takes these out of the brief',
       dropsRisks: 'Open risks no note settles',
-      dropsQueued: 'Queued items that did not ship',
+      dropsQueued: 'Queued items not found in shipped',
+      // Under the heading: the lists compare text, so a reworded item shows up too.
+      dropsHint: 'An item that was only reworded is listed too: check the new and shipped lists.',
       working: 'Applying the round…',
       savedBrief: (v: number) => `The brief is saved as v${v}.`,
       started: (n: number) => `Conversation ${n} is started.`,

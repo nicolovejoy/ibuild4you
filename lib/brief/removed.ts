@@ -19,12 +19,12 @@
 // `next` may be untrusted pasted JSON, so its lists are read through the
 // normalize functions: a wrong-typed list reads as empty.
 import { matchKey, removedDecisionTopics } from '@/lib/brief/patch'
-import { normalizeRisks, resolvedText, riskText } from '@/lib/brief/risks'
+import { normalizeResolvedRisks, normalizeRisks, resolvedText, riskText } from '@/lib/brief/risks'
 import { normalizeQueued, normalizeShipped } from '@/lib/brief/shipped'
 import type { BriefContent, BriefDecision, BriefNote } from '@/lib/types'
 
 export type BriefRemovals = {
-  decisions: string[] // topics, exactly removedDecisionTopics(live, next)
+  decisions: string[] // topics: removedDecisionTopics(live, next) over next's decisions that have a string topic
   queued: string[] // live texts: gone from queued and not in shipped
   open_risks: string[] // live texts: gone and not settled
   risks_settled: string[] // live texts: gone and settled by a folded note
@@ -80,7 +80,9 @@ export function removedFromBrief(
 }
 
 // The risks_resolved texts of the notes whose id is in noteIds: the notes a
-// stamped paste folds. A note not in the stamp settles nothing.
+// stamped paste folds. A note not in the stamp settles nothing. A stored note's
+// risks_resolved is read through normalizeResolvedRisks, so a malformed entry
+// (or a value that is not a list) settles nothing instead of throwing.
 export function settledRiskTexts(
   notes: BriefNote[] | undefined,
   noteIds: string[] | undefined
@@ -89,5 +91,5 @@ export function settledRiskTexts(
   const folded = new Set(noteIds)
   return notes
     .filter((n) => folded.has(n.id))
-    .flatMap((n) => (n.risks_resolved ?? []).map(resolvedText))
+    .flatMap((n) => normalizeResolvedRisks(n.risks_resolved).map(resolvedText))
 }

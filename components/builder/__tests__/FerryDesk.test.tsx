@@ -620,10 +620,10 @@ describe('FerryDesk paste preview', () => {
   it('names a queued item and a risk a whole brief leaves out, before Import', () => {
     renderDesk({ briefContent: withQueuedAndRisk(), pasteValue: pasteWithout([]) })
     expect(screen.getByTestId('paste-removed-queued').textContent).toBe(
-      'Removes 1 queued item that did not ship: "Add a timer"'
+      'Removes 1 queued item not found in shipped (a reworded one counts): "Add a timer"'
     )
     expect(screen.getByTestId('paste-removed-risks').textContent).toBe(
-      'Removes 1 open risk that no folded note settles: "Slow imports"'
+      'Removes 1 open risk that no folded note settles (a reworded one counts): "Slow imports"'
     )
   })
 

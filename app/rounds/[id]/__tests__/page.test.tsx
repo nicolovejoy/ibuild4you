@@ -92,10 +92,31 @@ describe('RoundPage', () => {
     renderPage()
     const box = await screen.findByTestId('round-drops')
     expect(box.textContent).toContain(t.dropsHeading)
+    expect(box.textContent).toContain('Open risks no note settles')
+    expect(box.textContent).toContain('Queued items not found in shipped')
+    expect(
+      screen.getByText(
+        'An item that was only reworded is listed too: check the new and shipped lists.'
+      )
+    ).toBeTruthy()
     expect(box.textContent).toContain('Builder picks: a, b')
     expect(box.textContent).toContain('Queued 12')
     expect(box.textContent).not.toContain('Settled one')
     expect(screen.getByText(t.approveButton)).toBeTruthy()
+  })
+  it('a draft stored before risks_dropped lists its risks_settled under the dropped-risks label', async () => {
+    answer(200, {
+      ...pendingDraft,
+      draft: {
+        ...pendingDraft.draft,
+        asked_for: { queued_dropped: [], risks_settled: ['Old risk one', 'Old risk two'] },
+      },
+    })
+    renderPage()
+    const box = await screen.findByTestId('round-drops')
+    expect(box.textContent).toContain(`${t.dropsRisks}Old risk oneOld risk two`)
+    expect(box.textContent).not.toContain(t.dropsQueued)
+    expect(box.textContent).toContain(t.dropsHint)
   })
   it('shows no such box when nothing is dropped, or for a draft stored without the lists', async () => {
     answer(200, pendingDraft)
