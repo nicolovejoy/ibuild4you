@@ -6,25 +6,29 @@ import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 import { briefSizeTable } from '@/lib/rounds/size-table'
 
 const n = (value: number) => value.toLocaleString('en-US')
+// "1 entry", "0 entries", "2 entries": the singular for exactly one.
+const count = (value: number, one: string, many: string) =>
+  `${n(value)} ${value === 1 ? one : many}`
 
 export function rewriteSizeBlock(brief: unknown): string {
   const table = briefSizeTable(brief)
   const lines = [
     '<brief_size>',
-    "Where the current brief's characters are: one line per field, the shipped list also by batch date (newest first). Counted as the size above is counted.",
+    "Where the current brief's characters are: one line per field, the shipped list also by batch date (newest first). Counted the same way as the Current size line in <current_brief>.",
   ]
 
   for (const row of table.rows) {
     if (row.name === 'shipped') {
       const items = table.shipped.reduce((sum, batch) => sum + batch.items, 0)
-      lines.push(`shipped: ${n(row.chars)} (${n(row.count ?? 0)} batches, ${n(items)} items)`)
+      const batches = count(row.count ?? 0, 'batch', 'batches')
+      lines.push(`shipped: ${n(row.chars)} (${batches}, ${count(items, 'item', 'items')})`)
       for (const batch of table.shipped) {
-        lines.push(`  ${batch.date}: ${n(batch.chars)} (${n(batch.items)} items)`)
+        lines.push(`  ${batch.date}: ${n(batch.chars)} (${count(batch.items, 'item', 'items')})`)
       }
     } else if (row.count === null) {
       lines.push(`${row.name}: ${n(row.chars)}`)
     } else {
-      lines.push(`${row.name}: ${n(row.chars)} (${n(row.count)} entries)`)
+      lines.push(`${row.name}: ${n(row.chars)} (${count(row.count, 'entry', 'entries')})`)
     }
   }
 
