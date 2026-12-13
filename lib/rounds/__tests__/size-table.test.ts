@@ -61,6 +61,30 @@ describe('briefSizeTable', () => {
     expect(shipped[1].items).toBe(2)
   })
 
+  it('names a row by the first ten characters of an ISO date, never the rest', () => {
+    const table = briefSizeTable({
+      shipped: [
+        { date: '2026-12-05 first pass for someone', items: ['a'] },
+        { date: '2026-12-05T10:00:00Z', items: ['b'] },
+        { date: '2026-12-05', items: ['c'] },
+      ],
+    })
+    expect(table.shipped.map((s) => s.date)).toEqual(['2026-12-05'])
+    expect(table.shipped[0].items).toBe(3)
+    expect(JSON.stringify(table)).not.toContain('first pass')
+  })
+
+  it('puts a whitespace-only date and a non-string date under (no date)', () => {
+    const { shipped } = briefSizeTable({
+      shipped: [
+        { date: '   ', items: ['a'] },
+        { date: 20261205, items: ['b'] },
+      ],
+    })
+    expect(shipped.map((s) => s.date)).toEqual(['(no date)'])
+    expect(shipped[0].items).toBe(2)
+  })
+
   it('does not count decision provenance', () => {
     const stamped = { ...brief, decisions: [{ ...brief.decisions[0], decided_at: '2026-12-01T00:00:00.000Z', decided_in_session: 'sess-1' }] }
     expect(briefSizeTable(stamped).total).toBe(briefSizeChars(stamped))

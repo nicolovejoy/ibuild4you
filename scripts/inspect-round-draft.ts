@@ -13,8 +13,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { resolveOutFile } from '@/lib/ops/out-file'
-import { draftReportLines, sizeTableLines } from '@/lib/rounds/inspect-report'
-import { briefSizeTable } from '@/lib/rounds/size-table'
+import { briefSectionLines, draftReportLines } from '@/lib/rounds/inspect-report'
 import type { RoundDraft } from '@/lib/rounds/types'
 
 const USAGE = `Usage:
@@ -106,7 +105,7 @@ if (!brief) {
   lines.push(
     `brief ${brief.id}  version ${data.version ?? '-'}  updated_at ${data.updated_at ?? '-'}  (briefs found: ${briefDocs.length})`
   )
-  lines.push(...sizeTableLines(briefSizeTable(data.content)))
+  lines.push(...briefSectionLines(data.content))
 }
 
 mkdirSync(dirname(outFile.path), { recursive: true })

@@ -2,7 +2,7 @@
 // live brief's size table. Counts and numbers only. A brief's or a maker's
 // words never go into a line (see errorLine and the unmatched counts).
 import { pacificDay } from '@/lib/rounds/budget'
-import type { BriefSizeTable } from '@/lib/rounds/size-table'
+import { briefSizeTable, type BriefSizeTable } from '@/lib/rounds/size-table'
 import type { RoundDraft } from '@/lib/rounds/types'
 
 export type DraftMode = 'rewrite' | 'patch' | 'unknown'
@@ -117,4 +117,11 @@ export function sizeTableLines(table: BriefSizeTable): string[] {
   }
   lines.push(line('other', table.other, '  (key names and punctuation)'))
   return lines
+}
+
+// The brief block of the report. A brief document with no content object would
+// otherwise print a table of zeros that reads like a tiny brief.
+export function briefSectionLines(content: unknown): string[] {
+  if (!content || typeof content !== 'object') return ['brief: no content']
+  return sizeTableLines(briefSizeTable(content))
 }

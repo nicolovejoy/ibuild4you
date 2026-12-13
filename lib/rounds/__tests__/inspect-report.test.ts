@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { draftMode, draftReportLines, sizeTableLines } from '@/lib/rounds/inspect-report'
+import { briefSectionLines, draftMode, draftReportLines, sizeTableLines } from '@/lib/rounds/inspect-report'
 import { briefSizeTable } from '@/lib/rounds/size-table'
 import type { RoundDraft } from '@/lib/rounds/types'
 
@@ -110,5 +110,19 @@ describe('sizeTableLines', () => {
   it('says over by how much', () => {
     const table = { total: 22638, budget: 20000, rows: [], shipped: [], other: 0 }
     expect(sizeTableLines(table)[0]).toBe('live brief: 22,638 characters (budget 20,000, over by 2,638)')
+  })
+})
+
+describe('briefSectionLines', () => {
+  it('says there is no content instead of a table of zeros', () => {
+    for (const content of [undefined, null, 'text', 5]) {
+      expect(briefSectionLines(content)).toEqual(['brief: no content'])
+    }
+  })
+
+  it('prints the size table for an object, even an empty one', () => {
+    const lines = briefSectionLines({ problem: 'P' })
+    expect(lines[0]).toMatch(/^live brief: /)
+    expect(briefSectionLines({})[0]).toMatch(/^live brief: /)
   })
 })
