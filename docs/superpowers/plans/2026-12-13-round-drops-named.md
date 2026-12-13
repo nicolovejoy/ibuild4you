@@ -488,3 +488,14 @@ git commit -m "feat: the Review page lists what a round takes out of the brief"
 
 - `docs/changelog.md` entry at session end; a Watch line in `CLAUDE.md`: the first real round that drops a risk shows it under "Open risks dropped (no note settles them)".
 - A pending draft made before the deploy keeps its old email (every departed risk under "Risks settled") until it expires or is redrafted.
+
+## Changed during execution (2026-12-13)
+
+The code differs from the text above in these places. The code is right.
+
+- **Copy.** The whole-branch review showed that "that did not ship" states something a text comparison cannot know: on the repo's real round a queued item shipped under longer wording and a risk was only reworded, and both are named as removed. The strings now say "not found in shipped" and "(a reworded one counts)", the count line ends "Listed below; an item that was only reworded is listed too.", and the Review page has a hint line, `copy.rounds.page.dropsHint`. The exact strings are in `lib/copy.ts`.
+- **Malformed input.** `removedFromBrief` passes on only decision entries with a string topic. `settledRiskTexts` reads notes through `normalizeResolvedRisks`. `makeDraft` reads the settled risks before the model call.
+- **A paste whose `decisions` is not a list** still gets the removed-queued and removed-risks lines.
+- **Old drafts.** A draft stored before this change has no `risks_dropped` key; `roundDrops` reads its `risks_settled` as dropped, so the Review page never says a note settled them.
+
+Not built, for a ruling: the curator is not told to reuse a queued item's text when it ships or to leave a reworded risk in place; and when a note settles part of a risk, nothing checks that the rest (the note's `risks_added`) reaches the next brief.
