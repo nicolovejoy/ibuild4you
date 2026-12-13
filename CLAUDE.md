@@ -102,10 +102,11 @@ Clarity over cleverness: clear and straightforward code, no clever abstractions,
 
 **Round drafts (the app drafts L6's round, Nico approves with one tap).** All seven slices shipped (PRs #326 to #333); code in `lib/rounds/`. Spec: `docs/superpowers/specs/2026-12-03-round-draft-approve-design.md`. Runbook: `docs/runbooks.md`, "Round drafts: the daily check".
 - State: daily check at 14:00 UTC, on for L6 since 2026-12-08. Emergency stop: `scripts/set-round-autodraft.mjs l6-shapes-positions-game off --apply` (Nico runs it).
-- L6 is at conversation 35 (started by hand 2026-12-12), brief 22,638 characters, over the 20,000 budget. The next prep or draft is a whole rewrite (PR #343; spec `docs/superpowers/specs/2026-12-09-round-rewrite-over-budget-design.md`): read its counts and the Decisions dropped list before approving.
+- L6 is at conversation 35 (started by hand 2026-12-12), brief 22,638 characters, over the 20,000 budget. Danny answered it in two sittings on 2026-12-12 (two notes). The 2026-12-13 daily check drafted the first rewrite unprompted and it failed with `rewrite_over_budget` ($0.43, `emailed: 0`); the comms agent then rewrote the brief by hand to an estimated 19,000. Rewrites: PR #343; spec `docs/superpowers/specs/2026-12-09-round-rewrite-over-budget-design.md`.
+- Open: whether the failure email was sent for that run (the cron summary's `emailed` may count approval mails only), and why the curator's rewrite stayed over 20,000 against an aim of 16,000.
 - Rulings (Nico): approval is his yes on scope, for good; a dismissed draft does not come back for the same input; a claimed send that died is mailed once more after 15 minutes, two mails at most; a draft whose store fails four times is lost (`round_draft_store_failed`), no second store; failure email on cron failures only.
-- Not seen yet: an approve from the email's link; the first rewrite draft; `round_cron_done` with `checked: 1` drafting unprompted.
-- Two builder picks fell out of the brief at v74 and are not built (l6-music, 2026-12-12): a larger whole-song level, and larger answer letters at Small and Medium. Ruling (Nico, 2026-12-12): both go back as queued items. Check the rewrite draft's queued list holds both before approving.
+- Not seen yet: an approve from the email's link; a rewrite draft that succeeds.
+- Two builder picks fell out of the brief at v74 and are not built (l6-music, 2026-12-12): a larger whole-song level, and larger answer letters at Small and Medium. Ruling (Nico, 2026-12-12): both go back as queued items. Check the rewritten brief's queued list holds both before importing.
 - Preview checks `scripts/e2e-round-cron.mjs` and `scripts/e2e-round-draft.mjs` need `op run`, so Nico runs them. The curator fixture `lib/rounds/__tests__/fixtures/real-round.ts` is redacted; no real word goes back in.
 - Deferred: the Loop-feedback tool for the reader.
 
