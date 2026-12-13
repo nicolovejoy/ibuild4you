@@ -266,3 +266,17 @@ describe('pastePreview never throws', () => {
     }
   })
 })
+
+describe('pastePreview whole brief with malformed decision entries', () => {
+  // A null entry and an entry with no topic must not throw (a throw would give
+  // no preview at all): they are left out of the comparison, so the live
+  // decisions they do not match are named as removed. Auth is locked and the
+  // paste is stamped, so the server puts it back and it is not named.
+  it.each([
+    ['a null entry', [null]],
+    ['an entry with no topic', [{ decision: 'x' }]],
+  ])('%s: the preview still runs and names the live decisions it leaves out', (_name, decisions) => {
+    const r = pastePreview(wholePaste({ ...liveBrief(), decisions }), liveBrief(), 4)
+    expect(r.lines).toContainEqual({ id: 'rewrite', warn: true, text: copy.brief.wholeRewriteRemoves(['Hosting', 'Billing']) })
+  })
+})
