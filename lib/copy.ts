@@ -350,6 +350,13 @@ export const copy = {
     // A whole "brief" drops a decision by leaving it out, so the preview names them.
     wholeRewriteRemoves: (topics: string[]) =>
       `Whole rewrite: removes ${topics.length} decision${topics.length === 1 ? '' : 's'}: ${topics.map((t) => `"${t}"`).join(', ')}`,
+    // A paste also drops queued items and open risks by leaving them out (or by name).
+    // The preview names them whole; a queued item that moved to shipped, or a risk a
+    // folded note settles, is not listed.
+    removesQueued: (items: string[]) =>
+      `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} that did not ship: ${items.map((t) => `"${t}"`).join(', ')}`,
+    removesRisks: (items: string[]) =>
+      `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles: ${items.map((t) => `"${t}"`).join(', ')}`,
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',

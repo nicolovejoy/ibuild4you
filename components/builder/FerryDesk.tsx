@@ -7,7 +7,7 @@ import { StatusMessage } from '@/components/ui/StatusMessage'
 import { copy } from '@/lib/copy'
 import { parseNextConvoPayload, type SessionMode } from '@/lib/api/import-payload'
 import { pastePreview, type PasteWarnings } from '@/lib/brief/paste-preview'
-import type { BriefContent } from '@/lib/types'
+import type { BriefContent, BriefNote } from '@/lib/types'
 import type { FerryStamp, FerryStamps, StampRecency } from '@/lib/builder/ferry-stamps'
 import type { ImportFollowUp } from '@/lib/builder/import-follow-up'
 import type { WhatsNewBlock } from '@/lib/builder/whats-new'
@@ -21,6 +21,7 @@ type FerryDeskProps = {
   stamps: FerryStamps
   briefVersion: number | null
   briefContent: BriefContent | null // the live brief, for the paste preview; null before it loads or when none
+  unfoldedNotes?: BriefNote[] // notes a stamped paste folds: the risks they settle are not named as removed
   sessionMode?: SessionMode // the project's session_mode; undefined while the project loads
   sessionCount: number | undefined // undefined while sessions load: the line omits it
   pasteValue: string
@@ -105,6 +106,7 @@ export function FerryDesk({
   stamps,
   briefVersion,
   briefContent,
+  unfoldedNotes,
   sessionMode,
   sessionCount,
   pasteValue,
@@ -174,8 +176,8 @@ export function FerryDesk({
 
   // What the pasted payload will change, shown before Import.
   const preview = useMemo(
-    () => pastePreview(pasteValue, briefContent, briefVersion, sessionMode),
-    [pasteValue, briefContent, briefVersion, sessionMode]
+    () => pastePreview(pasteValue, briefContent, briefVersion, sessionMode, unfoldedNotes),
+    [pasteValue, briefContent, briefVersion, sessionMode, unfoldedNotes]
   )
 
   // The lines under the box describe a paste not yet imported. While an import

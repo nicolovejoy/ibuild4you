@@ -3,7 +3,7 @@ import { pastePreview, pastePreviewLines } from '../paste-preview'
 import { applyBriefPatch } from '../patch'
 import { BRIEF_CHAR_BUDGET, BRIEF_WARN_CHARS, briefSizeChars } from '@/lib/agent/brief-size'
 import { copy } from '@/lib/copy'
-import type { BriefContent } from '@/lib/types'
+import type { BriefContent, BriefNote } from '@/lib/types'
 
 const filler = (n: number): string[] =>
   Array.from({ length: n }, (_, i) => `Feature ${String(i + 1).padStart(3, '0')} lorem ipsum dolor sit amet consectetur`)
@@ -278,5 +278,47 @@ describe('pastePreview whole brief with malformed decision entries', () => {
   ])('%s: the preview still runs and names the live decisions it leaves out', (_name, decisions) => {
     const r = pastePreview(wholePaste({ ...liveBrief(), decisions }), liveBrief(), 4)
     expect(r.lines).toContainEqual({ id: 'rewrite', warn: true, text: copy.brief.wholeRewriteRemoves(['Hosting', 'Billing']) })
+  })
+})
+
+describe('pastePreview removed queued items and risks', () => {
+  const live = liveBrief({ queued: ['Add a timer', 'Bigger letters'], open_risks: ['Slow imports', 'Builder picks: a, b'] })
+  const noteStamp = { brief_version: 4, note_ids: ['n1'] }
+  const n1 = { id: 'n1', risks_resolved: [{ text: 'Slow imports', resolution: 'Fine' }] } as unknown as BriefNote
+
+  it('a whole brief names each queued item and unsettled risk it leaves out', () => {
+    const r = pastePreview(wholePaste({ ...live, queued: ['Add a timer'], open_risks: ['Slow imports'] }), live, 4)
+    expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Bigger letters']) })
+    expect(r.lines).toContainEqual({ id: 'removed-risks', warn: true, text: copy.brief.removesRisks(['Builder picks: a, b']) })
+    expect(r.lines.find((l) => l.id === 'removed-risks')?.text).toBe(
+      'Removes 1 open risk that no folded note settles: "Builder picks: a, b"'
+    )
+  })
+  it('a queued item moved to shipped and a risk settled by a stamped note are not named', () => {
+    const next = { ...live, queued: ['Add a timer'], shipped: [{ date: '2026-12-01', items: ['Bigger letters'] }], open_risks: ['Builder picks: a, b'] }
+    const paste = JSON.stringify({ _prep_stamp: noteStamp, brief: next })
+    expect(ids(pastePreview(paste, live, 4, undefined, [n1]).lines)).not.toContain('removed-queued')
+    expect(ids(pastePreview(paste, live, 4, undefined, [n1]).lines)).not.toContain('removed-risks')
+  })
+  it('a note outside the stamp, or an unstamped paste, settles nothing', () => {
+    const next = { ...live, open_risks: ['Builder picks: a, b'] }
+    expect(pastePreview(wholePaste(next), live, 4, undefined, [n1]).lines).toContainEqual(
+      { id: 'removed-risks', warn: true, text: copy.brief.removesRisks(['Slow imports']) })
+    expect(ids(pastePreview(wholePaste(next, false), live, 4, undefined, [n1]).lines)).toContain('removed-risks')
+  })
+  it('a patch that drops by name is named too', () => {
+    const r = pastePreview(patchPaste({ drop: { queued: ['bigger letters'], open_risks: ['builder picks a b'] } }), live, 4)
+    expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Bigger letters']) })
+    expect(r.lines).toContainEqual({ id: 'removed-risks', warn: true, text: copy.brief.removesRisks(['Builder picks: a, b']) })
+  })
+  it('a whole brief with a wrong-typed queued list names every live queued item and does not throw', () => {
+    const r = pastePreview(wholePaste({ ...live, queued: 'x' }), live, 4)
+    expect(r.lines).toContainEqual({ id: 'removed-queued', warn: true, text: copy.brief.removesQueued(['Add a timer', 'Bigger letters']) })
+  })
+  it('adds no warning kind, and the round drafts do not get the lines', () => {
+    const paste = wholePaste({ ...live, queued: [], open_risks: [] })
+    expect(pastePreview(paste, live, 4).warnings?.kinds).toEqual([])
+    expect(ids(pastePreviewLines(paste, live, 4))).not.toContain('removed-queued')
+    expect(ids(pastePreviewLines(paste, live, 4))).not.toContain('removed-risks')
   })
 })
