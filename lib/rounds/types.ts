@@ -38,6 +38,10 @@ export type RewriteSummary = {
   locks_restored: string[]
 }
 
+// The numbers of a rewrite that was refused for its size. Characters, by
+// briefSizeChars; `budget` is BRIEF_CHAR_BUDGET as it stood at the time.
+export type RewriteFailSizes = { size_before: number; size_after: number; budget: number }
+
 // The curator's three memory files, per brief. Fixed names.
 export type MemoryName = 'about' | 'voice' | 'promises'
 export const MEMORY_NAMES: readonly MemoryName[] = ['about', 'voice', 'promises']

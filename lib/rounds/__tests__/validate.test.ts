@@ -222,6 +222,23 @@ describe('a rewrite', () => {
     const r = validateSubmission(base({ input: { ...base().input, brief: overBudgetBrief } }))
     expect(r).toMatchObject({ ok: false, code: 'rewrite_over_budget' })
   })
+  it('an over-budget refusal carries both sizes and the budget as numbers', () => {
+    const r = validateSubmission(base({ input: { ...base().input, brief: overBudgetBrief } }))
+    if (r.ok) throw new Error('expected a refusal')
+    expect(r.sizes).toEqual({
+      size_before: briefSizeChars(overBudgetBrief),
+      size_after: expect.any(Number),
+      budget: BRIEF_CHAR_BUDGET,
+    })
+    expect(r.sizes!.size_after).toBeGreaterThan(BRIEF_CHAR_BUDGET)
+    // The sentence is unchanged and agrees with the number.
+    expect(r.message).toContain(r.sizes!.size_after.toLocaleString('en-US'))
+  })
+  it('a refusal for another reason carries no sizes', () => {
+    const r = validateSubmission(base({ input: { welcome_message: 'Hi', summary_for_builder: 'S' } }))
+    expect(r.ok).toBe(false)
+    expect('sizes' in r).toBe(false)
+  })
   it('refuses an answer with no brief, an empty brief, or a brief_patch', () => {
     for (const input of [
       { welcome_message: 'Hi', summary_for_builder: 'S' },

@@ -13,7 +13,7 @@ import type { BriefContent, PrepStamp } from '@/lib/types'
 import { deriveAskedFor, diffBriefs } from './asked-for'
 import type { CuratorMode } from './curator'
 import { checkMemoryUpdates } from './memory'
-import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate, RewriteCountKey, RewriteSummary } from './types'
+import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate, RewriteCountKey, RewriteFailSizes, RewriteSummary } from './types'
 
 export type RoundValidation =
   | {
@@ -34,6 +34,8 @@ export type RoundValidation =
       code: 'invalid_payload' | 'drop_unmatched' | 'no_welcome' | 'rewrite_over_budget'
       message: string
       unmatched?: Record<string, string[]>
+      // Set only with `rewrite_over_budget`: the sizes behind the message.
+      sizes?: RewriteFailSizes
     }
 
 // The round config fields the model may set besides the welcome. Anything else
@@ -144,6 +146,7 @@ function validateRewrite(args: {
       ok: false,
       code: 'rewrite_over_budget',
       message: `The rewrite is ${sizeAfter.toLocaleString('en-US')} characters, over the budget of ${BRIEF_CHAR_BUDGET.toLocaleString('en-US')}.`,
+      sizes: { size_before: briefSizeChars(liveBrief), size_after: sizeAfter, budget: BRIEF_CHAR_BUDGET },
     }
   }
 
