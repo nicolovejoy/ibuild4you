@@ -43,7 +43,13 @@ vi.mock('../validate', async (orig) => ({
 vi.mock('@/lib/observability/anthropic', () => ({ logAnthropicCall: vi.fn(async () => {}) }))
 
 import { draftRound, STORE_ATTEMPTS, STORE_RETRY_PAUSES_MS } from '../draft'
-import { CURATOR_MODEL, SUBMIT_REWRITE_TOOL, type CuratorClient } from '../curator'
+import {
+  CURATOR_MODEL,
+  SUBMIT_REWRITE_TOOL,
+  buildCuratorSystemPrompt,
+  type CuratorClient,
+} from '../curator'
+import { rewriteSizeBlock } from '../size-prompt'
 import { failedInputKey, pacificDay } from '../budget'
 
 const NOW = new Date('2026-12-03T18:00:00.000Z')
@@ -116,8 +122,15 @@ function toolUse(input: Record<string, unknown>): Anthropic.ContentBlock {
   return { type: 'tool_use', id: 'tu_1', name: 'submit_round', input } as Anthropic.ContentBlock
 }
 
+// The parts of a stream call the tests read.
+type StreamParams = {
+  tools: Anthropic.Tool[]
+  messages: Anthropic.MessageParam[]
+  system?: unknown
+}
+
 function clientReturning(msg: Anthropic.Message) {
-  const stream = vi.fn((params?: { tools: Anthropic.Tool[] }) => {
+  const stream = vi.fn((params?: StreamParams) => {
     void params
     return { finalMessage: async () => msg }
   })
@@ -380,6 +393,9 @@ describe('draftRound: failures before the model', () => {
 
     expect(r.body).toMatchObject({ state: 'pending', reused: false })
     expect(stream.mock.calls[0][0]!.tools[0]).toBe(SUBMIT_REWRITE_TOOL)
+    expect(stream.mock.calls[0][0]!.messages[0].content).toBe(
+      'prep text\n\n' + rewriteSizeBlock(brief)
+    )
     expect(validateSubmission.mock.calls[0][0].mode).toBe('rewrite')
     const d = fake.all('round_drafts')[0]
     expect(d.rewrite).toMatchObject({
@@ -397,6 +413,10 @@ describe('draftRound: failures before the model', () => {
     await run(client)
 
     expect(stream.mock.calls[0][0]!.tools[0].input_schema.properties).toHaveProperty('brief_patch')
+    expect(stream.mock.calls[0][0]!.messages[0].content).toBe('prep text')
+    expect(stream.mock.calls[0][0]!.system).toBe(
+      buildCuratorSystemPrompt({ about: '', voice: '', promises: '' }, 'patch')
+    )
     expect(validateSubmission.mock.calls[0][0].mode).toBe('patch')
     expect(fake.all('round_drafts')[0].rewrite).toBeNull()
     expect(events().find((e) => e.event === 'round_draft_created')).toMatchObject({ mode: 'patch' })

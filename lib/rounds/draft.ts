@@ -15,7 +15,13 @@ import { listVisibleSessions } from '@/lib/sessions/list'
 import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
 import type { BriefContent, PrepStamp } from '@/lib/types'
 import { buildApprovalEmail } from './approval-email'
-import { callCurator, CURATOR_MODEL, type CuratorClient, type CuratorMode } from './curator'
+import {
+  callCurator,
+  curatorUserContent,
+  CURATOR_MODEL,
+  type CuratorClient,
+  type CuratorMode,
+} from './curator'
 import {
   ROUND_DAILY_CALL_CAP,
   RUNNING_LOCK_MS,
@@ -240,7 +246,11 @@ async function makeDraft(
     client: opts.client,
     projectId,
     memory,
-    userContent: prep.userContent,
+    userContent: curatorUserContent({
+      userContent: prep.userContent,
+      brief: prep.currentBrief,
+      mode,
+    }),
     mode,
   })
   if (!curated.ok) {

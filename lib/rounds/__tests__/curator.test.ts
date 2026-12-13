@@ -16,6 +16,7 @@ import {
   buildCuratorSystemPrompt,
   CURATOR_TIMEOUT_MS,
   callCurator,
+  curatorUserContent,
   newCuratorClient,
   type CuratorClient,
   type CuratorStreamOptions,
@@ -23,6 +24,8 @@ import {
 import { NEXT_CONVO_DISCUSSION_CLOSING, NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
 import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 import type { MemoryName } from '../types'
+import { rewriteSizeBlock } from '../size-prompt'
+import { overBudgetBrief } from './fixtures/over-budget'
 
 const EMPTY: Record<MemoryName, string> = { about: '', voice: '', promises: '' }
 
@@ -251,6 +254,44 @@ describe('logging', () => {
     const { client } = fakeClient(message({ stop_reason: 'max_tokens', content: [] }))
     await callCurator(args(client))
     expect(logAnthropicCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the logger it is given, and not the default', async () => {
+    const { client } = fakeClient(message({ content: [toolUse({ brief_patch: {} })] }))
+    const logCall = vi.fn(async () => {})
+    await callCurator({ ...args(client), logCall })
+    expect(logCall).toHaveBeenCalledTimes(1)
+    expect(logCall).toHaveBeenCalledWith(
+      expect.objectContaining({ route: 'round.curate', model: CURATOR_MODEL })
+    )
+    expect(logAnthropicCall).not.toHaveBeenCalled()
+  })
+})
+
+describe('the user message', () => {
+  it('patch mode returns the prep text itself', () => {
+    expect(
+      curatorUserContent({ userContent: 'the prep text', brief: overBudgetBrief, mode: 'patch' })
+    ).toBe('the prep text')
+  })
+
+  it('rewrite mode appends the size block and changes nothing before it', () => {
+    expect(
+      curatorUserContent({ userContent: 'the prep text', brief: overBudgetBrief, mode: 'rewrite' })
+    ).toBe('the prep text\n\n' + rewriteSizeBlock(overBudgetBrief))
+  })
+
+  it('neither system prompt holds the block', () => {
+    const patch = buildCuratorSystemPrompt(EMPTY, 'patch')
+    const rewrite = buildCuratorSystemPrompt(EMPTY, 'rewrite')
+    expect(patch).not.toContain('<brief_size>')
+    expect(rewrite).not.toContain('<brief_size>')
+    const emptyMemory = ['about', 'voice', 'promises']
+      .map((name) => `<${name}>\n(empty: nothing recorded yet)\n</${name}>`)
+      .join('\n')
+    expect(rewrite).toBe(
+      `${CURATOR_REWRITE_PREAMBLE}\n\n${NEXT_CONVO_PROMPT_BODY}\n\n<memory>\n${emptyMemory}\n</memory>`
+    )
   })
 })
 

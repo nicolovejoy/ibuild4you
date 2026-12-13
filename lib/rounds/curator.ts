@@ -5,8 +5,10 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { NEXT_CONVO_PROMPT_BODY } from '@/lib/agent/next-convo-prompt'
 import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
-import { logAnthropicCall } from '@/lib/observability/anthropic'
+import { logAnthropicCall, type LogAnthropicCallParams } from '@/lib/observability/anthropic'
 import { calculateCostUsd, type AnthropicUsage } from '@/lib/observability/anthropic-pricing'
+import type { BriefContent } from '@/lib/types'
+import { rewriteSizeBlock } from './size-prompt'
 import { MEMORY_NAMES, type MemoryName } from './types'
 
 export const CURATOR_MODEL = 'claude-opus-5-5'
@@ -53,6 +55,18 @@ export function buildCuratorSystemPrompt(memory: Record<MemoryName, string>, mod
   }).join('\n')
   const preamble = mode === 'rewrite' ? CURATOR_REWRITE_PREAMBLE : CURATOR_PREAMBLE
   return `${preamble}\n\n${NEXT_CONVO_PROMPT_BODY}\n\n<memory>\n${files}\n</memory>`
+}
+
+// The user message: the prep text, and in rewrite mode the <brief_size> block
+// after it. The block is per brief, so it goes here and not in the system
+// prompt, which stays the same text for every project and round of a mode.
+export function curatorUserContent(args: {
+  userContent: string
+  brief: BriefContent
+  mode: CuratorMode
+}): string {
+  if (args.mode !== 'rewrite') return args.userContent
+  return `${args.userContent}\n\n${rewriteSizeBlock(args.brief)}`
 }
 
 // The tool the curator answers with. Property descriptions follow the prep
@@ -342,8 +356,11 @@ export async function callCurator(args: {
   memory: Record<MemoryName, string>
   userContent: string
   mode?: CuratorMode
+  // The usage logger; the eval passes a no-op so Firestore is never reached.
+  logCall?: (params: LogAnthropicCallParams) => Promise<void>
 }): Promise<CuratorResult> {
   const mode = args.mode ?? 'patch'
+  const logCall = args.logCall ?? logAnthropicCall
   const start = Date.now()
   let msg: Anthropic.Message
   try {
@@ -377,7 +394,7 @@ export async function callCurator(args: {
     cache_creation_input_tokens: msg.usage.cache_creation_input_tokens ?? 0,
   }
   const costUsd = calculateCostUsd(CURATOR_MODEL, usage)
-  await logAnthropicCall({
+  await logCall({
     project_id: args.projectId,
     route: 'round.curate',
     model: CURATOR_MODEL,
