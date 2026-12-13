@@ -367,7 +367,7 @@ git commit -m "feat: eval-round-rewrite, does a rewrite land under the budget"
 
 ## For the owner
 
-Good: the report's last line reads `GOOD: every run validated at or under 20,000.` Each `run N:` line says `validated at` a size, and the line under it shows decisions before and after: a rewrite that landed by dropping decisions in force is not good, whatever the size. Not good: any `FAILED` line. For the comparison the proposal asks for, run the same command with `--runs 3 --table off` (the prompt before this change) and with `--runs 3`, with a different `--out` name each.
+Good: the report's last line reads `GOOD: every run validated at or under 20,000, none with fewer decisions.` Each `run N:` line says `validated at` a size, and the line under it shows decisions before and after: a rewrite that landed by dropping decisions in force is not good, whatever the size. Not good: any `FAILED` line. For the comparison the proposal asks for, run the same command with `--runs 3 --table off` (the prompt before this change) and with `--runs 3`, with a different `--out` name each.
 
 ================
 
@@ -386,3 +386,15 @@ cd /Users/nico/src/ibuild4you && op run --env-file=.env.ops.tpl -- node scripts/
 ```
 
 ================
+
+## Changed during execution (2026-12-13)
+
+The code differs from the task text above in these places. The code is right.
+
+- The block's second line names the `Current size` line in `<current_brief>`; counts are singular for one.
+- The block's last line states the hard limit: `Target: 16,000; over 20,000 the round fails. To cut: at least N, plus whatever the notes and build reports add.`
+- The eval's verdict: a validated run that came back with fewer decisions makes the last line `NOT GOOD`; fewer open risks or queued items get a `CHECK:` line. The good line is `GOOD: every run validated at or under 20,000, none with fewer decisions.`
+- A run with no usage reports `cost unknown` and stops the runs left. The loop is `runEvalLoop` in `lib/rounds/rewrite-eval.ts`.
+- The report header has a `brief weight:` line. The script refuses unknown flags and the `--flag=value` form.
+
+Known limits: the decisions check compares counts, not topics; the invented brief is about a third old shipped batches, so a pass with the table means little unless the run without it does worse.
