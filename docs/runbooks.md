@@ -90,6 +90,12 @@ Emergency stop: the same command with `off --apply`. It takes effect at the next
 op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/inspect-round-draft.ts -- --slug l6-shapes-positions-game
 ```
 
+`scripts/read-conversation.ts` is read-only too, and its file holds the maker's words. For one project (`--project SLUG`) and one conversation (`--conversation N`) it writes the conversation's messages (who wrote, when, the kind and the text), then the brief notes whose `session_id` is that conversation, then the email-only notes (no `session_id`) written between its start and the next conversation's start. Conversation N is the Nth non-archived session in created order, the way the Brief tab counts; a number past the end is refused with the real count. The file stays in `.superpowers/` (git-ignored; `--out` outside a `.superpowers` directory is refused, and the default is `.superpowers/conversation-<slug>-<n>.txt`). Sender names and addresses are not written. Nothing from a message or a note reaches the terminal, not even in an error: stdout says `Wrote <path>: <n> messages, <n> notes, <n> email-only notes.` and a failed read prints only the error's name. Same place to run it from. Run it with:
+
+```
+cd /Users/nico/src/ibuild4you && op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/read-conversation.ts -- --project l6-shapes-positions-game --conversation 35 --out /Users/nico/src/ibuild4you/.superpowers/conversation-l6-shapes-positions-game-35.txt
+```
+
 **Email links.** The Firebase console refuses to save a custom action URL for a non-Hosting project — don't retry it; `rewriteActionLink` is the permanent fix.
 
 **stars-demo.** Namespace and round are hard-wired to `stars-demo`/`r2`; a second tenant or round three generalises those two constants first. The secret is on Production only, so `scripts/smoke-stars-integration.mjs` runs against prod with `--allow-prod`. New Firestore composite indexes build asynchronously (lists 503 for a few minutes after deploy).
