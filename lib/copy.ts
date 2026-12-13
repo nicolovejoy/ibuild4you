@@ -1171,6 +1171,10 @@ export const copy = {
     },
     // The /rounds/<id> page: the approval link's landing page and the review of a draft.
     page: {
+      // The box above the draft that names what approving takes out of the brief.
+      dropsHeading: 'Approving takes these out of the brief',
+      dropsRisks: 'Open risks no note settles',
+      dropsQueued: 'Queued items that did not ship',
       working: 'Applying the round…',
       savedBrief: (v: number) => `The brief is saved as v${v}.`,
       started: (n: number) => `Conversation ${n} is started.`,

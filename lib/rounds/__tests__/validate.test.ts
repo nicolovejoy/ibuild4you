@@ -211,6 +211,18 @@ describe('a rewrite', () => {
     expect(r.locksTouched).toEqual(['Payment'])
     expect(r.askedFor.decisions_dropped).toEqual(['Sounds'])
   })
+  it('a risk the rewrite leaves out is settled when a folded note settles it, dropped otherwise', () => {
+    const input = { ...base().input, brief: { ...rewrittenBrief, open_risks: [] } }
+    const settled = validateSubmission(base({ input, settledRisks: ['Who records the sounds?'] }))
+    if (!settled.ok) throw new Error(settled.message)
+    expect(settled.askedFor.risks_settled).toEqual(['Who records the sounds?'])
+    expect(settled.askedFor.risks_dropped).toEqual([])
+
+    const dropped = validateSubmission(base({ input, settledRisks: [] }))
+    if (!dropped.ok) throw new Error(dropped.message)
+    expect(dropped.askedFor.risks_dropped).toEqual(['Who records the sounds?'])
+    expect(dropped.askedFor.risks_settled).toEqual([])
+  })
   it('a lock the model reworded is restored and named', () => {
     const brief = { ...rewrittenBrief, decisions: [{ topic: 'Payment', decision: 'Any card', locked: true }] }
     const r = validateSubmission(base({ input: { ...base().input, brief } }))

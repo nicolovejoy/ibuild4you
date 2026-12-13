@@ -76,6 +76,33 @@ afterEach(() => {
 })
 
 describe('RoundPage', () => {
+  it('names every dropped risk and queued item above the buttons, past the email cap', async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `Queued ${i + 1}`)
+    answer(200, {
+      ...pendingDraft,
+      draft: {
+        ...pendingDraft.draft,
+        asked_for: {
+          risks_dropped: ['Builder picks: a, b'],
+          queued_dropped: twelve,
+          risks_settled: ['Settled one'],
+        },
+      },
+    })
+    renderPage()
+    const box = await screen.findByTestId('round-drops')
+    expect(box.textContent).toContain(t.dropsHeading)
+    expect(box.textContent).toContain('Builder picks: a, b')
+    expect(box.textContent).toContain('Queued 12')
+    expect(box.textContent).not.toContain('Settled one')
+    expect(screen.getByText(t.approveButton)).toBeTruthy()
+  })
+  it('shows no such box when nothing is dropped, or for a draft stored without the lists', async () => {
+    answer(200, pendingDraft)
+    renderPage()
+    await screen.findByText(t.approveButton)
+    expect(screen.queryByTestId('round-drops')).toBeNull()
+  })
   it('approves on arrival when the router has approve=1, whatever window says', async () => {
     // Back from sign-in: the router already has the new address, window still
     // has the login page's.
