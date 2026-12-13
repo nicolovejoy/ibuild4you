@@ -20,6 +20,7 @@ import {
   parseRuns,
   parseTable,
   runLines,
+  runEvalLoop,
   runRewriteEval,
   summaryLines,
   type RewriteEvalInput,
@@ -30,6 +31,7 @@ import { briefSizeChars } from '@/lib/agent/brief-size'
 import { calculateCostUsd } from '@/lib/observability/anthropic-pricing'
 import type { MemoryName } from '../types'
 import { rewriteSizeBlock } from '../size-prompt'
+import { briefSizeTable } from '../size-table'
 import { overBudgetBrief, rewrittenBrief } from './fixtures/over-budget'
 
 const EMPTY: Record<MemoryName, string> = { about: '', voice: '', promises: '' }
@@ -232,6 +234,11 @@ const n = (value: number) => value.toLocaleString('en-US')
 describe('headerLines', () => {
   const at = '2026-12-13T20:00:00.000Z'
   const size = briefSizeChars(overBudgetBrief)
+  // How much of the invented brief is old shipped batches, which a rewrite may drop.
+  const sizes = briefSizeTable(overBudgetBrief)
+  const chars = (name: string) => sizes.rows.find((r) => r.name === name)!.chars
+  const pct = (part: number) => Math.round((part / sizes.total) * 100)
+  const weight = `brief weight: shipped ${n(chars('shipped'))} characters (${pct(chars('shipped'))}%), decisions ${n(chars('decisions'))} (${pct(chars('decisions'))}%), total ${n(sizes.total)}`
 
   it('with the table on', () => {
     const table = rewriteSizeBlock(overBudgetBrief).length
@@ -239,6 +246,7 @@ describe('headerLines', () => {
       `eval-round-rewrite, ${at}`,
       'model claude-opus-5-5, mode rewrite, size table on',
       `input brief: ${n(size)} characters (budget 20,000, target 16,000), 3 decisions, 0 notes to fold`,
+      weight,
       `size table: ${n(table)} characters, about ${n(Math.ceil(table / 3))} tokens`,
     ])
   })
@@ -248,6 +256,7 @@ describe('headerLines', () => {
       `eval-round-rewrite, ${at}`,
       'model claude-opus-5-5, mode rewrite, size table off',
       `input brief: ${n(size)} characters (budget 20,000, target 16,000), 3 decisions, 0 notes to fold`,
+      weight,
       'size table: not sent',
     ])
   })
@@ -270,7 +279,7 @@ const validatedRun: RewriteEvalRun = {
   validated: true,
   sizeAfter: 15_950,
   counts: {
-    decisions: { before: 3, after: 2 },
+    decisions: { before: 3, after: 3 },
     features: { before: 220, after: 170 },
     open_risks: { before: 1, after: 1 },
     queued: { before: 1, after: 1 },
@@ -315,7 +324,7 @@ describe('runLines', () => {
   it('a validated run', () => {
     expect(runLines(validatedRun)).toEqual([
       "run 1: validated at 15,950 characters (the model's own brief 15,912); stop tool_use; 137 s; input 24,002, output 16,888, cache read 0, cache write 0; $0.43",
-      '  decisions 3 -> 2; features 220 -> 170; open_risks 1 -> 1; queued 1 -> 1; shipped_items 4 -> 4; locks restored 1',
+      '  decisions 3 -> 3; features 220 -> 170; open_risks 1 -> 1; queued 1 -> 1; shipped_items 4 -> 4; locks restored 1',
     ])
   })
 
@@ -361,7 +370,56 @@ describe('summaryLines', () => {
     expect(summaryLines([validatedRun, second])).toEqual([
       '2 runs: 2 validated, 0 failed. Cost $0.88.',
       'Validated sizes: 15,950 to 16,400. Over the 16,000 target: 1.',
-      'GOOD: every run validated at or under 20,000.',
+      'GOOD: every run validated at or under 20,000, none with fewer decisions.',
+    ])
+  })
+
+  it('one run is "1 run"', () => {
+    expect(summaryLines([validatedRun])[0]).toBe('1 run: 1 validated, 0 failed. Cost $0.43.')
+  })
+
+  // Decisions in force may not be dropped: a rewrite that lands by losing
+  // some is not good, whatever its size.
+  it('a validated run with fewer decisions is not good', () => {
+    const lost = {
+      ...validatedRun,
+      run: 2,
+      counts: { ...validatedRun.counts!, decisions: { before: 65, after: 40 } },
+    }
+    expect(summaryLines([validatedRun, lost])).toEqual([
+      '2 runs: 2 validated, 0 failed. Cost $0.86.',
+      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'NOT GOOD: run 2 came back with fewer decisions (65 -> 40).',
+    ])
+  })
+
+  it('names both the failed runs and the runs with fewer decisions', () => {
+    const lost = {
+      ...validatedRun,
+      counts: { ...validatedRun.counts!, decisions: { before: 65, after: 40 } },
+    }
+    expect(summaryLines([lost, overBudgetRun]).at(-1)).toBe(
+      'NOT GOOD: 1 of 2 runs did not validate; run 1 came back with fewer decisions (65 -> 40).'
+    )
+  })
+
+  // Open risks and queued items can leave for good reasons (a settled risk, a
+  // shipped item): a line to read, not a failed verdict.
+  it('fewer open risks or queued items is a CHECK line, and the verdict stays', () => {
+    const fewer = {
+      ...validatedRun,
+      counts: {
+        ...validatedRun.counts!,
+        open_risks: { before: 5, after: 3 },
+        queued: { before: 4, after: 2 },
+      },
+    }
+    expect(summaryLines([fewer])).toEqual([
+      '1 run: 1 validated, 0 failed. Cost $0.43.',
+      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'CHECK: run 1 came back with fewer open_risks (5 -> 3).',
+      'CHECK: run 1 came back with fewer queued (4 -> 2).',
+      'GOOD: every run validated at or under 20,000, none with fewer decisions.',
     ])
   })
 
@@ -407,5 +465,68 @@ describe('summaryLines', () => {
     expect(summaryLines([threw(1), threw(2)])[0]).toBe(
       '2 runs: 0 validated, 2 failed. Cost $0.00, and 2 runs of unknown cost (no usage came back; they may have been paid).'
     )
+  })
+})
+
+describe('runEvalLoop', () => {
+  const threw = (run: number): RewriteEvalRun => ({
+    ...maxTokensRun,
+    run,
+    stopReason: null,
+    usage: null,
+    costUsd: 0,
+    failure: { code: 'model_failed', message: 'model call failed: 401' },
+  })
+
+  it('runs exactly N, calling back after each run', async () => {
+    const made: number[] = []
+    const seen: number[] = []
+    const result = await runEvalLoop({
+      runCount: 3,
+      runOne: async (run) => {
+        made.push(run)
+        return { ...validatedRun, run }
+      },
+      onRun: (runs, stoppedNote) => {
+        seen.push(runs.length)
+        expect(stoppedNote).toBeNull()
+      },
+    })
+    expect(made).toEqual([1, 2, 3])
+    expect(seen).toEqual([1, 2, 3])
+    expect(result.runs.map((r) => r.run)).toEqual([1, 2, 3])
+    expect(result.notRun).toBe(0)
+    expect(result.stoppedNote).toBeNull()
+  })
+
+  it('stops after a run with no usage and says how many were not run', async () => {
+    const made: number[] = []
+    const notes: (string | null)[] = []
+    const result = await runEvalLoop({
+      runCount: 4,
+      runOne: async (run) => {
+        made.push(run)
+        return run === 2 ? threw(run) : { ...validatedRun, run }
+      },
+      onRun: (_runs, stoppedNote) => notes.push(stoppedNote),
+    })
+    expect(made).toEqual([1, 2])
+    expect(result.notRun).toBe(2)
+    expect(result.stoppedNote).toBe(
+      'Stopped after run 2 of 4: the call came back with no usage, so the remaining 2 runs were not made.'
+    )
+    // The report written after the stopping run already carries the note.
+    expect(notes).toEqual([null, result.stoppedNote])
+  })
+
+  it('a last run with no usage stops nothing', async () => {
+    const result = await runEvalLoop({
+      runCount: 2,
+      runOne: async (run) => (run === 2 ? threw(run) : { ...validatedRun, run }),
+      onRun: () => {},
+    })
+    expect(result.runs).toHaveLength(2)
+    expect(result.notRun).toBe(0)
+    expect(result.stoppedNote).toBeNull()
   })
 })

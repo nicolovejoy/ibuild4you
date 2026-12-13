@@ -12,21 +12,31 @@
 //   --out PATH   where to write; must be inside a .superpowers directory
 //                (default .superpowers/eval-round-rewrite.txt)
 //   --dry-run    build the prompt and write the report's header; no model call, no key
+// Any other argument starting with --, and the --flag=value form, is refused.
 //
 // Usage (run from the main checkout; vite-node resolves the @/ alias through vitest.config.ts):
 //   cd /Users/nico/src/ibuild4you && op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/eval-round-rewrite.ts -- --runs 1
-// To use another key, put EVAL_ANTHROPIC_API_KEY= and its op:// reference before
-// op run, as the header of scripts/eval-prep-draft.ts shows.
+//
+// The key. The script reads two variables, in this order:
+//   1. EVAL_ANTHROPIC_API_KEY, when set, is used (it is copied over ANTHROPIC_API_KEY).
+//   2. Otherwise ANTHROPIC_API_KEY.
+// Neither set: it stops before any model call. Through with-prod-env-ro.mjs,
+// ANTHROPIC_API_KEY comes from the local env file, which the wrapper lays over the
+// environment, so a key passed as ANTHROPIC_API_KEY loses to it. To give a key,
+// put EVAL_ANTHROPIC_API_KEY= and its op:// reference in front of op run (op run
+// resolves it; it is not in the local env file, so it survives the wrapper):
+//   cd /Users/nico/src/ibuild4you && EVAL_ANTHROPIC_API_KEY=op://vault/item/field op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/eval-round-rewrite.ts -- --runs 1
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { prepSizeMode } from '@/lib/agent/next-convo-prompt'
-import { flagValue } from '@/lib/ops/args'
+import { flagValue, unknownFlag } from '@/lib/ops/args'
 import { resolveOutFile } from '@/lib/ops/out-file'
 import { newCuratorClient } from '@/lib/rounds/curator'
 import {
   headerLines,
   parseRuns,
   parseTable,
+  runEvalLoop,
   runLines,
   runRewriteEval,
   summaryLines,
@@ -46,6 +56,11 @@ function usage(message?: string): never {
   console.error(USAGE)
   process.exit(1)
 }
+
+// Before anything else: a mistyped flag (--dry-runn) or --table=off would
+// otherwise be ignored, and the eval would run, and be paid for, without it.
+const badFlag = unknownFlag(process.argv.slice(2), ['runs', 'table', 'out', 'dry-run'])
+if (badFlag) usage(badFlag)
 
 // undefined when the flag is absent; a flag with no value is a usage error.
 const arg = (name: string) => {
@@ -86,37 +101,28 @@ function writeReport(runs: RewriteEvalRun[], stoppedNote: string | null) {
   writeFileSync(outPath, lines.join('\n') + '\n')
 }
 
-const runs: RewriteEvalRun[] = []
-let stoppedNote: string | null = null
+let runs: RewriteEvalRun[] = []
 
 if (!dryRun) {
-  // The with-prod-env-ro wrapper lays the local env file over the environment, so
-  // a key passed as ANTHROPIC_API_KEY loses to the local one. EVAL_ANTHROPIC_API_KEY
-  // is not in that file, so it survives the wrapper.
+  // The key's order is in the header: EVAL_ANTHROPIC_API_KEY, then ANTHROPIC_API_KEY.
   if (process.env.EVAL_ANTHROPIC_API_KEY)
     process.env.ANTHROPIC_API_KEY = process.env.EVAL_ANTHROPIC_API_KEY
   if (!process.env.ANTHROPIC_API_KEY) {
     console.error(
-      'No ANTHROPIC_API_KEY (run through op run; see docs/runbooks.md, "Round drafts: a rewrite round").'
+      'No key: set EVAL_ANTHROPIC_API_KEY in front of the command (or ANTHROPIC_API_KEY). See the header of scripts/eval-round-rewrite.ts.'
     )
     process.exit(1)
   }
 
   const client = newCuratorClient()
-  for (let run = 1; run <= runCount; run++) {
-    const result = await runRewriteEval({ client, input, table, run })
-    runs.push(result)
-    // No usage means the call threw. It may never have reached the model (a bad
-    // key, no network), or a timeout mid-stream may still have been paid. Either
-    // way, do not spend more: stop the remaining runs.
-    const stop = result.usage === null && run < runCount
-    if (stop)
-      stoppedNote = `Stopped after run ${run} of ${runCount}: the call came back with no usage, so the remaining runs were not made.`
-    writeReport(runs, stoppedNote)
-    if (stop) break
-  }
+  const result = await runEvalLoop({
+    runCount,
+    runOne: (run) => runRewriteEval({ client, input, table, run }),
+    onRun: writeReport,
+  })
+  runs = result.runs
 } else {
-  writeReport(runs, stoppedNote)
+  writeReport(runs, null)
 }
 
 console.log(`Wrote ${outPath} (${summaryLines(runs)[0]})`)

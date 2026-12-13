@@ -45,7 +45,7 @@ describe('rewriteSizeBlock', () => {
       `  (no date): ${n(day('(no date)'))} (1 item)`,
       'queued: 6 (1 entry)',
       `other: ${n(table.other)} (key names and punctuation)`,
-      `Total: ${n(table.total)}. Target: 16,000. To cut: 0.`,
+      `Total: ${n(table.total)}. Target: 16,000; over 20,000 the round fails. To cut: 0.`,
       '</brief_size>',
     ].join('\n')
     expect(rewriteSizeBlock(brief)).toBe(expected)
@@ -54,7 +54,9 @@ describe('rewriteSizeBlock', () => {
   it('gives the cut for a brief over the target', () => {
     const t = briefSizeChars(overBudgetBrief)
     const all = lines(rewriteSizeBlock(overBudgetBrief))
-    expect(all[all.length - 2]).toBe(`Total: ${n(t)}. Target: 16,000. To cut: ${n(t - 16000)}.`)
+    expect(all[all.length - 2]).toBe(
+      `Total: ${n(t)}. Target: 16,000; over 20,000 the round fails. To cut: at least ${n(t - 16000)}, plus whatever the notes and build reports add.`
+    )
   })
 
   it('never prints a date that is not an ISO date', () => {
@@ -103,6 +105,7 @@ describe('rewriteSizeBlock', () => {
 
   it('says zero to cut at or under the target', () => {
     expect(rewriteSizeBlock(brief)).not.toContain('To cut: -')
-    expect(rewriteSizeBlock({})).toContain('To cut: 0.')
+    expect(rewriteSizeBlock({})).toContain('To cut: 0.\n')
+    expect(rewriteSizeBlock({})).not.toContain('at least')
   })
 })

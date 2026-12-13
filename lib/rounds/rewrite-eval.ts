@@ -8,6 +8,7 @@ import type { AnthropicUsage } from '@/lib/observability/anthropic-pricing'
 import type { BriefContent, BriefNote, PrepStamp } from '@/lib/types'
 import { CURATOR_MODEL, callCurator, curatorUserContent, type CuratorClient } from './curator'
 import { rewriteSizeBlock } from './size-prompt'
+import { briefSizeTable } from './size-table'
 import type { MemoryName, RewriteCountKey, RewriteSummary } from './types'
 import { validateSubmission } from './validate'
 
@@ -185,6 +186,18 @@ export async function runRewriteEval(args: {
   }
 }
 
+// How much of the brief is old shipped batches (which a rewrite may drop) and
+// how much is decisions (which it may not): the eval's result means little if
+// the cut can come from shipped alone.
+function weightLine(brief: BriefContent): string {
+  const table = briefSizeTable(brief)
+  const chars = (name: string) => table.rows.find((r) => r.name === name)?.chars ?? 0
+  const share = (part: number) => (table.total === 0 ? 0 : Math.round((part / table.total) * 100))
+  const shipped = chars('shipped')
+  const decisions = chars('decisions')
+  return `brief weight: shipped ${n(shipped)} characters (${share(shipped)}%), decisions ${n(decisions)} (${share(decisions)}%), total ${n(table.total)}`
+}
+
 // The report's first lines: what was sent.
 export function headerLines(args: {
   input: RewriteEvalInput
@@ -197,6 +210,7 @@ export function headerLines(args: {
     `eval-round-rewrite, ${at}`,
     `model ${CURATOR_MODEL}, mode rewrite, size table ${table ? 'on' : 'off'}`,
     `input brief: ${n(briefSizeChars(input.brief))} characters (budget ${n(BRIEF_CHAR_BUDGET)}, target ${n(BRIEF_WARN_CHARS)}), ${n(decisions)} decisions, ${n(input.notes.length)} notes to fold`,
+    weightLine(input.brief),
   ]
   if (table) {
     const chars = rewriteSizeBlock(input.brief).length
@@ -247,7 +261,10 @@ export function runLines(run: RewriteEvalRun): string[] {
   ]
 }
 
-// The verdict: GOOD only when every run validated.
+// The verdict: GOOD only when every run validated and none came back with
+// fewer decisions (decisions in force may not be dropped). Fewer open risks or
+// queued items can be right (a settled risk, a shipped item), so those get a
+// CHECK line to read and leave the verdict alone.
 export function summaryLines(runs: RewriteEvalRun[]): string[] {
   if (runs.length === 0) return ['0 runs: dry run, no model call.']
   const validated = runs.filter((r) => r.validated)
@@ -263,7 +280,7 @@ export function summaryLines(runs: RewriteEvalRun[]): string[] {
         ? ', and 1 run of unknown cost (no usage came back; it may have been paid)'
         : `, and ${unknown} runs of unknown cost (no usage came back; they may have been paid)`
   const lines = [
-    `${runs.length} runs: ${validated.length} validated, ${failed} failed. Cost $${cost.toFixed(2)}${unknownText}.`,
+    `${runs.length === 1 ? '1 run' : `${runs.length} runs`}: ${validated.length} validated, ${failed} failed. Cost $${cost.toFixed(2)}${unknownText}.`,
   ]
 
   const sizes = validated.map((r) => r.sizeAfter).filter((s): s is number => s !== null)
@@ -276,10 +293,57 @@ export function summaryLines(runs: RewriteEvalRun[]): string[] {
     )
   }
 
+  // A run's text for a list that came back shorter than it went in, or null.
+  const fewer = (r: RewriteEvalRun, key: RewriteCountKey) => {
+    const c = r.counts?.[key]
+    return c && c.after < c.before
+      ? `run ${r.run} came back with fewer ${key} (${n(c.before)} -> ${n(c.after)})`
+      : null
+  }
+  for (const r of validated) {
+    for (const key of ['open_risks', 'queued'] as const) {
+      const text = fewer(r, key)
+      if (text) lines.push(`CHECK: ${text}.`)
+    }
+  }
+
+  const problems: string[] = []
+  if (failed > 0) problems.push(`${failed} of ${runs.length} runs did not validate`)
+  for (const r of validated) {
+    const text = fewer(r, 'decisions')
+    if (text) problems.push(text)
+  }
   lines.push(
-    failed === 0
-      ? `GOOD: every run validated at or under ${n(BRIEF_CHAR_BUDGET)}.`
-      : `NOT GOOD: ${failed} of ${runs.length} runs did not validate.`
+    problems.length === 0
+      ? `GOOD: every run validated at or under ${n(BRIEF_CHAR_BUDGET)}, none with fewer decisions.`
+      : `NOT GOOD: ${problems.join('; ')}.`
   )
   return lines
+}
+
+// The runs, one after another. `onRun` is called after each with every run so
+// far (the script rewrites its report file there, so a killed eval keeps what
+// it paid for). A run with no usage means the call threw: it may never have
+// reached the model (a bad key, no network), or a timeout mid-stream may still
+// have been paid. Either way, do not spend more: the remaining runs are not made.
+export async function runEvalLoop(args: {
+  runCount: number
+  runOne: (run: number) => Promise<RewriteEvalRun>
+  onRun: (runs: RewriteEvalRun[], stoppedNote: string | null) => void
+}): Promise<{ runs: RewriteEvalRun[]; notRun: number; stoppedNote: string | null }> {
+  const { runCount } = args
+  const runs: RewriteEvalRun[] = []
+  for (let run = 1; run <= runCount; run++) {
+    const result = await args.runOne(run)
+    runs.push(result)
+    const notRun = runCount - run
+    if (result.usage === null && notRun > 0) {
+      const left = notRun === 1 ? 'run was' : `${notRun} runs were`
+      const stoppedNote = `Stopped after run ${run} of ${runCount}: the call came back with no usage, so the remaining ${left} not made.`
+      args.onRun(runs, stoppedNote)
+      return { runs, notRun, stoppedNote }
+    }
+    args.onRun(runs, null)
+  }
+  return { runs, notRun: 0, stoppedNote: null }
 }

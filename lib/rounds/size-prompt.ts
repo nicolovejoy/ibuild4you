@@ -2,7 +2,7 @@
 // rewrite round knows what to cut. It holds numbers, the brief's own top-level
 // key names and ISO dates only, never an entry's text. curatorUserContent
 // appends it to the curator's user message in rewrite mode.
-import { BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
+import { BRIEF_CHAR_BUDGET, BRIEF_WARN_CHARS } from '@/lib/agent/brief-size'
 import { briefSizeTable } from '@/lib/rounds/size-table'
 
 const n = (value: number) => value.toLocaleString('en-US')
@@ -35,7 +35,13 @@ export function rewriteSizeBlock(brief: unknown): string {
   lines.push(`other: ${n(table.other)} (key names and punctuation)`)
   // Never negative: a brief at or under the target has nothing to cut.
   const cut = Math.max(0, table.total - BRIEF_WARN_CHARS)
-  lines.push(`Total: ${n(table.total)}. Target: ${n(BRIEF_WARN_CHARS)}. To cut: ${n(cut)}.`)
+  // The cut is a floor: the notes and build reports folded in this round add
+  // characters the table cannot see yet.
+  const cutText =
+    cut === 0 ? '0.' : `at least ${n(cut)}, plus whatever the notes and build reports add.`
+  lines.push(
+    `Total: ${n(table.total)}. Target: ${n(BRIEF_WARN_CHARS)}; over ${n(BRIEF_CHAR_BUDGET)} the round fails. To cut: ${cutText}`
+  )
   lines.push('</brief_size>')
   return lines.join('\n')
 }
