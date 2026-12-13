@@ -49,6 +49,18 @@ describe('briefSizeTable', () => {
     )
   })
 
+  it('uses a date as a row name only when it starts like an ISO date', () => {
+    const { shipped } = briefSizeTable({
+      shipped: [
+        { date: '2026-12-05', items: ['a'] },
+        { date: '', items: ['b'] },
+        { date: 'purple elephants on the moon', items: ['c'] },
+      ],
+    })
+    expect(shipped.map((s) => s.date)).toEqual(['2026-12-05', '(no date)'])
+    expect(shipped[1].items).toBe(2)
+  })
+
   it('does not count decision provenance', () => {
     const stamped = { ...brief, decisions: [{ ...brief.decisions[0], decided_at: '2026-12-01T00:00:00.000Z', decided_in_session: 'sess-1' }] }
     expect(briefSizeTable(stamped).total).toBe(briefSizeChars(stamped))

@@ -42,7 +42,9 @@ function itemsLength(batch: unknown): number {
 
 function batchDate(batch: unknown): string {
   const date = (batch as { date?: unknown } | null)?.date
-  return typeof date === 'string' ? date : NO_DATE
+  // Only an ISO-looking date becomes a row name. Anything else could be words
+  // from the brief, and the script prints numbers and names only.
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(date) ? date : NO_DATE
 }
 
 function shippedByDate(shipped: unknown): ShippedBatchSize[] {
