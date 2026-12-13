@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { briefSectionLines, draftMode, draftReportLines, sizeTableLines } from '@/lib/rounds/inspect-report'
 import { briefSizeTable } from '@/lib/rounds/size-table'
-import type { RoundDraft } from '@/lib/rounds/types'
+import type { RoundDraft, RoundFailCode } from '@/lib/rounds/types'
 
 const failedRewrite: Partial<RoundDraft> = {
   state: 'failed',
@@ -59,6 +59,31 @@ describe('draftReportLines', () => {
     }).join('\n')
     expect(unmatched).not.toContain('private feature')
     expect(unmatched).toMatch(/unmatched\s+features 2/)
+  })
+
+  it('prints the message whole only for the codes known to be safe, and the length for any other', () => {
+    for (const code of ['rewrite_over_budget', 'no_brief', 'no_welcome', 'drop_unmatched', 'model_failed', 'over_budget']) {
+      const text = draftReportLines('d', { ...failedRewrite, error: { code: code as RoundFailCode, message: 'a fixed sentence' } }).join('\n')
+      expect(text).toContain(`error     ${code}: a fixed sentence`)
+    }
+    const unknown = draftReportLines('d', {
+      ...failedRewrite,
+      error: { code: 'brand_new_code' as RoundFailCode, message: 'quoted private words' },
+    }).join('\n')
+    expect(unknown).not.toContain('private')
+    expect(unknown).not.toContain('quoted')
+    expect(unknown).toContain('brand_new_code: (message withheld, 20 characters')
+  })
+
+  it('prints the apply error as its code only, never its message', () => {
+    const failed = draftReportLines('d6', {
+      ...failedRewrite,
+      state: 'apply_failed',
+      apply_error: { code: 'stale_brief', message: 'words from the brief' },
+    }).join('\n')
+    expect(failed).toMatch(/apply_error\s+stale_brief/)
+    expect(failed).not.toContain('words from')
+    expect(draftReportLines('d7', failedRewrite).join('\n')).not.toContain('apply_error')
   })
 
   it('prints a rewrite summary as numbers and never a restored topic', () => {

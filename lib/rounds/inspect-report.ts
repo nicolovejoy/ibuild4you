@@ -34,15 +34,23 @@ function createdLine(createdAt: string | undefined): string {
   return `  created   ${createdAt} (Pacific day ${pacificDay(date)})`
 }
 
-// An invalid_payload message can quote the model's answer, which holds the
-// maker's words, so only its length is printed. Every other code's message is
-// a fixed sentence or an SDK error and prints whole.
+// Codes whose message is a fixed sentence or an SDK error, with no brief or
+// maker words (ruling in docs/superpowers/plans/2026-12-13-round-read-scripts.md).
+// Any other code, invalid_payload included, is withheld: its message can quote
+// the model's answer, which holds the maker's words. A code added later fails closed.
+const SAFE_ERROR_CODES = [
+  'rewrite_over_budget',
+  'no_brief',
+  'no_welcome',
+  'drop_unmatched',
+  'model_failed',
+  'over_budget',
+]
+
 function errorLine(error: NonNullable<RoundDraft['error']>): string {
-  if (error.code === 'invalid_payload') {
-    const length = (error.message ?? '').length
-    return `  error     invalid_payload: (message withheld, ${num(length)} characters; it can quote the answer)`
-  }
-  return `  error     ${error.code}: ${text(error.message)}`
+  if (SAFE_ERROR_CODES.includes(error.code)) return `  error     ${error.code}: ${text(error.message)}`
+  const length = (error.message ?? '').length
+  return `  error     ${error.code}: (message withheld, ${num(length)} characters; it can quote the answer)`
 }
 
 type RewriteCounts = NonNullable<RoundDraft['rewrite']>['counts']
@@ -60,6 +68,9 @@ export function draftReportLines(id: string, draft: Partial<RoundDraft>): string
       if (counts.length > 0) lines.push(`  unmatched ${counts.join(', ')}`)
     }
   }
+
+  // The approve's failure: the code only, a message is never printed.
+  if (draft.apply_error) lines.push(`  apply_error ${text(draft.apply_error.code)}`)
 
   const usage = draft.usage
   lines.push(`  model     ${text(draft.model)}`)

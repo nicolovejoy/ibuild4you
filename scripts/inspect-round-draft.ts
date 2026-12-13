@@ -1,6 +1,6 @@
 // Read-only look at a project's round drafts and its live brief's size, written
 // to a git-ignored file. Prints numbers and names only, never the brief's or a
-// maker's words (an invalid_payload message is withheld; see
+// maker's words (an error message is withheld unless its code is known safe; see
 // lib/rounds/inspect-report.ts). Nothing here writes to Firestore.
 //
 //   --slug S    the project's slug (required)
@@ -12,6 +12,7 @@
 //   op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/inspect-round-draft.ts -- --slug l6-shapes-positions-game
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { flagValue } from '@/lib/ops/args'
 import { resolveOutFile } from '@/lib/ops/out-file'
 import { briefSectionLines, draftReportLines } from '@/lib/rounds/inspect-report'
 import type { RoundDraft } from '@/lib/rounds/types'
@@ -21,15 +22,17 @@ const USAGE = `Usage:
   --limit is a whole number from 1 to 50 (default 5)
   --out must be inside a .superpowers directory (default .superpowers/round-draft-S.txt)`
 
-const arg = (name: string) => {
-  const i = process.argv.indexOf(`--${name}`)
-  return i >= 0 ? process.argv[i + 1] : undefined
-}
-
 function usage(message?: string): never {
   if (message) console.error(message + '\n')
   console.error(USAGE)
   process.exit(1)
+}
+
+// undefined when the flag is absent; a flag with no value is a usage error.
+const arg = (name: string) => {
+  const result = flagValue(process.argv, name)
+  if (!result.ok) usage(result.message)
+  return result.value
 }
 
 // Parse and check every argument before anything touches Firebase.
@@ -75,10 +78,12 @@ const drafts = draftSnap.docs
   .sort((a, b) => (b.data.created_at ?? '').localeCompare(a.data.created_at ?? ''))
   .slice(0, limit)
 
-// 3. Its brief. With several, the one updated last.
+// 3. Its brief. With several, the highest version, as getLatestBriefDoc
+// (lib/api/latest-brief.ts) takes it. That function needs an index-backed
+// orderBy, so the same rule is applied here after a plain read.
 const briefSnap = await db.collection('briefs').where('project_id', '==', projectId).get()
-const briefDocs = [...briefSnap.docs].sort((a, b) =>
-  String(b.data().updated_at ?? '').localeCompare(String(a.data().updated_at ?? ''))
+const briefDocs = [...briefSnap.docs].sort(
+  (a, b) => Number(b.data().version ?? 0) - Number(a.data().version ?? 0)
 )
 const brief = briefDocs[0]
 

@@ -15,7 +15,9 @@
 //   op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/read-conversation.ts -- --project l6-shapes-positions-game --conversation 35
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { flagValue } from '@/lib/ops/args'
 import { resolveOutFile } from '@/lib/ops/out-file'
+import { excludeArchived } from '@/lib/sessions/active'
 import {
   conversationByNumber,
   conversationFileText,
@@ -39,11 +41,9 @@ function usage(message?: string): never {
 // undefined when the flag is absent. A flag with no value, or whose value
 // starts with `--` (the next flag), is a usage error.
 const arg = (name: string) => {
-  const i = process.argv.indexOf(`--${name}`)
-  if (i < 0) return undefined
-  const value = process.argv[i + 1]
-  if (value === undefined || value.startsWith('--')) usage(`--${name} needs a value.`)
-  return value
+  const result = flagValue(process.argv, name)
+  if (!result.ok) usage(result.message)
+  return result.value
 }
 
 // Parse and check every argument before anything touches Firebase.
@@ -92,7 +92,7 @@ try {
   )
   const picked = conversationByNumber(sessions, number)
   if (!picked) {
-    const visible = sessions.filter((s) => s.status !== 'archived').length
+    const visible = excludeArchived(sessions).length
     console.error(`No conversation ${number}: this brief has ${visible} conversations.`)
     process.exit(1)
   }

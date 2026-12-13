@@ -78,3 +78,32 @@ describe('conversationFileText', () => {
     expect(text).not.toContain('Email-only notes written during this conversation:')
   })
 })
+
+describe('a record with no created_at', () => {
+  const none = (id: string) => ({ id }) as unknown as { id: string; created_at: string }
+  it('does not throw when sorting sessions, messages or notes, and sorts the missing one first', () => {
+    const list = conversationByNumber([sessions[1], none('nodate')], 1)
+    expect(list?.session.id).toBe('nodate')
+
+    const message = { role: 'user', content: 'No date line' } as unknown as Parameters<typeof conversationFileText>[0]['messages'][number]
+    const text = conversationFileText({
+      slug: 's',
+      number: 1,
+      total: 1,
+      session: sessions[1],
+      messages: [{ created_at: '2026-12-01T00:00:00.000Z', role: 'user', content: 'Dated line' }, message],
+      notes: { own: [], unattached: [] },
+    })
+    expect(text.indexOf('No date line')).toBeLessThan(text.indexOf('Dated line'))
+
+    const notes = notesForConversation(
+      [
+        { id: 'a', created_at: '2026-12-02T00:00:00.000Z', session_id: 's2' },
+        { ...none('b'), session_id: 's2' },
+      ],
+      sessions[3],
+      null
+    )
+    expect(notes.own.map((note) => note.id)).toEqual(['b', 'a'])
+  })
+})

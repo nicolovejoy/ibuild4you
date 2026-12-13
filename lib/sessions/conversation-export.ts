@@ -20,8 +20,9 @@ export type ExportNote = {
   [field: string]: unknown
 }
 
+// A record with no created_at (an old document) counts as an empty string, so it sorts first.
 const byCreatedAt = <T extends { created_at: string }>(list: T[]): T[] =>
-  [...list].sort((a, b) => a.created_at.localeCompare(b.created_at))
+  [...list].sort((a, b) => (a.created_at ?? '').localeCompare(b.created_at ?? ''))
 
 // Conversation n (1 is the first) among the non-archived sessions by created_at.
 // `next` is the conversation after it, or null for the latest. Null when there
