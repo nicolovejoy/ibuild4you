@@ -34,7 +34,8 @@ export interface RoundCronSummary {
   // Also counts a fresh pending draft that was left waiting, whether or not
   // its approval email was mailed in this run (that mail counts in `emailed`).
   skipped: number
-  emailed: number // approval emails that had never gone and went now
+  emailed: number // approval emails only, that had never gone and went now
+  failure_emailed: number // failure emails that really went (draftRound sends them); not in `emailed`
   errors: number // briefs whose check threw
   deferred: number // briefs not reached within CRON_BUDGET_MS
 }
@@ -56,6 +57,7 @@ export async function runRoundDraftsCron(
     failed: 0,
     skipped: 0,
     emailed: 0,
+    failure_emailed: 0,
     errors: 0,
     deferred: 0,
   }
@@ -175,6 +177,7 @@ async function checkProject(
   const result = await draftRound(db, projectId, { trigger: 'cron', now, client: opts.client })
   if (result.status === 200 && result.body.state === 'failed') {
     summary.failed++
+    if (result.body.failure_emailed === true) summary.failure_emailed++
   } else if (result.status === 200 && result.body.state === 'pending' && !result.body.reused) {
     summary.drafted++
   } else if (result.status === 429) {

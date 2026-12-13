@@ -645,6 +645,79 @@ describe('draftRound: failures after the model', () => {
   })
 })
 
+describe('draftRound: the failure email is accounted for', () => {
+  const eventsNamed = (name: string) => events().filter((e) => e.event === name)
+  const overBudget = () => {
+    buildPrepForProject.mockResolvedValue(prep({ sizeMode: 'over_budget' }))
+    validateSubmission.mockReturnValue({
+      ok: false,
+      code: 'rewrite_over_budget',
+      message: 'x',
+      sizes: SIZES,
+    })
+  }
+
+  it('a sent mail logs round_draft_failure_email_sent and marks the answer', async () => {
+    overBudget()
+    ownerEmails.mockResolvedValue(['a@example.com', 'b@example.com'])
+    const r = await run(answering(rewriteAnswer).client, 'cron')
+    expect(r.body.failure_emailed).toBe(true)
+    expect(eventsNamed('round_draft_failure_email_sent')).toEqual([
+      {
+        event: 'round_draft_failure_email_sent',
+        project_id: 'p1',
+        draft_id: r.body.draft_id,
+        code: 'rewrite_over_budget',
+        recipients: 2,
+      },
+    ])
+  })
+
+  it('a suppressed mail is logged as suppressed, not sent, and not marked', async () => {
+    overBudget()
+    sendRoundEmail.mockResolvedValue('suppressed')
+    const r = await run(answering(rewriteAnswer).client, 'cron')
+    expect('failure_emailed' in r.body).toBe(false)
+    expect(eventsNamed('round_draft_failure_email_sent')).toEqual([])
+    expect(eventsNamed('round_draft_failure_email_suppressed')).toEqual([
+      {
+        event: 'round_draft_failure_email_suppressed',
+        project_id: 'p1',
+        draft_id: r.body.draft_id,
+      },
+    ])
+  })
+
+  it('a send that throws is logged with the draft id and not marked', async () => {
+    overBudget()
+    sendRoundEmail.mockRejectedValue(new Error('Resend error: x'))
+    const r = await run(answering(rewriteAnswer).client, 'cron')
+    expect('failure_emailed' in r.body).toBe(false)
+    expect(eventsNamed('round_draft_failure_email_sent')).toEqual([])
+    expect(eventsNamed('round_draft_failure_email_failed')[0]).toMatchObject({
+      project_id: 'p1',
+      draft_id: r.body.draft_id,
+    })
+  })
+
+  it('a manual press sends nothing, logs no email line, and still logs the sizes', async () => {
+    overBudget()
+    const r = await run(answering(rewriteAnswer).client, 'manual')
+    expect(sendRoundEmail).not.toHaveBeenCalled()
+    expect('failure_emailed' in r.body).toBe(false)
+    expect(
+      events().filter((e) => String(e.event).startsWith('round_draft_failure_email_'))
+    ).toEqual([])
+    expect(failedEvent()).toMatchObject(SIZES)
+  })
+
+  it('no log line of a failed draft holds an address', async () => {
+    overBudget()
+    await run(answering(rewriteAnswer).client, 'cron')
+    expect(logs.join('\n')).not.toContain('@')
+  })
+})
+
 describe('draftRound: reservation', () => {
   it('answers 404 for a project that does not exist', async () => {
     const r = await draftRound(fake.db, 'nope', {

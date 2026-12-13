@@ -484,21 +484,31 @@ async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
     ...(failure.mode ? { mode: failure.mode } : {}),
     ...(failure.sizes ?? {}),
   })
-  if (ctx.trigger === 'cron') await sendFailureEmail(db, projectId, project, failure)
+  const mailed =
+    ctx.trigger === 'cron' &&
+    (await sendFailureEmail(db, projectId, draftRef.id, project, failure)) === 'sent'
   return {
     status: 200,
-    body: { draft_id: draftRef.id, state: 'failed', code: failure.code, message: failure.message },
+    body: {
+      draft_id: draftRef.id,
+      state: 'failed',
+      code: failure.code,
+      message: failure.message,
+      // Only when the mail really went, so the cron can count it.
+      ...(mailed ? { failure_emailed: true } : {}),
+    },
   }
 }
 
 // A send problem is logged and changes nothing: the failed draft is stored and
-// the response is the same.
+// the response is the same. The answer says whether the mail really went.
 async function sendFailureEmail(
   db: Firestore,
   projectId: string,
+  draftId: string,
   project: DocumentData,
   failure: Failure
-) {
+): Promise<'sent' | 'suppressed' | 'failed'> {
   try {
     const to = await ownerEmails(db, projectId)
     const email = buildRoundFailureEmail({
@@ -509,12 +519,25 @@ async function sendFailureEmail(
       unmatched: failure.unmatched,
       sizes: failure.sizes,
     })
-    await sendRoundEmail(to, email)
+    const sent = await sendRoundEmail(to, email)
+    if (sent === 'sent') {
+      log('round_draft_failure_email_sent', {
+        project_id: projectId,
+        draft_id: draftId,
+        code: failure.code,
+        recipients: to.length,
+      })
+    } else {
+      log('round_draft_failure_email_suppressed', { project_id: projectId, draft_id: draftId })
+    }
+    return sent
   } catch (err) {
     log('round_draft_failure_email_failed', {
       project_id: projectId,
+      draft_id: draftId,
       error: err instanceof Error ? err.message : String(err),
     })
+    return 'failed'
   }
 }
 
