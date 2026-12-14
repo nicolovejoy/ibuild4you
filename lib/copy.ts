@@ -1043,6 +1043,9 @@ export const copy = {
       drop_unmatched: 'the drafted round dropped text that is not in the brief',
       no_welcome: 'the drafted round had no welcome message for the maker',
     } satisfies Record<RoundFailCode, string>,
+    // The second paragraph of a rewrite_over_budget failure email. Characters.
+    failureRewriteSizes: (before: number, after: number, budget: number) =>
+      `The brief was ${before.toLocaleString('en-US')} characters before the rewrite and ${after.toLocaleString('en-US')} after it. The budget is ${budget.toLocaleString('en-US')}, so the rewrite is ${(after - budget).toLocaleString('en-US')} over.`,
     // The approval email: what a drafted round asks the owner to approve.
     approval: {
       // One revised decision: the topic, the text it had and the text it gets.

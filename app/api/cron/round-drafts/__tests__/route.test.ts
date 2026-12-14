@@ -17,6 +17,7 @@ const SUMMARY = {
   failed: 0,
   skipped: 1,
   emailed: 0,
+  failure_emailed: 0,
   errors: 0,
   deferred: 0,
 }
@@ -63,11 +64,17 @@ describe('GET /api/cron/round-drafts', () => {
   })
 
   it('200 with the runner summary for the right secret', async () => {
+    const lines: string[] = []
+    vi.spyOn(console, 'log').mockImplementation((line: string) => {
+      lines.push(line)
+    })
     const res = await GET(
       new Request(ROUTE_URL, { headers: { Authorization: 'Bearer test-secret' } })
     )
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual(SUMMARY)
+    const done = lines.map((l) => JSON.parse(l)).find((l) => l.event === 'round_cron_done')
+    expect(done).toMatchObject({ failure_emailed: 0, emailed: 0 })
     expect(mockRun).toHaveBeenCalledTimes(1)
     expect(mockRun.mock.calls[0][0]).toBe(mockDb)
     expect(mockRun.mock.calls[0][1]).toMatchObject({ client: mockClient })

@@ -123,6 +123,7 @@ describe('runRoundDraftsCron', () => {
       failed: 0,
       skipped: 0,
       emailed: 0,
+      failure_emailed: 0,
       errors: 0,
       deferred: 0,
     })
@@ -151,6 +152,26 @@ describe('runRoundDraftsCron', () => {
     expect(summary.failed).toBe(1)
     expect(summary.drafted).toBe(0)
     expect(summary.errors).toBe(0)
+  })
+
+  it('counts a failure email that went, apart from approval emails', async () => {
+    seedProject('p1')
+    mockDraftRound.mockResolvedValue({
+      status: 200,
+      body: { state: 'failed', code: 'rewrite_over_budget', failure_emailed: true },
+    })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(summary).toMatchObject({ failed: 1, failure_emailed: 1, emailed: 0 })
+  })
+
+  it('a failed draft whose email did not go is not counted as told', async () => {
+    seedProject('p1')
+    mockDraftRound.mockResolvedValue({
+      status: 200,
+      body: { state: 'failed', code: 'model_failed' },
+    })
+    const summary = await runRoundDraftsCron(fake.db, { now: NOW, client })
+    expect(summary).toMatchObject({ failed: 1, failure_emailed: 0 })
   })
 
   it('a fresh pending draft with an unsent email is mailed and not redrafted', async () => {

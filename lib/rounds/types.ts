@@ -38,6 +38,10 @@ export type RewriteSummary = {
   locks_restored: string[]
 }
 
+// The numbers of a rewrite that was refused for its size. Characters, by
+// briefSizeChars; `budget` is BRIEF_CHAR_BUDGET as it stood at the time.
+export type RewriteFailSizes = { size_before: number; size_after: number; budget: number }
+
 // The curator's three memory files, per brief. Fixed names.
 export type MemoryName = 'about' | 'voice' | 'promises'
 export const MEMORY_NAMES: readonly MemoryName[] = ['about', 'voice', 'promises']
@@ -144,7 +148,14 @@ export interface RoundDraft {
   // Topics of locked decisions the patch touched; the server keeps the locks.
   locks_touched: string[]
   result: RoundResult | null
-  error: { code: RoundFailCode; message: string; unmatched?: Record<string, string[]> } | null
+  // `sizes` is set only for `rewrite_over_budget`; a draft stored before
+  // 2026-12-13 has the size only in `message`.
+  error: {
+    code: RoundFailCode
+    message: string
+    unmatched?: Record<string, string[]>
+    sizes?: RewriteFailSizes
+  } | null
   // Written by approve. A draft stored before the approve slice has none of
   // the three: read a missing one as null.
   // When the current claim was taken (state `applying`).

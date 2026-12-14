@@ -35,6 +35,38 @@ describe('buildRoundFailureEmail', () => {
     expect(text).toContain('the brief is over its size budget')
   })
 
+  it('gives both sizes and the budget for rewrite_over_budget', () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '')
+    const { text } = buildRoundFailureEmail({
+      ...base,
+      code: 'rewrite_over_budget',
+      message: 'x',
+      sizes: { size_before: 22638, size_after: 21400, budget: 20000 },
+    })
+    expect(text).toContain(
+      'The brief was 22,638 characters before the rewrite and 21,400 after it. The budget is 20,000, so the rewrite is 1,400 over.'
+    )
+    // Reason first, sizes second, link last.
+    const parts = text.split('\n\n')
+    expect(parts).toHaveLength(3)
+    expect(parts[0]).toContain('the rewritten brief was still over the size budget')
+    expect(parts[2]).toBe('https://ibuild4you.com/projects/shapes-game?tab=brief')
+  })
+
+  it('says nothing about sizes when it has none, or for another code', () => {
+    const none = buildRoundFailureEmail({ ...base, code: 'rewrite_over_budget', message: 'x' })
+    const other = buildRoundFailureEmail({
+      ...base,
+      code: 'model_failed',
+      message: 'x',
+      sizes: { size_before: 1, size_after: 2, budget: 3 },
+    })
+    for (const { text } of [none, other]) {
+      expect(text.split('\n\n')).toHaveLength(2)
+      expect(text).not.toMatch(/undefined|NaN|characters/)
+    }
+  })
+
   it('lists each unmatched drop text for drop_unmatched', () => {
     const { text, html } = buildRoundFailureEmail({
       ...base,
@@ -53,6 +85,7 @@ describe('buildRoundFailureEmail', () => {
     const codes: RoundFailCode[] = [
       'no_brief',
       'over_budget',
+      'rewrite_over_budget',
       'model_failed',
       'invalid_payload',
       'drop_unmatched',

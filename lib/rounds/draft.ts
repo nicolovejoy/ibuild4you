@@ -28,7 +28,7 @@ import { ownerEmails } from './owners'
 import { buildRoundFailureEmail } from './failure-email'
 import { sendApprovalEmail } from './send-approval'
 import { sendRoundEmail } from './send-email'
-import type { RoundDraft, RoundFailCode, RoundNextStep } from './types'
+import type { RewriteFailSizes, RoundDraft, RoundFailCode, RoundNextStep } from './types'
 import { validateSubmission } from './validate'
 
 export type DraftResult = { status: 200 | 404 | 409 | 429; body: Record<string, unknown> }
@@ -69,6 +69,10 @@ type Failure = {
   code: RoundFailCode
   message: string
   unmatched?: Record<string, string[]>
+  // Unset when the failure came before the mode was decided: `no_brief`.
+  mode?: CuratorMode
+  // Set only for `rewrite_over_budget`.
+  sizes?: RewriteFailSizes
   // Set only when the curator was called.
   usage?: AnthropicUsage | null
   costUsd?: number
@@ -239,6 +243,7 @@ async function makeDraft(
     return recordFailure(ctx, {
       code: 'model_failed',
       message: curated.message,
+      mode,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -262,6 +267,7 @@ async function makeDraft(
     return recordFailure(ctx, {
       code: 'invalid_payload',
       message: `The answer could not be checked: ${err instanceof Error ? err.message : String(err)}`,
+      mode,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -271,6 +277,8 @@ async function makeDraft(
       code: checked.code,
       message: checked.message,
       unmatched: checked.unmatched,
+      mode,
+      sizes: checked.sizes,
       usage: curated.usage,
       costUsd: curated.costUsd,
     })
@@ -450,6 +458,7 @@ async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
       code: failure.code,
       message: failure.message,
       ...(failure.unmatched ? { unmatched: failure.unmatched } : {}),
+      ...(failure.sizes ? { sizes: failure.sizes } : {}),
     },
   }
   const draftRef = db.collection('round_drafts').doc()
@@ -471,22 +480,35 @@ async function recordFailure(ctx: Ctx, failure: Failure): Promise<DraftResult> {
     draft_id: draftRef.id,
     code: failure.code,
     cost_usd: draft.cost_usd,
+    // Left out when not known: a missing number must not read as zero.
+    ...(failure.mode ? { mode: failure.mode } : {}),
+    ...(failure.sizes ?? {}),
   })
-  if (ctx.trigger === 'cron') await sendFailureEmail(db, projectId, project, failure)
+  const mailed =
+    ctx.trigger === 'cron' &&
+    (await sendFailureEmail(db, projectId, draftRef.id, project, failure)) === 'sent'
   return {
     status: 200,
-    body: { draft_id: draftRef.id, state: 'failed', code: failure.code, message: failure.message },
+    body: {
+      draft_id: draftRef.id,
+      state: 'failed',
+      code: failure.code,
+      message: failure.message,
+      // Only when the mail really went, so the cron can count it.
+      ...(mailed ? { failure_emailed: true } : {}),
+    },
   }
 }
 
 // A send problem is logged and changes nothing: the failed draft is stored and
-// the response is the same.
+// the response is the same. The answer says whether the mail really went.
 async function sendFailureEmail(
   db: Firestore,
   projectId: string,
+  draftId: string,
   project: DocumentData,
   failure: Failure
-) {
+): Promise<'sent' | 'suppressed' | 'failed'> {
   try {
     const to = await ownerEmails(db, projectId)
     const email = buildRoundFailureEmail({
@@ -495,13 +517,27 @@ async function sendFailureEmail(
       code: failure.code,
       message: failure.message,
       unmatched: failure.unmatched,
+      sizes: failure.sizes,
     })
-    await sendRoundEmail(to, email)
+    const sent = await sendRoundEmail(to, email)
+    if (sent === 'sent') {
+      log('round_draft_failure_email_sent', {
+        project_id: projectId,
+        draft_id: draftId,
+        code: failure.code,
+        recipients: to.length,
+      })
+    } else {
+      log('round_draft_failure_email_suppressed', { project_id: projectId, draft_id: draftId })
+    }
+    return sent
   } catch (err) {
     log('round_draft_failure_email_failed', {
       project_id: projectId,
+      draft_id: draftId,
       error: err instanceof Error ? err.message : String(err),
     })
+    return 'failed'
   }
 }
 
