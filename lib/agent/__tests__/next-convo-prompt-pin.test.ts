@@ -15,6 +15,9 @@ import type { BriefContent, BriefNote, BuildReport } from '@/lib/types'
 // them (the round curator drops the closing discussion paragraph); this test
 // is what proves the split changed nothing. If you edit the prompt on purpose,
 // recompute the hashes and say so in the PR.
+// Recomputed 2026-12-14 for the budget going from 20,000 to 30,000: the text
+// differs only in that number (same lengths; the new text with 30,000 put back
+// to 20,000 hashes to the old pins).
 // =============================================================================
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -42,9 +45,9 @@ const note: BriefNote = {
 }
 
 const PIN_SYSTEM_LENGTH = 18789
-const PIN_SYSTEM_SHA = '19b977988579108a0f55c146431a532868d2cc6e70030ed4d8322c0e2655e0c3'
+const PIN_SYSTEM_SHA = '81fd6d61c26d9013358bb3a9b53102895e53419c76994e5a8482f9973daff893'
 const PIN_PROMPT_LENGTH = 19857
-const PIN_PROMPT_SHA = '9eee211e4ca509a2c0fc448be68ec93ae9502d60e9762612c1abf1368dfe36f0'
+const PIN_PROMPT_SHA = '59680dcac47a688c5e4c7e21f23b0d8a139345423b6e6dcf77edf7157008631d'
 
 describe('next-convo prep pin', () => {
   it('NEXT_CONVO_SYSTEM_PROMPT is unchanged', () => {
@@ -90,7 +93,7 @@ const report: BuildReport = {
 
 // Taken on the code before the tail blocks were split into shared renderers.
 const PIN_USER_REPORTS_LENGTH = 917
-const PIN_USER_REPORTS_SHA = '8bb4bad9044a69a49679dfc018e2abdd2c83c8d4b7b16a88c33a75133baf04f7'
+const PIN_USER_REPORTS_SHA = '18c89f8b4fc16852a74edd9657323dc9870292518329a9e92eaa31ff9f199ecd'
 
 describe('next-convo user content pin', () => {
   it('buildNextConvoUserContent with no brief, a note and a report is unchanged', () => {

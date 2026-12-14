@@ -24,8 +24,8 @@ const liveBrief = (over: Partial<BriefContent> = {}): BriefContent => ({
 })
 
 // Sizes found by measuring, pinned by the guard test below.
-const JUST_UNDER_WARN = 296 // briefSizeChars just under 16,000
-const OVER_BUDGET = 373 // briefSizeChars over 20,000
+const JUST_UNDER_WARN = 447 // briefSizeChars just under 24,000
+const OVER_BUDGET = 562 // briefSizeChars over 30,000
 const nearBrief = () => liveBrief({ features: filler(JUST_UNDER_WARN) })
 
 const stamp = { brief_version: 4, note_ids: [] as string[] }

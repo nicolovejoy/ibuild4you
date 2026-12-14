@@ -1,5 +1,6 @@
 import { RequireSignIn } from '@/components/dashboard/RequireSignIn'
 import { PayloadDoc } from '@/components/payload-doc'
+import { BRIEF_CHAR_BUDGET } from '@/lib/agent/brief-size'
 
 // Annotated descriptor for the "next-convo" payload — the JSON you paste into a
 // project's Brief tab to update its brief and steer the next session. Mirrors
@@ -47,7 +48,7 @@ const NOTES = [
   'session_opener is accepted as a legacy alias for welcome_message — prefer welcome_message.',
   'shipped is dated batches of what has gone out; queued is what is next and not yet built. additional_context stays for background that is neither.',
   'Preserve prior brief content and decisions unless the conversation explicitly contradicts or reverses them. In a whole "brief", anything left out is gone.',
-  'The prep asks for a whole "brief" when the brief is over 20,000 characters or has no content yet, or when the builder asks for a compaction; otherwise a "brief_patch".',
+  `The prep asks for a whole "brief" when the brief is over ${BRIEF_CHAR_BUDGET.toLocaleString('en-US')} characters or has no content yet, or when the builder asks for a compaction; otherwise a "brief_patch".`,
 ]
 
 export default function NextConversationPayloadPage() {

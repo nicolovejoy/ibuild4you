@@ -1,6 +1,6 @@
 // Does a rewrite round land under the budget? Runs the round curator in rewrite
 // mode on an invented over-budget brief (lib/rounds/__tests__/fixtures/grown-round.ts,
-// about 22,600 characters, two notes to fold) through the real prompt and the
+// about 33,500 characters, two notes to fold) through the real prompt and the
 // real check a draft goes through, and writes per run the size reached, whether
 // it validated, the stop reason, tokens and cost to a git-ignored file.
 //

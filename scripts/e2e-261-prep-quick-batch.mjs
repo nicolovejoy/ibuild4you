@@ -47,7 +47,7 @@ ok('prep copied', !!text, `${text.length} chars`)
 const briefBlock = text.match(/<current_brief version=[\s\S]*?<\/current_brief>/)?.[0] || ''
 ok('brief block present', !!briefBlock)
 ok('brief block carries no stamp field', !/decided_in_session|decided_at|revised_in_session|revised_at/.test(briefBlock))
-ok('size line says spacing does not count', /Current size: [\d,]+ characters \(budget 20,000\)\. The size is counted without spacing and line breaks/.test(briefBlock))
+ok('size line says spacing does not count', /Current size: [\d,]+ characters \(budget 30,000\)\. The size is counted without spacing and line breaks/.test(briefBlock))
 ok('schema example has no stamp key', !/"decided_in_session"\s*:/.test(text))
 ok('rule: do not write the stamps', /Do not write `decided_in_session`/.test(text))
 ok('guide: leave the stamps out', /Leave out decided_in_session/.test(text))

@@ -158,7 +158,7 @@ describe('runRewriteEval', () => {
     expect(result.modelBriefChars).toBe(briefSizeChars(rewrittenBrief))
     // The locked Payment decision is put back, so the saved brief is larger.
     expect(result.sizeAfter).not.toBeNull()
-    expect(result.sizeAfter!).toBeLessThanOrEqual(20000)
+    expect(result.sizeAfter!).toBeLessThanOrEqual(30000)
     expect(result.sizeAfter!).toBeGreaterThan(result.modelBriefChars!)
     expect(result.locksRestored).toBe(1)
     expect(result.counts!.decisions).toEqual({ before: 3, after: 2 })
@@ -245,7 +245,7 @@ describe('headerLines', () => {
     expect(headerLines({ input, table: true, at })).toEqual([
       `eval-round-rewrite, ${at}`,
       'model claude-opus-5-5, mode rewrite, size table on',
-      `input brief: ${n(size)} characters (budget 20,000, target 16,000), 3 decisions, 0 notes to fold`,
+      `input brief: ${n(size)} characters (budget 30,000, target 24,000), 3 decisions, 0 notes to fold`,
       weight,
       `size table: ${n(table)} characters, about ${n(Math.ceil(table / 3))} tokens`,
     ])
@@ -255,7 +255,7 @@ describe('headerLines', () => {
     expect(headerLines({ input, table: false, at })).toEqual([
       `eval-round-rewrite, ${at}`,
       'model claude-opus-5-5, mode rewrite, size table off',
-      `input brief: ${n(size)} characters (budget 20,000, target 16,000), 3 decisions, 0 notes to fold`,
+      `input brief: ${n(size)} characters (budget 30,000, target 24,000), 3 decisions, 0 notes to fold`,
       weight,
       'size table: not sent',
     ])
@@ -275,9 +275,9 @@ const validatedRun: RewriteEvalRun = {
   stopReason: 'tool_use',
   usage: usage(16_888),
   costUsd: 0.43,
-  modelBriefChars: 15_912,
+  modelBriefChars: 23_912,
   validated: true,
-  sizeAfter: 15_950,
+  sizeAfter: 23_950,
   counts: {
     decisions: { before: 3, after: 3 },
     features: { before: 220, after: 170 },
@@ -295,14 +295,14 @@ const overBudgetRun: RewriteEvalRun = {
   stopReason: 'tool_use',
   usage: usage(17_000),
   costUsd: 0.44,
-  modelBriefChars: 20_003,
+  modelBriefChars: 30_003,
   validated: false,
   sizeAfter: null,
   counts: null,
   locksRestored: 0,
   failure: {
     code: 'rewrite_over_budget',
-    message: 'The rewrite is 20,003 characters, over the budget of 20,000.',
+    message: 'The rewrite is 30,003 characters, over the budget of 30,000.',
   },
 }
 
@@ -323,14 +323,14 @@ const maxTokensRun: RewriteEvalRun = {
 describe('runLines', () => {
   it('a validated run', () => {
     expect(runLines(validatedRun)).toEqual([
-      "run 1: validated at 15,950 characters (the model's own brief 15,912); stop tool_use; 137 s; input 24,002, output 16,888, cache read 0, cache write 0; $0.43",
+      "run 1: validated at 23,950 characters (the model's own brief 23,912); stop tool_use; 137 s; input 24,002, output 16,888, cache read 0, cache write 0; $0.43",
       '  decisions 3 -> 3; features 220 -> 170; open_risks 1 -> 1; queued 1 -> 1; shipped_items 4 -> 4; locks restored 1',
     ])
   })
 
   it('a run over budget', () => {
     expect(runLines(overBudgetRun)).toEqual([
-      "run 2: FAILED rewrite_over_budget: The rewrite is 20,003 characters, over the budget of 20,000. (the model's own brief 20,003); stop tool_use; 140 s; input 24,002, output 17,000, cache read 0, cache write 0; $0.44",
+      "run 2: FAILED rewrite_over_budget: The rewrite is 30,003 characters, over the budget of 30,000. (the model's own brief 30,003); stop tool_use; 140 s; input 24,002, output 17,000, cache read 0, cache write 0; $0.44",
     ])
   })
 
@@ -360,17 +360,17 @@ describe('summaryLines', () => {
   it('some runs failed', () => {
     expect(summaryLines([validatedRun, overBudgetRun, maxTokensRun])).toEqual([
       '3 runs: 1 validated, 2 failed. Cost $1.61.',
-      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'Validated sizes: 23,950 to 23,950. Over the 24,000 target: 0.',
       'NOT GOOD: 2 of 3 runs did not validate.',
     ])
   })
 
   it('every run validated', () => {
-    const second = { ...validatedRun, run: 2, sizeAfter: 16_400, costUsd: 0.45 }
+    const second = { ...validatedRun, run: 2, sizeAfter: 24_400, costUsd: 0.45 }
     expect(summaryLines([validatedRun, second])).toEqual([
       '2 runs: 2 validated, 0 failed. Cost $0.88.',
-      'Validated sizes: 15,950 to 16,400. Over the 16,000 target: 1.',
-      'GOOD: every run validated at or under 20,000, none with fewer decisions.',
+      'Validated sizes: 23,950 to 24,400. Over the 24,000 target: 1.',
+      'GOOD: every run validated at or under 30,000, none with fewer decisions.',
     ])
   })
 
@@ -388,7 +388,7 @@ describe('summaryLines', () => {
     }
     expect(summaryLines([validatedRun, lost])).toEqual([
       '2 runs: 2 validated, 0 failed. Cost $0.86.',
-      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'Validated sizes: 23,950 to 23,950. Over the 24,000 target: 0.',
       'NOT GOOD: run 2 came back with fewer decisions (65 -> 40).',
     ])
   })
@@ -416,10 +416,10 @@ describe('summaryLines', () => {
     }
     expect(summaryLines([fewer])).toEqual([
       '1 run: 1 validated, 0 failed. Cost $0.43.',
-      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'Validated sizes: 23,950 to 23,950. Over the 24,000 target: 0.',
       'CHECK: run 1 came back with fewer open_risks (5 -> 3).',
       'CHECK: run 1 came back with fewer queued (4 -> 2).',
-      'GOOD: every run validated at or under 20,000, none with fewer decisions.',
+      'GOOD: every run validated at or under 30,000, none with fewer decisions.',
     ])
   })
 
@@ -448,7 +448,7 @@ describe('summaryLines', () => {
     }
     expect(summaryLines([validatedRun, threw])).toEqual([
       '2 runs: 1 validated, 1 failed. Cost $0.43, and 1 run of unknown cost (no usage came back; it may have been paid).',
-      'Validated sizes: 15,950 to 15,950. Over the 16,000 target: 0.',
+      'Validated sizes: 23,950 to 23,950. Over the 24,000 target: 0.',
       'NOT GOOD: 1 of 2 runs did not validate.',
     ])
   })

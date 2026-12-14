@@ -815,9 +815,9 @@ describe('FerryDesk warnings before the press', () => {
     })
     expect(screen.getByTestId('paste-ignored-fields').className).toContain('text-amber-700')
     cleanup()
-    // 300 filler features put the saved brief over the 16,000 warn line.
+    // 500 filler features put the saved brief over the 24,000 warn line.
     renderDesk({
-      briefContent: liveBrief({ features: filler(300) }),
+      briefContent: liveBrief({ features: filler(500) }),
       pasteValue: stampedPatch({ features: ['x'] }),
     })
     expect(screen.getByTestId('paste-size').className).toContain('text-amber-700')

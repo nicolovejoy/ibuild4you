@@ -323,7 +323,7 @@ describe("Brief tab: copy what's new", () => {
 
   it('is off and asks for the full prep when the brief is over budget', async () => {
     setWhatsNewAnswers({ reports: noReports, notes: [aNote] })
-    answers['/api/briefs'] = { version: 3, content: { problem: 'x'.repeat(20001) } }
+    answers['/api/briefs'] = { version: 3, content: { problem: 'x'.repeat(30001) } }
     renderView()
     expect(await screen.findByText(copy.brief.whatsNewBlocked.over_budget)).toBeTruthy()
     expect((await whatsNewButton()).disabled).toBe(true)

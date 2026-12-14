@@ -202,9 +202,9 @@ describe('curation prep (#229)', () => {
     expect(p).not.toMatch(/^User: /m)
   })
 
-  it('prep states the 20000 char budget and the current brief size', () => {
+  it('prep states the 30000 char budget and the current brief size', () => {
     const p = buildNextConvoPrompt(input)
-    expect(p).toContain('20,000')
+    expect(p).toContain('30,000')
     expect(p).toContain(`Current size: ${JSON.stringify(brief).length.toLocaleString('en-US')} characters`)
     expect(buildNextConvoPrompt(emptyInput)).toContain('Current size: 0 characters')
   })
@@ -432,10 +432,10 @@ describe('prepModeLine', () => {
   })
 
   it.each([
-    [15_999, UNDER],
-    [16_000, CLOSE],
-    [20_000, CLOSE],
-    [20_001, OVER],
+    [23_999, UNDER],
+    [24_000, CLOSE],
+    [30_000, CLOSE],
+    [30_001, OVER],
   ])('at %i characters', (chars, line) => {
     const b = briefOfSize(chars)
     expect(briefSizeChars(b)).toBe(chars)
@@ -443,12 +443,12 @@ describe('prepModeLine', () => {
   })
 
   it('measures without the decision provenance stamps, as the size line does', () => {
-    const b = briefOfSize(15_900)
+    const b = briefOfSize(23_900)
     b.decisions = [
       { topic: 'T', decision: 'D', decided_in_session: 's'.repeat(500), decided_at: '2026-10-12T00:00:00.000Z' },
     ]
-    // The stamps would push it past 16,000 if they counted; the stripped brief is under.
-    expect(JSON.stringify(b).length).toBeGreaterThan(16_000)
+    // The stamps would push it past 24,000 if they counted; the stripped brief is under.
+    expect(JSON.stringify(b).length).toBeGreaterThan(24_000)
     expect(prepModeLine(b)).toBe(UNDER)
   })
 })
@@ -457,7 +457,7 @@ describe('the mode line in the <current_brief> block', () => {
   const lineIn = (content: string) => content.split('<current_brief')[1].split('</current_brief>')[0]
 
   it('sits directly under the size sentence', () => {
-    const content = buildNextConvoUserContent({ ...emptyInput, currentBrief: briefOfSize(20_001), stamp: { brief_version: 3, note_ids: [] } })
+    const content = buildNextConvoUserContent({ ...emptyInput, currentBrief: briefOfSize(30_001), stamp: { brief_version: 3, note_ids: [] } })
     expect(lineIn(content)).toMatch(/does not add to it\.\nOver budget: this round, send the whole "brief", rewritten and trimmed to fit\.\n\{/)
   })
 

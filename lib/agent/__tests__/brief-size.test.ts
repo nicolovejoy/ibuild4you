@@ -12,20 +12,24 @@ describe('briefSizeWarning', () => {
   // JSON.stringify({ problem: 'x'.repeat(n) }) is n + 14 chars.
   const sized = (chars: number) => ({ problem: 'x'.repeat(chars - 14) })
 
-  it('has a 20,000-char budget', () => {
-    expect(BRIEF_CHAR_BUDGET).toBe(20000)
+  it('has a 30,000-char budget', () => {
+    expect(BRIEF_CHAR_BUDGET).toBe(30000)
   })
 
-  it('is null below 16000 chars', () => {
-    expect(briefSizeWarning(sized(15_999))).toBeNull()
+  it('is null below 24000 chars', () => {
+    expect(briefSizeWarning(sized(23_999))).toBeNull()
   })
 
-  it('warns at 16000 chars', () => {
-    expect(briefSizeWarning(sized(16_000))).toMatch(/close to/i)
+  it('warns at 24000 chars', () => {
+    expect(briefSizeWarning(sized(24_000))).toMatch(/close to/i)
   })
 
-  it('gives the over-budget line above 20000 and says it still saves', () => {
-    expect(briefSizeWarning(sized(20_001))).toMatch(/over the 20,000/i)
+  it('warns near the limit at 25000 chars', () => {
+    expect(briefSizeWarning(sized(25_000))).toMatch(/close to/i)
+  })
+
+  it('gives the over-budget line above 30000 and says it still saves', () => {
+    expect(briefSizeWarning(sized(30_001))).toMatch(/over the 30,000/i)
   })
 
   // The app carries decision provenance itself and no agent reads it, so the
@@ -37,9 +41,9 @@ describe('briefSizeWarning', () => {
       revised_in_session: 'b'.repeat(20),
       revised_at: '2026-11-01T00:00:00.000Z',
     }
-    const bareDecisions = Array.from({ length: 40 }, (_, i) => ({ topic: `T${i}`, decision: 'd' }))
-    const bare = { problem: 'x'.repeat(14_000), decisions: bareDecisions }
-    const stamped = { problem: 'x'.repeat(14_000), decisions: bareDecisions.map((d) => ({ ...d, ...stamps })) }
+    const bareDecisions = Array.from({ length: 80 }, (_, i) => ({ topic: `T${i}`, decision: 'd' }))
+    const bare = { problem: 'x'.repeat(20_000), decisions: bareDecisions }
+    const stamped = { problem: 'x'.repeat(20_000), decisions: bareDecisions.map((d) => ({ ...d, ...stamps })) }
     expect(JSON.stringify(stamped).length).toBeGreaterThan(BRIEF_CHAR_BUDGET)
     expect(briefSizeChars(stamped)).toBe(JSON.stringify(bare).length)
     expect(briefSizeWarning(stamped)).toBeNull()

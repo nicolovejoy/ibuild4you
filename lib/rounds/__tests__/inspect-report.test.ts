@@ -123,7 +123,7 @@ describe('sizeTableLines', () => {
       shipped: [{ date: '2026-12-10', items: ['a secret item', 'b'] }],
     })
     const lines = sizeTableLines(table)
-    expect(lines[0]).toBe(`live brief: ${table.total} characters (budget 20,000, under by ${(20000 - table.total).toLocaleString('en-US')})`)
+    expect(lines[0]).toBe(`live brief: ${table.total} characters (budget 30,000, under by ${(30000 - table.total).toLocaleString('en-US')})`)
     const text = lines.join('\n')
     expect(text).toMatch(/shipped\s+\d+\s+\(1 batches, 2 items\)/)
     expect(text).toMatch(/2026-12-10\s+\d+\s+\(2 items\)/)

@@ -22,7 +22,7 @@ export async function enrichProjects(
       // Latest brief — single doc. Started first and awaited below: it does not
       // depend on the sessions, so it runs alongside them instead of two round
       // trips behind. Only the fields the card uses: a whole brief can be
-      // 20,000+ characters.
+      // 30,000+ characters.
       const briefPromise = db
         .collection('briefs')
         .where('project_id', '==', project.id)
