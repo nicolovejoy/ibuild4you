@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Round drafts: a brief over its 20,000-character budget is drafted as a whole
+// Round drafts: a brief over its 30,000-character budget is drafted as a whole
 // rewrite, not a failure. API walk-through plus the approval page, graded:
 //   1. Throwaway brief by Import JSON: a maker at an example.com address (preview
-//      never sends to it) and a whole brief built here, above 20,000 characters
+//      never sends to it) and a whole brief built here, above 30,000 characters
 //      as the app counts them (compact JSON without decision provenance,
 //      `briefSizeChars`): about 90 invented filler features with near-duplicates,
 //      eight dated shipped batches, six queued items, two unlocked decisions and
 //      one locked one (`Payment`, "Stripe only"). Grade: the live brief from
-//      GET /api/briefs is above 20,000.
+//      GET /api/briefs is above 30,000.
 //   2. One chat message from the test-cast originator (an apprentice on the brief,
 //      so it counts as the maker's answer) asking for one new thing, then one
 //      note by POST /api/briefs/notes. SKIP the rest when the note writer writes
@@ -22,14 +22,14 @@
 //      first run, 2026-12-09, took 24 s and cost $0.11). A
 //      `failed` draft prints its code and message and FAILs.
 //   4. GET /api/rounds/<id>: the payload parses, has a `brief` and no
-//      `brief_patch`; `rewrite.size_before` is above 20,000 and `rewrite.size_after`
-//      at or under it (WARN above 16,000, the size the curator aims under); the
+//      `brief_patch`; `rewrite.size_before` is above 30,000 and `rewrite.size_after`
+//      at or under it (WARN above 24,000, the size the curator aims under); the
 //      payload's `Payment` decision is word for word and locked; the email's
 //      subject starts "Round ready, brief rewritten:" and its text holds the
 //      sizes ("characters before"). The email text and `rewrite` are printed.
 //   5. Open /rounds/<id>?approve=1 in the logged-in page (the email's link): the
 //      draft is `applied`, the live brief is one version up and at or under
-//      20,000, the `Payment` lock is word for word and locked, the note is
+//      30,000, the `Payment` lock is word for word and locked, the note is
 //      folded, the next step ran as `start` (conversation 2; `none` passes with
 //      a WARN and means a real mismatch to read) and the maker email was
 //      suppressed.
@@ -49,9 +49,9 @@ import { launchLoggedIn, loginWithPassword, readCastPassword, BASE } from './lib
 
 const stamp = Math.floor(performance.now()).toString(36)
 const TITLE = `E2E round rewrite ${stamp} — delete me`
-const BUDGET = 20000
+const BUDGET = 30000
 // The size the curator aims under (BRIEF_WARN_CHARS): more than this is a WARN.
-const AIM = 16000
+const AIM = 24000
 
 let failures = 0
 const grade = (ok, label) => {
@@ -162,7 +162,7 @@ const briefSize = (content) => {
 const SHAPES = ['circle', 'square', 'triangle', 'star', 'hexagon', 'diamond', 'oval', 'cross', 'heart', 'arrow']
 const buildBrief = () => {
   const features = []
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 140; i++) {
     const shape = SHAPES[i % SHAPES.length]
     const level = Math.floor(i / 2) + 1
     const variant = i % 2 === 0 ? 'in the practice round' : 'in the practice rounds'

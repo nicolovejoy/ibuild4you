@@ -57,7 +57,7 @@ I'm a project builder managing an intake project. I need your help preparing for
 
 Your curation task: bring the brief up to date, from the current brief plus every note and build report below. After each conversation with the maker, the app writes a short note of what that conversation added (decisions, new open risks, risks settled, and any request to reverse a locked decision). Fold every note into the brief, so that the brief alone says everything the notes say. Be terse.
 
-Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 20,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
+Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 30,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
 
 When I say "give me the output", produce ONLY valid JSON matching this schema (no markdown, no code fences). Use straight ASCII quotes only (" and '), never curly/smart quotes, and no non-breaking spaces. \`_payload_type\` MUST be the first key.
 
@@ -129,7 +129,7 @@ Who reads the brief
 No person reads it as a document. Write for those agents: terse, factual, no narrative.
 
 Size
-- Keep the brief JSON (the "brief" object, serialized) under 20,000 characters. Smaller is better: the whole brief goes into every chat turn.
+- Keep the brief JSON (the "brief" object, serialized) under 30,000 characters. Smaller is better: the whole brief goes into every chat turn.
 - Near the budget, merge and drop before you add. In a patch, merge two features by dropping both and adding one, and drop before you add.
 
 Patch or whole rewrite
@@ -187,7 +187,7 @@ Maker's language: English
 </project>
 
 <current_brief version="1">
-Current size: 159 characters (budget 20,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
+Current size: 159 characters (budget 30,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
 Under budget: send "brief_patch".
 {
   "problem": "no online ordering",
@@ -224,7 +224,7 @@ I'm a project builder managing an intake project. I need your help preparing for
 
 Your curation task: bring the brief up to date, from the current brief plus every note and build report below. After each conversation with the maker, the app writes a short note of what that conversation added (decisions, new open risks, risks settled, and any request to reverse a locked decision). Fold every note into the brief, so that the brief alone says everything the notes say. Be terse.
 
-Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 20,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
+Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 30,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
 
 When I say "give me the output", produce ONLY valid JSON matching this schema (no markdown, no code fences). Use straight ASCII quotes only (" and '), never curly/smart quotes, and no non-breaking spaces. \`_payload_type\` MUST be the first key.
 
@@ -296,7 +296,7 @@ Who reads the brief
 No person reads it as a document. Write for those agents: terse, factual, no narrative.
 
 Size
-- Keep the brief JSON (the "brief" object, serialized) under 20,000 characters. Smaller is better: the whole brief goes into every chat turn.
+- Keep the brief JSON (the "brief" object, serialized) under 30,000 characters. Smaller is better: the whole brief goes into every chat turn.
 - Near the budget, merge and drop before you add. In a patch, merge two features by dropping both and adding one, and drop before you add.
 
 Patch or whole rewrite
@@ -354,7 +354,7 @@ Maker's language: English
 </project>
 
 <current_brief version="2">
-Current size: 382 characters (budget 20,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
+Current size: 382 characters (budget 30,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
 Under budget: send "brief_patch".
 {
   "problem": "Customers cannot order online",
@@ -404,7 +404,7 @@ I'm a project builder managing an intake project. I need your help preparing for
 
 Your curation task: bring the brief up to date, from the current brief plus every note and build report below. After each conversation with the maker, the app writes a short note of what that conversation added (decisions, new open risks, risks settled, and any request to reverse a locked decision). Fold every note into the brief, so that the brief alone says everything the notes say. Be terse.
 
-Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 20,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
+Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 30,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
 
 When I say "give me the output", produce ONLY valid JSON matching this schema (no markdown, no code fences). Use straight ASCII quotes only (" and '), never curly/smart quotes, and no non-breaking spaces. \`_payload_type\` MUST be the first key.
 
@@ -476,7 +476,7 @@ Who reads the brief
 No person reads it as a document. Write for those agents: terse, factual, no narrative.
 
 Size
-- Keep the brief JSON (the "brief" object, serialized) under 20,000 characters. Smaller is better: the whole brief goes into every chat turn.
+- Keep the brief JSON (the "brief" object, serialized) under 30,000 characters. Smaller is better: the whole brief goes into every chat turn.
 - Near the budget, merge and drop before you add. In a patch, merge two features by dropping both and adding one, and drop before you add.
 
 Patch or whole rewrite
@@ -534,7 +534,7 @@ Maker's language: English
 </project>
 
 <current_brief version="0">
-Current size: 0 characters (budget 20,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
+Current size: 0 characters (budget 30,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
 No brief yet: send the whole "brief".
 No brief yet
 </current_brief>
@@ -561,7 +561,7 @@ I'm a project builder managing an intake project. I need your help preparing for
 
 Your curation task: bring the brief up to date, from the current brief plus every note and build report below. After each conversation with the maker, the app writes a short note of what that conversation added (decisions, new open risks, risks settled, and any request to reverse a locked decision). Fold every note into the brief, so that the brief alone says everything the notes say. Be terse.
 
-Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 20,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
+Send what this round changes as \`brief_patch\`. The app merges it into the brief, and everything you leave out of it stays as it is. Send the whole \`brief\` instead, rewritten, when the <current_brief> block says so, or when I ask you in this chat for a compaction. Never both. In a whole rewrite you are free to merge entries and drop history and superseded detail; a patch adds, replaces and drops by name (to merge two entries, drop both and add one). Keep the brief under 30,000 characters of JSON; its current size is given in the <current_brief> block. The brief's readers are agents, not people: Sam (the intake agent that talks to the maker), the comms agent (you), and Claude Code when the build starts. The curation guide at the end says how.
 
 When I say "give me the output", produce ONLY valid JSON matching this schema (no markdown, no code fences). Use straight ASCII quotes only (" and '), never curly/smart quotes, and no non-breaking spaces. \`_payload_type\` MUST be the first key.
 
@@ -633,7 +633,7 @@ Who reads the brief
 No person reads it as a document. Write for those agents: terse, factual, no narrative.
 
 Size
-- Keep the brief JSON (the "brief" object, serialized) under 20,000 characters. Smaller is better: the whole brief goes into every chat turn.
+- Keep the brief JSON (the "brief" object, serialized) under 30,000 characters. Smaller is better: the whole brief goes into every chat turn.
 - Near the budget, merge and drop before you add. In a patch, merge two features by dropping both and adding one, and drop before you add.
 
 Patch or whole rewrite
@@ -691,7 +691,7 @@ Maker's language: English
 </project>
 
 <current_brief version="3">
-Current size: 382 characters (budget 20,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
+Current size: 382 characters (budget 30,000). The size is counted without spacing and line breaks, so the layout below does not add to it.
 Under budget: send "brief_patch".
 {
   "problem": "Customers cannot order online",

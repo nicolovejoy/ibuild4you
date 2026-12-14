@@ -45,7 +45,7 @@ describe('rewriteSizeBlock', () => {
       `  (no date): ${n(day('(no date)'))} (1 item)`,
       'queued: 6 (1 entry)',
       `other: ${n(table.other)} (key names and punctuation)`,
-      `Total: ${n(table.total)}. Target: 16,000; over 20,000 the round fails. To cut: 0.`,
+      `Total: ${n(table.total)}. Target: 24,000; over 30,000 the round fails. To cut: 0.`,
       '</brief_size>',
     ].join('\n')
     expect(rewriteSizeBlock(brief)).toBe(expected)
@@ -55,7 +55,7 @@ describe('rewriteSizeBlock', () => {
     const t = briefSizeChars(overBudgetBrief)
     const all = lines(rewriteSizeBlock(overBudgetBrief))
     expect(all[all.length - 2]).toBe(
-      `Total: ${n(t)}. Target: 16,000; over 20,000 the round fails. To cut: at least ${n(t - 16000)}, plus whatever the notes and build reports add.`
+      `Total: ${n(t)}. Target: 24,000; over 30,000 the round fails. To cut: at least ${n(t - 24000)}, plus whatever the notes and build reports add.`
     )
   })
 

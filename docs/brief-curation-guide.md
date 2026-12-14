@@ -9,7 +9,7 @@ Who reads the brief
 No person reads it as a document. Write for those agents: terse, factual, no narrative.
 
 Size
-- Keep the brief JSON (the "brief" object, serialized) under 20,000 characters. Smaller is better: the whole brief goes into every chat turn.
+- Keep the brief JSON (the "brief" object, serialized) under 30,000 characters. Smaller is better: the whole brief goes into every chat turn.
 - Near the budget, merge and drop before you add. In a patch, merge two features by dropping both and adding one, and drop before you add.
 
 Patch or whole rewrite

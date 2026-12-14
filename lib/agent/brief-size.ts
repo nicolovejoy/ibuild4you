@@ -4,7 +4,7 @@ import { briefWithoutProvenance } from '@/lib/api/brief-merge'
 // The comms agent curates the brief by hand (#229), so the brief is no longer
 // capped by one model output. This is the size a curated brief should stay
 // under so it stays cheap and quick to read into every chat turn.
-export const BRIEF_CHAR_BUDGET = 20000
+export const BRIEF_CHAR_BUDGET = 30000
 // Warn the builder once a brief is past this share of the budget.
 const WARN_SHARE = 0.8
 export const BRIEF_WARN_CHARS = BRIEF_CHAR_BUDGET * WARN_SHARE

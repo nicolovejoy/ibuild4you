@@ -9,7 +9,7 @@
 //     remind Mara anyway". One press runs through to Conversations, the import
 //     does not stop on "Brief updated. Read the note above", and the hand-over
 //     repeats "so no notes were folded".
-//  3. Stamped brief_patch that takes the brief over the 20,000 curation budget,
+//  3. Stamped brief_patch that takes the brief over the 30,000 curation budget,
 //     after a synthetic maker reply: the size line shows, the button reads
 //     "Import & start conversation 2 anyway". One press imports, starts
 //     conversation 2, opens no Start window, and the hand-over repeats the
@@ -34,10 +34,10 @@ const UNSTAMPED_LINE =
   'This paste was not made from a prep, so no notes will fold. They stay visible to Sam and in the next prep.'
 const FOLDED_WARNING = 'so no notes were folded'
 const SIZE_LINE_START = 'After this paste the brief will be'
-const OVER_BUDGET = 'over the 20,000 curation budget'
+const OVER_BUDGET = 'over the 30,000 curation budget'
 const STAY_HINT = 'Brief updated. Read the note above'
 // Budget as in lib/agent/brief-size.ts (BRIEF_CHAR_BUDGET).
-const BUDGET = 20000
+const BUDGET = 30000
 
 // All brief text is invented filler. A block of "Filler sentence NNN." text
 // gives the live brief a body (about 2,400 characters), so a patch of features
