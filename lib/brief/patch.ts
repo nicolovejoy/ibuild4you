@@ -29,7 +29,7 @@ const TEXT_FIELDS = ['problem', 'target_users', 'constraints', 'additional_conte
 // whitespace character removed. An entry whose key is '' (it was only
 // punctuation or spaces) matches nothing: a drop of it is unmatched, and an
 // added one is appended as sent.
-function matchKey(text: string): string {
+export function matchKey(text: string): string {
   return text.toLowerCase().replace(/[\p{P}\s]/gu, '')
 }
 

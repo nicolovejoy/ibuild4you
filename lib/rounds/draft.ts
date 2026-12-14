@@ -8,6 +8,7 @@ import type { DocumentData, DocumentReference, Firestore } from 'firebase-admin/
 import { listUnfoldedNotes } from '@/lib/api/brief-notes'
 import { getLatestBriefDoc } from '@/lib/api/latest-brief'
 import { buildPrepForProject, type ServerPrep } from '@/lib/agent/prep-server'
+import { settledRiskTexts } from '@/lib/brief/removed'
 import { makerAnsweredAt } from '@/lib/projects/maker-answered'
 import { makerAnsweredOpening, type ReplyCheckMessage } from '@/lib/sessions/maker-replied'
 import { listVisibleSessions } from '@/lib/sessions/list'
@@ -232,6 +233,9 @@ async function makeDraft(
   const memory = await readCuratorMemory(db, projectId)
   // Read before the call: anything that throws after it would lose a paid draft.
   const nextStep = await guessNextStep(db, projectId, project, prep)
+  // The risks the notes this round folds settle; any other risk the round
+  // takes out is listed as dropped.
+  const settledRisks = settledRiskTexts(prep.notes, prep.stamp.note_ids)
   const curated = await callCurator({
     client: opts.client,
     projectId,
@@ -262,6 +266,7 @@ async function makeDraft(
       currentMode: project.session_mode as 'discover' | 'converge' | undefined,
       memory,
       mode,
+      settledRisks,
     })
   } catch (err) {
     return recordFailure(ctx, {

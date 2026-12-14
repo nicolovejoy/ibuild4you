@@ -4,7 +4,7 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react'
 import React from 'react'
 import { FerryDesk } from '../FerryDesk'
 import type { FerryStamps } from '@/lib/builder/ferry-stamps'
-import type { BriefContent } from '@/lib/types'
+import type { BriefContent, BriefNote } from '@/lib/types'
 import { copy } from '@/lib/copy'
 
 afterEach(cleanup)
@@ -606,6 +606,32 @@ describe('FerryDesk paste preview', () => {
   it('does not throw on a whole brief with malformed decisions', () => {
     renderDesk({ briefContent: liveBrief(), pasteValue: JSON.stringify({ brief: { decisions: 'nope' } }) })
     expect(screen.queryByTestId('paste-rewrite')).toBeNull()
+  })
+
+  // The live brief holds one queued item and one open risk; the pasted whole
+  // brief leaves both out.
+  const withQueuedAndRisk = () => liveBrief({ queued: ['Add a timer'], open_risks: ['Slow imports'] })
+  const pasteWithout = (noteIds: string[]) =>
+    JSON.stringify({
+      _prep_stamp: { brief_version: 4, note_ids: noteIds },
+      brief: { ...withQueuedAndRisk(), queued: [], open_risks: [] },
+    })
+
+  it('names a queued item and a risk a whole brief leaves out, before Import', () => {
+    renderDesk({ briefContent: withQueuedAndRisk(), pasteValue: pasteWithout([]) })
+    expect(screen.getByTestId('paste-removed-queued').textContent).toBe(
+      'Removes 1 queued item not found in shipped (a reworded one counts): "Add a timer"'
+    )
+    expect(screen.getByTestId('paste-removed-risks').textContent).toBe(
+      'Removes 1 open risk that no folded note settles (a reworded one counts): "Slow imports"'
+    )
+  })
+
+  it('does not name a risk a stamped unfolded note settles', () => {
+    const n1 = { id: 'n1', risks_resolved: ['Slow imports'] } as unknown as BriefNote
+    renderDesk({ briefContent: withQueuedAndRisk(), pasteValue: pasteWithout(['n1']), unfoldedNotes: [n1] })
+    expect(screen.queryByTestId('paste-removed-risks')).toBeNull()
+    expect(screen.getByTestId('paste-removed-queued')).toBeTruthy()
   })
 })
 

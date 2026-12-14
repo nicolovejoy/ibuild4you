@@ -921,6 +921,19 @@ describe('draftRound: a pending draft', () => {
 })
 
 describe('draftRound: an unexpected throw', () => {
+  it('reads the settled risks before the model call, so a throw there spends nothing', async () => {
+    const throwing = prep()
+    Object.defineProperty(throwing, 'notes', {
+      get() {
+        throw new Error('notes unreadable')
+      },
+    })
+    buildPrepForProject.mockResolvedValue(throwing)
+    const { client, stream } = answering(goodAnswer)
+    await expect(run(client)).rejects.toThrow('notes unreadable')
+    expect(stream).not.toHaveBeenCalled()
+    expect(project().round_draft_running_until).toBeNull()
+  })
   it('clears the running lock and rethrows', async () => {
     buildPrepForProject.mockRejectedValue(new Error('firestore unavailable'))
     await expect(run(answering(goodAnswer).client)).rejects.toThrow('firestore unavailable')

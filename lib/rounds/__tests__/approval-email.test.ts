@@ -23,6 +23,7 @@ const emptyAskedFor: AskedFor = {
   features_dropped: [],
   new_risks: [],
   risks_reassigned: [],
+  risks_dropped: [],
   risks_settled: [],
   shipped_added: [],
   shipped_removed: [],
@@ -153,6 +154,7 @@ describe('buildApprovalEmail', () => {
             ...emptyAskedFor,
             new_risks: ['r1'],
             risks_reassigned: ['r2'],
+            risks_dropped: ['r4'],
             risks_settled: ['r3'],
             shipped_added: ['s1'],
             fields_replaced: ['Constraints'],
@@ -163,7 +165,8 @@ describe('buildApprovalEmail', () => {
     const at = (key: keyof AskedFor) => text.indexOf(approval.askedLabels[key])
     expect(at('new_risks')).toBeGreaterThan(-1)
     expect(at('new_risks')).toBeLessThan(at('risks_reassigned'))
-    expect(at('risks_reassigned')).toBeLessThan(at('risks_settled'))
+    expect(at('risks_reassigned')).toBeLessThan(at('risks_dropped'))
+    expect(at('risks_dropped')).toBeLessThan(at('risks_settled'))
     expect(at('risks_settled')).toBeLessThan(at('shipped_added'))
     expect(at('shipped_added')).toBeLessThan(at('fields_replaced'))
   })
@@ -323,6 +326,31 @@ describe('buildApprovalEmail', () => {
 
     const none = buildApprovalEmail(input({ draft: draft({ asked_for: {} as AskedFor }) })).text
     expect(none).toContain(approval.nothingChanges)
+  })
+
+  it('names a dropped risk and a dropped queued item, and says so before the lists', () => {
+    const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: ['Builder picks: a, b'], queued_dropped: ['Add a timer', 'Bigger letters'] } }) }))
+    const line = 'Approving takes out of the brief: 1 open risk that no note settles, 2 queued items not found in shipped. Listed below; an item that was only reworded is listed too.'
+    expect(text).toContain(line)
+    expect(text.indexOf(line)).toBeLessThan(text.indexOf(approval.newFrom('Danny')))
+    expect(text).toContain(`${approval.askedLabels.risks_dropped}\n\n- Builder picks: a, b`)
+    expect(text).toContain(`${approval.askedLabels.queued_dropped}\n\n- Add a timer\n- Bigger letters`)
+    expect(text).toContain('Queued items dropped (not found in shipped)\n\n- Add a timer')
+    expect(text).toContain('Open risks dropped (no note settles them)\n\n- Builder picks: a, b')
+  })
+
+  it('has no such line when nothing is dropped, and names only the kind that is', () => {
+    expect(buildApprovalEmail(input()).text).not.toContain('Approving takes out of the brief')
+    const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, queued_dropped: ['Add a timer'] } }) }))
+    expect(text).toContain('Approving takes out of the brief: 1 queued item not found in shipped. Listed below; an item that was only reworded is listed too.')
+  })
+
+  it('caps each dropped list at ten and says how many more', () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `Queued ${i + 1}`)
+    const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, queued_dropped: twelve } }) }))
+    expect(text).toContain('- Queued 10\n- and 2 more, listed on the Review page')
+    expect(text).not.toContain('Queued 11')
+    expect(text).toContain('12 queued items not found in shipped')
   })
 
   it('throws for a draft with no next step', () => {

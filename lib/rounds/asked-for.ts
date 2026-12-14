@@ -6,7 +6,13 @@
 // stored text. So the lists say what approving would really do: a locked
 // decision the patch touched is not listed (the applier leaves it alone), and
 // neither is a decision sent again with the same text.
+//
+// The two lists of what leaves the brief unanswered (queued_dropped,
+// risks_dropped) and risks_settled come from removedFromBrief, the comparison
+// the paste preview uses: by matchKey, a queued item that moved to shipped is
+// not dropped, and a risk is settled only by a folded note.
 import { applyBriefPatch } from '@/lib/brief/patch'
+import { removedFromBrief } from '@/lib/brief/removed'
 import { riskOwner, riskText } from '@/lib/brief/risks'
 import { copy } from '@/lib/copy'
 import type { BriefContent, BriefPatch } from '@/lib/types'
@@ -21,12 +27,21 @@ function notIn(list: string[], other: string[]): string[] {
 // The brief's text fields a patch can replace whole.
 const TEXT_FIELDS = ['problem', 'target_users', 'constraints', 'additional_context'] as const
 
-export function deriveAskedFor(live: BriefContent, patch: BriefPatch): AskedFor {
-  return diffBriefs(live, applyBriefPatch(live, patch).content)
+// `settled` is the risk texts the folded notes settle (settledRiskTexts).
+export function deriveAskedFor(
+  live: BriefContent,
+  patch: BriefPatch,
+  settled: string[] = []
+): AskedFor {
+  return diffBriefs(live, applyBriefPatch(live, patch).content, settled)
 }
 
 // Compares two whole briefs. `next` is a patched brief or a rewritten one.
-export function diffBriefs(live: BriefContent, next: BriefContent): AskedFor {
+export function diffBriefs(
+  live: BriefContent,
+  next: BriefContent,
+  settled: string[] = []
+): AskedFor {
   // Decisions, by topic. The applier keeps the stored topic spelling on a
   // revision, so an exact topic match is enough.
   const liveDecisions = live.decisions ?? []
@@ -51,8 +66,8 @@ export function diffBriefs(live: BriefContent, next: BriefContent): AskedFor {
   const liveQueued = live.queued ?? []
   const nextQueued = next.queued ?? []
 
-  // A risk dropped and added again in other words is settled, and the reworded
-  // one is a new risk.
+  // A risk dropped and added again in other words is dropped (or settled), and
+  // the reworded one is a new risk.
   const liveRisks = (live.open_risks ?? []).map(riskText)
   const nextRisks = (next.open_risks ?? []).map(riskText)
 
@@ -93,17 +108,20 @@ export function diffBriefs(live: BriefContent, next: BriefContent): AskedFor {
     }
   }
 
+  const removed = removedFromBrief(live, next, settled)
+
   return {
     new_decisions: newDecisions,
     revised_decisions: revisedDecisions,
     decisions_dropped: decisionsDropped,
     new_queued: notIn(nextQueued, liveQueued),
-    queued_dropped: notIn(liveQueued, nextQueued),
+    queued_dropped: removed.queued,
     new_features: notIn(nextFeatures, liveFeatures),
     features_dropped: notIn(liveFeatures, nextFeatures),
     new_risks: notIn(nextRisks, liveRisks),
     risks_reassigned: risksReassigned,
-    risks_settled: notIn(liveRisks, nextRisks),
+    risks_dropped: removed.open_risks,
+    risks_settled: removed.risks_settled,
     shipped_added: shippedAdded,
     shipped_removed: shippedRemoved,
     fields_replaced: fieldsReplaced,

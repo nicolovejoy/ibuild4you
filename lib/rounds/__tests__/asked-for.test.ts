@@ -23,7 +23,7 @@ const live: BriefContent = {
 const nothing = deriveAskedFor(live, {})
 
 describe('deriveAskedFor', () => {
-  it('an empty patch gives twelve empty lists', () => {
+  it('an empty patch gives fourteen empty lists', () => {
     expect(deriveAskedFor(live, {})).toEqual({
       new_decisions: [],
       revised_decisions: [],
@@ -34,6 +34,7 @@ describe('deriveAskedFor', () => {
       features_dropped: [],
       new_risks: [],
       risks_reassigned: [],
+      risks_dropped: [],
       risks_settled: [],
       shipped_added: [],
       shipped_removed: [],
@@ -126,7 +127,8 @@ describe('deriveAskedFor', () => {
     expect(asked.decisions_dropped).toEqual(['Levels'])
     expect(asked.features_dropped).toEqual(['Drag shapes'])
     expect(asked.queued_dropped).toEqual(['Add sound effects'])
-    expect(asked.risks_settled).toEqual(['Who records the sounds?'])
+    expect(asked.risks_dropped).toEqual(['Who records the sounds?'])
+    expect(asked.risks_settled).toEqual([])
   })
 
   it('a drop of a locked decision is not listed', () => {
@@ -145,13 +147,38 @@ describe('deriveAskedFor', () => {
     expect(asked.shipped_added).toEqual(['2026-12-01: Level two'])
   })
 
-  it('a risk dropped and added again reworded is settled once', () => {
+  it('a risk dropped and added again reworded is dropped once', () => {
     const asked = deriveAskedFor(live, {
       drop: { open_risks: ['Will the tablets cope?'] },
       open_risks: ['Do the old tablets cope?'],
     })
-    expect(asked.risks_settled).toEqual(['Will the tablets cope?'])
+    expect(asked.risks_dropped).toEqual(['Will the tablets cope?'])
+    expect(asked.risks_settled).toEqual([])
     expect(asked.new_risks).toEqual(['Do the old tablets cope?'])
+  })
+
+  it('a dropped risk no note settles is dropped, not settled', () => {
+    const asked = deriveAskedFor(live, { drop: { open_risks: ['who records the sounds'] } })
+    expect(asked.risks_dropped).toEqual(['Who records the sounds?'])
+    expect(asked.risks_settled).toEqual([])
+  })
+
+  it('a dropped risk a folded note settles is settled, still by its full text', () => {
+    const asked = deriveAskedFor(live, { drop: { open_risks: ['who records the sounds'] } }, ['Who records the sounds?'])
+    expect(asked.risks_settled).toEqual(['Who records the sounds?'])
+    expect(asked.risks_dropped).toEqual([])
+  })
+
+  it('a queued item dropped and added to shipped is not listed as dropped', () => {
+    const asked = deriveAskedFor(live, { drop: { queued: ['Add sound effects'] }, shipped: [{ date: '2026-12-01', items: ['Add sound effects'] }] })
+    expect(asked.queued_dropped).toEqual([])
+    expect(asked.shipped_added).toEqual(['2026-12-01: Add sound effects'])
+  })
+
+  it('a rewrite that leaves a queued item and a risk out names both', () => {
+    const d = diffBriefs(live, { ...live, queued: [], open_risks: ['Will the tablets cope?'] })
+    expect(d.queued_dropped).toEqual(['Add sound effects'])
+    expect(d.risks_dropped).toEqual(['Who records the sounds?'])
   })
 })
 

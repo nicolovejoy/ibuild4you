@@ -1161,6 +1161,7 @@ function BriefTab({
           stamps={ferryStamps(project ?? {})}
           briefVersion={brief?.version ?? null}
           briefContent={briefContent ?? null}
+          unfoldedNotes={briefNotes?.notes}
           sessionCount={briefTabSessions?.length}
           pasteValue={pasteJson}
           onPasteChange={(v) => { setPasteJson(v); savedBriefRef.current = null; setPasteBriefSaved(false); setPasteError(null); setImportWarnings(null); setStalePrep(null) }}

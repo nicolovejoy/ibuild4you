@@ -10,6 +10,8 @@ import { ApproveOnArrival } from '@/components/rounds/ApproveOnArrival'
 import { RoundResultSummary } from '@/components/rounds/RoundResultSummary'
 import { approvalPageText } from '@/lib/rounds/approval-email'
 import { APPROVE_PARAM, closedSentence } from '@/lib/rounds/approve-outcome'
+import { roundDrops } from '@/lib/rounds/drops'
+import type { AskedFor } from '@/lib/rounds/types'
 import { copy } from '@/lib/copy'
 import { loginHref } from '@/lib/auth/redirect'
 
@@ -60,6 +62,38 @@ export default function RoundPage() {
     >
       <RoundBody id={id} />
     </Suspense>
+  )
+}
+
+// Every open risk no note settles and every queued item not found in shipped,
+// named in full and uncapped (the email caps its lists). Shown in any state
+// when either list has something; amber, as the stale version line on the
+// Brief tab.
+function RoundDrops({ askedFor }: { askedFor: AskedFor | null | undefined }) {
+  const { risks, queued } = roundDrops(askedFor)
+  if (risks.length === 0 && queued.length === 0) return null
+  const lists = [
+    { label: t.dropsRisks, items: risks },
+    { label: t.dropsQueued, items: queued },
+  ].filter((list) => list.items.length > 0)
+  return (
+    <div
+      data-testid="round-drops"
+      className="bg-white rounded-lg border border-amber-300 p-4 text-sm text-amber-700 space-y-2"
+    >
+      <p className="font-medium">{t.dropsHeading}</p>
+      <p className="text-xs">{t.dropsHint}</p>
+      {lists.map((list) => (
+        <div key={list.label}>
+          <p className="font-medium">{list.label}</p>
+          <ul className="list-disc pl-5">
+            {list.items.map((item, i) => (
+              <li key={i}>{item}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -120,6 +154,7 @@ function RoundBody({ id }: { id: string }) {
         )}
         {draft && (
           <>
+            <RoundDrops askedFor={draft.asked_for} />
             <div className={`${box} whitespace-pre-wrap text-brand-charcoal`}>
               {draft.email
                 ? approvalPageText(draft.email.text, id)

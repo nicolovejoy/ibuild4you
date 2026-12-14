@@ -125,8 +125,9 @@ function validateRewrite(args: {
   liveVersion: number
   currentMode: 'discover' | 'converge' | undefined
   memory: Record<MemoryName, string>
+  settledRisks: string[]
 }): RoundValidation {
-  const { input, stamp, liveBrief, liveVersion, currentMode, memory } = args
+  const { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks } = args
   const invalid = (message: string): RoundValidation => ({ ok: false, code: 'invalid_payload', message })
 
   if (!isPlainObject(input.brief)) return invalid('The answer has no whole brief.')
@@ -172,7 +173,7 @@ function validateRewrite(args: {
     previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
     warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
     locksTouched: restored,
-    askedFor: diffBriefs(liveBrief, dry.content),
+    askedFor: diffBriefs(liveBrief, dry.content, settledRisks),
     memory: checkMemoryUpdates(memory, input.memory_updates),
     curatorNotes: curatorNotesOf(input),
     rewrite: {
@@ -199,9 +200,16 @@ export function validateSubmission(args: {
   liveVersion: number
   currentMode: 'discover' | 'converge' | undefined
   memory: Record<MemoryName, string>
+  // Risk texts the notes the payload folds settle (settledRiskTexts). Without
+  // them every risk that leaves the brief is listed as dropped.
+  settledRisks?: string[]
 }): RoundValidation {
-  const { input, stamp, liveBrief, liveVersion, currentMode, memory, mode = 'patch' } = args
-  if (mode === 'rewrite') return validateRewrite({ input, stamp, liveBrief, liveVersion, currentMode, memory })
+  const { input, stamp, liveBrief, liveVersion, currentMode, memory } = args
+  const { mode = 'patch', settledRisks = [] } = args
+  if (mode === 'rewrite') {
+    const rewriteArgs = { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks }
+    return validateRewrite(rewriteArgs)
+  }
 
   const obj: Record<string, unknown> = {
     _payload_type: 'next-convo',
@@ -245,7 +253,7 @@ export function validateSubmission(args: {
     previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
     warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
     locksTouched: applied.locksTouched,
-    askedFor: deriveAskedFor(liveBrief, patch),
+    askedFor: deriveAskedFor(liveBrief, patch, settledRisks),
     memory: checkMemoryUpdates(memory, input.memory_updates),
     curatorNotes: curatorNotesOf(input),
     rewrite: null,

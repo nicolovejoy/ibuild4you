@@ -144,6 +144,29 @@ describe('validateSubmission', () => {
     expect(r.memory.refused).toEqual([{ file: 'x', reason: 'unknown_file' }])
   })
 
+  it('a dropped risk a folded note settles is settled; without the note it is dropped', () => {
+    const input = { brief_patch: { drop: { open_risks: ['Will the tablets cope?'] } }, welcome_message: welcome }
+    const settled = validateSubmission({
+      input,
+      stamp,
+      liveBrief,
+      liveVersion: 4,
+      currentMode: 'discover',
+      memory,
+      settledRisks: ['Will the tablets cope?'],
+    })
+    expect(settled.ok).toBe(true)
+    if (!settled.ok) return
+    expect(settled.askedFor.risks_settled).toEqual(['Will the tablets cope?'])
+    expect(settled.askedFor.risks_dropped).toEqual([])
+
+    const dropped = run(input)
+    expect(dropped.ok).toBe(true)
+    if (!dropped.ok) return
+    expect(dropped.askedFor.risks_dropped).toEqual(['Will the tablets cope?'])
+    expect(dropped.askedFor.risks_settled).toEqual([])
+  })
+
   it('does not change the live brief or the input', () => {
     const input = { brief_patch: { decisions: [{ ...newDecision, locked: true }] }, welcome_message: welcome }
     const before = JSON.stringify(input)
@@ -187,6 +210,18 @@ describe('a rewrite', () => {
     expect(r.rewrite?.locks_restored).toEqual(['Payment'])
     expect(r.locksTouched).toEqual(['Payment'])
     expect(r.askedFor.decisions_dropped).toEqual(['Sounds'])
+  })
+  it('a risk the rewrite leaves out is settled when a folded note settles it, dropped otherwise', () => {
+    const input = { ...base().input, brief: { ...rewrittenBrief, open_risks: [] } }
+    const settled = validateSubmission(base({ input, settledRisks: ['Who records the sounds?'] }))
+    if (!settled.ok) throw new Error(settled.message)
+    expect(settled.askedFor.risks_settled).toEqual(['Who records the sounds?'])
+    expect(settled.askedFor.risks_dropped).toEqual([])
+
+    const dropped = validateSubmission(base({ input, settledRisks: [] }))
+    if (!dropped.ok) throw new Error(dropped.message)
+    expect(dropped.askedFor.risks_dropped).toEqual(['Who records the sounds?'])
+    expect(dropped.askedFor.risks_settled).toEqual([])
   })
   it('a lock the model reworded is restored and named', () => {
     const brief = { ...rewrittenBrief, decisions: [{ topic: 'Payment', decision: 'Any card', locked: true }] }
