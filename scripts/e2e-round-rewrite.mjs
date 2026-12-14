@@ -4,7 +4,7 @@
 //   1. Throwaway brief by Import JSON: a maker at an example.com address (preview
 //      never sends to it) and a whole brief built here, above 30,000 characters
 //      as the app counts them (compact JSON without decision provenance,
-//      `briefSizeChars`): about 90 invented filler features with near-duplicates,
+//      `briefSizeChars`): about 140 invented filler features with near-duplicates,
 //      eight dated shipped batches, six queued items, two unlocked decisions and
 //      one locked one (`Payment`, "Stripe only"). Grade: the live brief from
 //      GET /api/briefs is above 30,000.
