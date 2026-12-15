@@ -131,6 +131,34 @@ function RoundBody({ id }: { id: string }) {
   const button =
     'px-3 py-1.5 text-sm border border-gray-200 rounded text-brand-charcoal hover:border-brand-navy hover:text-brand-navy disabled:opacity-30 disabled:cursor-not-allowed transition-colors'
 
+  // What the amber box names; the text under it leaves the same lists out.
+  const drops = roundDrops(draft?.asked_for)
+  const hasDrops = drops.risks.length > 0 || drops.queued.length > 0
+  // A pending draft nobody is approving yet: Approve and Dismiss show.
+  const choosing = !arrival && !approving && draft?.state === 'pending'
+
+  // Approve and Dismiss. A refused dismiss is said once, by the lower pair.
+  const buttons = (withError: boolean) => (
+    <div className="flex items-center gap-3">
+      <button type="button" onClick={() => setApproving(true)} className={button}>
+        {t.approveButton}
+      </button>
+      <button
+        type="button"
+        onClick={() => dismiss.mutate(id)}
+        disabled={dismiss.isPending}
+        className={button}
+      >
+        {t.dismissButton}
+      </button>
+      {withError && dismissError && (
+        <p role="alert" className="text-xs text-red-500">
+          {dismissError}
+        </p>
+      )}
+    </div>
+  )
+
   return (
     <div className="min-h-screen bg-brand-cream">
       <SectionHeader backHref="/dashboard" title={heading} />
@@ -155,32 +183,21 @@ function RoundBody({ id }: { id: string }) {
         {draft && (
           <>
             <RoundDrops askedFor={draft.asked_for} />
+            {/* With drops to read, the buttons also sit right under them: the
+                text below can be long, and the box is what there is to check. */}
+            {hasDrops && choosing && buttons(false)}
             <div className={`${box} whitespace-pre-wrap text-brand-charcoal`}>
               {draft.email
-                ? approvalPageText(draft.email.text, id)
+                ? approvalPageText(draft.email.text, id, {
+                    risks: drops.risks.length,
+                    queued: drops.queued.length,
+                  })
                 : draft.preview_lines.join('\n')}
             </div>
             {arrival || approving ? (
               <ApproveOnArrival draftId={id} projectId={draft.project_id} slug={slug} />
             ) : draft.state === 'pending' ? (
-              <div className="flex items-center gap-3">
-                <button type="button" onClick={() => setApproving(true)} className={button}>
-                  {t.approveButton}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => dismiss.mutate(id)}
-                  disabled={dismiss.isPending}
-                  className={button}
-                >
-                  {t.dismissButton}
-                </button>
-                {dismissError && (
-                  <p role="alert" className="text-xs text-red-500">
-                    {dismissError}
-                  </p>
-                )}
-              </div>
+              buttons(true)
             ) : draft.state === 'applied' && draft.result ? (
               <RoundResultSummary result={draft.result} slug={slug} />
             ) : (
