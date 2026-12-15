@@ -25,7 +25,7 @@
 // environment, so a key passed as ANTHROPIC_API_KEY loses to it. To give a key,
 // put EVAL_ANTHROPIC_API_KEY= and its op:// reference in front of op run (op run
 // resolves it; it is not in the local env file, so it survives the wrapper):
-//   cd /Users/nico/src/ibuild4you && EVAL_ANTHROPIC_API_KEY=op://vault/item/field op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/eval-round-rewrite.ts -- --runs 1
+//   cd /Users/nico/src/ibuild4you && EVAL_ANTHROPIC_API_KEY=op://dev-secrets/ibuild4you-anthropic-eval/password op run --env-file=.env.ops.tpl -- node scripts/with-prod-env-ro.mjs npx vite-node --config vitest.config.ts scripts/eval-round-rewrite.ts -- --runs 1
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { prepSizeMode } from '@/lib/agent/next-convo-prompt'
