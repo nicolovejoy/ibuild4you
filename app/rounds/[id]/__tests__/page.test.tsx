@@ -102,7 +102,9 @@ describe('RoundPage', () => {
     expect(box.textContent).toContain('Builder picks: a, b')
     expect(box.textContent).toContain('Queued 12')
     expect(box.textContent).not.toContain('Settled one')
-    expect(screen.getByText(t.approveButton)).toBeTruthy()
+    // Approve and Dismiss right under the box, and again under the text.
+    expect(screen.getAllByRole('button', { name: t.approveButton })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: t.dismissButton })).toHaveLength(2)
   })
   it('a draft stored before risks_dropped lists its risks_settled under the dropped-risks label', async () => {
     answer(200, {
@@ -123,6 +125,7 @@ describe('RoundPage', () => {
     renderPage()
     await screen.findByText(t.approveButton)
     expect(screen.queryByTestId('round-drops')).toBeNull()
+    expect(screen.getAllByRole('button', { name: t.approveButton })).toHaveLength(1)
   })
   it('approves on arrival when the router has approve=1, whatever window says', async () => {
     // Back from sign-in: the router already has the new address, window still
