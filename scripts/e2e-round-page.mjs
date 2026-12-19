@@ -5,6 +5,8 @@
 //   1. A draft with curator reasons, opened on #removed-2: the short block
 //      shows with the reasons heading, the linked item is in view, Approve and
 //      Dismiss show once, every section starts closed, and a click opens one.
+//      An open risk a folded note added that the brief leaves out shows under
+//      its own heading in the same block.
 //   2. The same draft opened on #concerns: that section is open, the others
 //      are closed.
 //   3. A draft stored before the short email (no removed_reasons, a long stored
@@ -24,6 +26,7 @@ const grade = (ok, label) => {
 
 const LONG_RISK =
   'The fingering diagram might not match what the maker plays on the guitar at home every single day'
+const NOTE_RISK = 'Who records the sounds for the ear training level?'
 const OLD_EMAIL_MARK = 'OLD LONG EMAIL TEXT'
 
 const newDraft = {
@@ -42,6 +45,7 @@ const newDraft = {
     risks_dropped: [LONG_RISK],
     queued_dropped: ['Add a metronome'],
     risks_settled: [],
+    note_risks_missing: [NOTE_RISK],
   },
   removed_reasons: [
     { text: LONG_RISK, reason: 'Reworded as the <b>new</b> diagram risk.' },
@@ -108,6 +112,13 @@ try {
   grade((await page.locator('[data-testid="round-top"] b').count()) === 0, 'no markup from a reason is rendered')
   grade(top.includes(`Open risk: ${LONG_RISK}`), 'the stored text is whole under its reason')
   grade(top.includes('Built on 12/15.') && top.includes('Queued item: Add a metronome'), 'the queued item has its reason')
+  grade(top.includes('Open risks a note added, not in the brief'), 'the left-out note risks have their own heading')
+  grade(top.includes(`Note risk: ${NOTE_RISK}`), 'the left-out note risk is named whole')
+  grade(
+    (await page.locator('[data-testid="round-top"] #missing').count()) === 1 &&
+      (await page.locator('[data-testid="round-top"] #removed-3').count()) === 1,
+    'the left-out note risk has its anchors (#missing, #removed-3)'
+  )
   grade(top.includes('Concerns: 2. First: The Notes game conflicts with 12/15.'), 'the concerns line')
   grade(top.includes('Pat will be asked first: Should ear training include 7ths?'), 'the first question')
   await page.waitForTimeout(500)
@@ -150,6 +161,7 @@ try {
     oldTop.includes('The fingering diagram might not match what the maker plays on the…'),
     'the removed item shows its first 12 words'
   )
+  grade(!oldTop.includes('Open risks a note added'), 'an older draft has no left-out note risk heading')
   const body = await page.locator('body').innerText()
   grade(!body.includes(OLD_EMAIL_MARK), 'the stored email text is not on the page')
   grade((await page.locator('details#risks').count()) === 0, 'the settled risks are not listed a second time')

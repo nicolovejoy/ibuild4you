@@ -18,8 +18,10 @@
 //     other settles one of them. A stamped patch that carries only the first risk
 //     gets the note-risks line naming the one it leaves out; a patch that carries
 //     both gets no such line. Not pressed.
-// A risk settled by a folded note needs a note, which only the note writer
-// (a model call) makes, so that case stays with lib/brief/__tests__/removed.test.ts.
+// A live risk the paste takes out because a folded note settled it needs a
+// stored note, which only the note writer (a model call) makes, so that case
+// stays with lib/brief/__tests__/removed.test.ts; case 4's notes exist in the
+// browser only.
 // Creates a brief via Import JSON, drives, deletes. Headless, Edge, screenshots
 // only. Needs .ibuild4you-bypass + .test-admin-password (read by the library).
 //   node scripts/e2e-paste-removed.mjs
