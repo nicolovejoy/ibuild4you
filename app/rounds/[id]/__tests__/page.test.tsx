@@ -127,7 +127,11 @@ describe('RoundPage', () => {
       ...pendingDraft,
       draft: {
         ...pendingDraft.draft,
-        asked_for: { risks_dropped: [], queued_dropped: [], note_risks_missing: ['Rest of the colour question'] },
+        asked_for: {
+          risks_dropped: [],
+          queued_dropped: [],
+          note_risks_missing: ['Rest of the colour question'],
+        },
       },
     })
     renderPage()
@@ -141,7 +145,10 @@ describe('RoundPage', () => {
   it('a draft without note_risks_missing shows no such heading', async () => {
     answer(200, {
       ...pendingDraft,
-      draft: { ...pendingDraft.draft, asked_for: { risks_dropped: ['Old risk'], queued_dropped: [] } },
+      draft: {
+        ...pendingDraft.draft,
+        asked_for: { risks_dropped: ['Old risk'], queued_dropped: [] },
+      },
     })
     renderPage()
     const top = await screen.findByTestId('round-top')

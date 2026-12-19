@@ -189,18 +189,33 @@ describe('removedLines', () => {
   it('lists the left-out note risks after the queued items, numbered on, never with a curator sentence', () => {
     const long = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'
     const lines = removedLines({
-      asked_for: { risks_dropped: ['R'], queued_dropped: ['Q'], note_risks_missing: [long, 'R'] } as never,
+      asked_for: {
+        risks_dropped: ['R'],
+        queued_dropped: ['Q'],
+        note_risks_missing: [long, 'R'],
+      } as never,
       removed_reasons: [{ text: 'R', reason: 'Closed by the build.' }],
     })
-    expect(lines.map((l) => [l.n, l.kind])).toEqual([[1, 'risk'], [2, 'queued'], [3, 'missing'], [4, 'missing']])
+    expect(lines.map((l) => [l.n, l.kind])).toEqual([
+      [1, 'risk'],
+      [2, 'queued'],
+      [3, 'missing'],
+      [4, 'missing'],
+    ])
     expect(lines[0]).toMatchObject({ line: 'Closed by the build.', fromCurator: true })
-    expect(lines[2]).toMatchObject({ text: long, line: 'one two three four five six seven eight nine ten eleven twelve…', fromCurator: false })
+    expect(lines[2]).toMatchObject({
+      text: long,
+      line: 'one two three four five six seven eight nine ten eleven twelve…',
+      fromCurator: false,
+    })
     expect(lines[3]).toMatchObject({ text: 'R', line: 'R', fromCurator: false })
   })
 
   it('a draft without note_risks_missing lists none', () => {
     expect(
-      removedLines({ asked_for: { risks_dropped: ['R'], queued_dropped: [] } as never }).map((l) => l.kind)
+      removedLines({ asked_for: { risks_dropped: ['R'], queued_dropped: [] } as never }).map(
+        (l) => l.kind
+      )
     ).toEqual(['risk'])
   })
 

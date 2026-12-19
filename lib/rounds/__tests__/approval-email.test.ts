@@ -352,6 +352,8 @@ describe('buildApprovalEmail', () => {
       }) }))
       expect(wordCount(text)).toBeLessThanOrEqual(240)
       expect(text).toContain('#removed-1')
+      // The guard cuts the list but the left-out group keeps its heading and its own "and N more" link.
+      expect(text).toMatch(/leaves out:\n\n- and 12 more\n  \S+#missing/)
     })
 
     it('a normal round is not cut by the guard', () => {
