@@ -15,9 +15,7 @@ import type { BriefContent, BriefNote, BuildReport } from '@/lib/types'
 // them (the round curator drops the closing discussion paragraph); this test
 // is what proves the split changed nothing. If you edit the prompt on purpose,
 // recompute the hashes and say so in the PR.
-// Recomputed 2026-12-14 for the budget going from 20,000 to 30,000: the text
-// differs only in that number (same lengths; the new text with 30,000 put back
-// to 20,000 hashes to the old pins).
+// Recomputed 2026-12-19 for two sentences added on purpose: a shipped queued item keeps its queued text, and every new open risk on a note goes into the brief.
 // =============================================================================
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -44,10 +42,10 @@ const note: BriefNote = {
   lock_reversals: [],
 }
 
-const PIN_SYSTEM_LENGTH = 18789
-const PIN_SYSTEM_SHA = '81fd6d61c26d9013358bb3a9b53102895e53419c76994e5a8482f9973daff893'
-const PIN_PROMPT_LENGTH = 19857
-const PIN_PROMPT_SHA = '59680dcac47a688c5e4c7e21f23b0d8a139345423b6e6dcf77edf7157008631d'
+const PIN_SYSTEM_LENGTH = 19482
+const PIN_SYSTEM_SHA = '86fa44a79dd23d154970ed2581de1349751ce9da2f5206c862e03e0c592c6ab6'
+const PIN_PROMPT_LENGTH = 20550
+const PIN_PROMPT_SHA = 'ae9d579f886ae5685315ea1b60e00d2229b8f2de4168aa0ff0118874996ab16e'
 
 describe('next-convo prep pin', () => {
   it('NEXT_CONVO_SYSTEM_PROMPT is unchanged', () => {

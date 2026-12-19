@@ -31,6 +31,18 @@ describe('BRIEF_CURATION_GUIDE', () => {
     expect(BRIEF_CURATION_GUIDE).toMatch(/inside a feature or a risk, drop the old text and add the shorter one/)
   })
 
+  it('keeps the words of a queued item when it ships', () => {
+    expect(BRIEF_CURATION_GUIDE).toContain(
+      "The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped."
+    )
+  })
+
+  it('carries every new open risk on a note into the brief', () => {
+    expect(BRIEF_CURATION_GUIDE).toContain(
+      "- Every new open risk on a note goes into the brief in the note's words, unless a later note settles it. That includes the rest of a risk a note settled only in part."
+    )
+  })
+
   it('says a patch can merge two features by dropping both and adding one', () => {
     expect(BRIEF_CURATION_GUIDE).toMatch(/dropping both and adding one/)
   })
