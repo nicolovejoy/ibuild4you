@@ -4,7 +4,7 @@
 
 **Goal:** Before an import or an approve is pressed, the builder sees by name every open risk a folded note added that the brief to be saved does not hold (B), and the curator is told to keep a queued item's words when it ships and to carry every note risk into the brief (A and B as prompt sentences).
 
-**Architecture:** One new pure function, `noteRisksMissing` in `lib/brief/removed.ts`, beside `removedFromBrief` and `settledRiskTexts`. The paste preview turns its answer into one more amber line; the round draft stores it as a fifteenth `AskedFor` list, `note_risks_missing`, which the approval email and the Review page name with the drops. Two sentences go into the curation guide and the prep's rules. Warns only; nothing is refused, nothing is restored, `matchKey` is not loosened.
+**Architecture:** One new pure function, `noteRisksMissing` in `lib/brief/removed.ts`, beside `removedFromBrief` and `settledRiskTexts`. The paste preview turns its answer into one more amber line; the round draft stores it as a fifteenth `AskedFor` list, `note_risks_missing`, which the short approval email and the top of the Review page list under their own heading. Two sentences go into the curation guide and the prep's rules. Warns only; nothing is refused, nothing is restored, `matchKey` is not loosened.
 
 **Tech Stack:** TypeScript, Next.js App Router, vitest (jsdom for the component and page tests), React Testing Library, Playwright for the preview check.
 
@@ -48,25 +48,14 @@ Also checked: `PERSIST_BUSTER` needs no bump (`AskedFor` is in no persisted quer
   - Output: the missing texts as `riskText` of the normalized entry (trimmed, owner dropped), one per key (the first seen wins), in note order.
 - **Separate from `removedFromBrief`.** A new function and a new list; `BriefRemovals` is not changed.
 - **Naming, not blocking.** Nothing refused, nothing restored, no failed draft, no server check.
-- **Cap:** the approval email caps `note_risks_missing` at `DROP_LIST_CAP` (10) with `approval.dropsMore(n)`; the paste preview and the Review page do not cap.
-- **Old drafts:** a stored `asked_for` without `note_risks_missing` reads as an empty list everywhere (`roundDrops`, the email's `askedList`). An email stored before this change keeps its text whole on the Review page: `dropsLine(r, q, 0)` must return exactly what `dropsLine(r, q)` returns today.
+- **Cap:** in the approval email the left-out note risks share the removed items' cap (`REMOVED_EMAIL_CAP`) and the 240-word guard; the paste preview and the Review page do not cap.
+- **Old drafts:** a stored `asked_for` without `note_risks_missing` reads as an empty list everywhere (`roundDrops`, `removedLines`), and renders with no note-risk heading.
 - **Copy, all in `lib/copy.ts`, English only, exact text:**
   - `copy.brief.leavesOutNoteRisks(items)`: `Leaves out 2 open risks a folded note added (a reworded one counts): "A", "B"`; singular `Leaves out 1 open risk a folded note added (a reworded one counts): "A"`. Place it right after `removesRisks`, with a comment in the voice of the one above `removesQueued`.
-  - `copy.rounds.approval.askedLabels.note_risks_missing`: `Open risks a folded note added (not in the brief)`
-  - `copy.rounds.approval.dropsLine(risks, queued, missing = 0)`: the parts as today; then:
-
-    ```ts
-    const sentences: string[] = []
-    if (parts.length > 0) sentences.push(`Approving takes out of the brief: ${parts.join(', ')}.`)
-    if (missing > 0) {
-      sentences.push(`Approving leaves out ${missing} open ${missing === 1 ? 'risk' : 'risks'} a folded note added.`)
-    }
-    return `${sentences.join(' ')} Listed below; an item that was only reworded is listed too.`
-    ```
-
-    With `missing` 0 this is byte-identical to today's string.
-  - `copy.rounds.page.dropsMissing`: `Open risks a folded note added, not in the brief`
-  - `copy.rounds.page.dropsHeading` and `dropsHint` stay as they are.
+  - `copy.rounds.approval.askedLabels.note_risks_missing`: `Open risks a folded note added (not in the brief)` (the `satisfies` forces the key; no reader shows it).
+  - `copy.rounds.approval.missingHeading`: `Open risks a note added that the brief leaves out:`
+  - `copy.rounds.page.missingHeading`: `Open risks a note added, not in the brief`
+  - `copy.rounds.page.removedKind.missing`: `Note risk`
 - **Prompt sentences, exact text:**
   - Guide, sentence A: appended to the end of the `"queued"` bullet of "Shipped and queued" (after `…in a patch: see Patch or whole rewrite).`), one space before it:
     `The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped.`
@@ -82,8 +71,8 @@ Also checked: `PERSIST_BUSTER` needs no bump (`AskedFor` is in no persisted quer
 
 ## Review Focus
 
-1. A stored draft without `note_risks_missing`, and a stored email built before this change: no crash, no box line, the Review page text whole (Task 4).
-2. `dropsLine(r, q, 0) === dropsLine(r, q)` for every r, q, as today's text (Task 4).
+1. A stored draft without `note_risks_missing`: no crash, no note-risk heading in the email or on the Review page (Task 4).
+2. In the email a left-out note risk is never counted under "Removed from the brief:", and the worst case stays at most 240 words (Task 4).
 3. A note's risk added and settled by two folded notes is not named; a risk added by a note outside the stamp is not named (Task 1).
 4. Malformed notes (`risks_added` not a list, entries of the wrong type, a null note in the array) never throw in the preview or the draft (Task 1, Task 2).
 5. The new preview line adds no `PasteWarningKind` (Task 2), so a one-press import never stops after the save because of it.
@@ -440,19 +429,31 @@ git commit -m "feat: a drafted round lists the folded note risks the brief leave
 
 ---
 
-### Task 4: The approval email and the Review page name them
+### Task 4: The short email and the top of the Review page name them
+
+Rewritten 2026-12-19 to fit the short round email (PR #351). The long email's lists, `dropsLine`, `approvalPageText`, `DROP_LIST_CAP` and the `RoundDrops` box are gone; do not bring any of them back.
 
 **Files:**
-- Modify: `lib/rounds/drops.ts`, `lib/rounds/approval-email.ts`, `app/rounds/[id]/page.tsx`, `lib/copy.ts` (`rounds.approval.dropsLine`, `rounds.page.dropsMissing`)
-- Test: `lib/rounds/__tests__/drops.test.ts`, `approval-email.test.ts`, `app/rounds/[id]/__tests__/page.test.tsx`
+- Modify: `lib/rounds/drops.ts`, `lib/rounds/round-top.ts`, `lib/rounds/approval-email.ts`, `components/rounds/RoundTop.tsx`, `lib/copy.ts` (`rounds.approval.missingHeading`, `rounds.page.missingHeading`, `rounds.page.removedKind.missing`)
+- Test: `lib/rounds/__tests__/drops.test.ts`, `round-top.test.ts`, `approval-email.test.ts`, `app/rounds/[id]/__tests__/page.test.tsx`
 
 **Interfaces:**
-- Produces:
-  - `roundDrops(askedFor)` returns `{ risks, queued, missing }`; `missing = askedFor?.note_risks_missing ?? []`. Its comment says the third list is not something approving takes out, but something it leaves out, and that a draft without the key reads as empty.
-  - `ASKED_ORDER` gets `'note_risks_missing'` right after `'risks_settled'`. The email's cap applies to it too: the condition becomes `key === 'queued_dropped' || key === 'risks_dropped' || key === 'note_risks_missing'`.
-  - The email pushes `approval.dropsLine(drops.risks.length, drops.queued.length, drops.missing.length)` when any of the three is above 0.
-  - `approvalPageText(text, draftId, drops?: { risks: number; queued: number; missing?: number })`: returns early when all three are 0 (missing read as 0); builds `dropsLine(drops.risks, drops.queued, drops.missing ?? 0)`; `listLabels` adds `approval.askedLabels.note_risks_missing`. Update its doc comment.
-  - Review page: `RoundDrops` lists a third entry `{ label: t.dropsMissing, items: missing }` after the queued one; `hasDrops` includes `drops.missing.length > 0`; `approvalPageText` gets `missing: drops.missing.length`. Heading and hint unchanged.
+- `roundDrops(askedFor)` returns `{ risks, queued, missing }`; `missing = askedFor?.note_risks_missing ?? []` (a null `asked_for` gives three empty lists). Its comment says the third list is not something approving takes out but something it leaves out, and that a draft without the key reads as empty.
+- `lib/rounds/round-top.ts`:
+  - `RemovedLine['kind']` becomes `'risk' | 'queued' | 'missing'`.
+  - `removedLines` appends the missing risks after the queued items, numbered on from them (the anchor stays `removed-${n}`).
+  - A missing line is always the text cut to `FALLBACK_WORDS`, `fromCurator: false`, even when a `removed_reasons` entry has the same text: no curator sentence is about a risk that was never in the live brief. `removedReasons` (`lib/rounds/removed-reasons.ts`) is not changed.
+  - Update the comments on `RemovedLine.n` and on `removedLines`.
+- Copy, exact text:
+  - `copy.rounds.approval.missingHeading`: `Open risks a note added that the brief leaves out:`
+  - `copy.rounds.page.missingHeading`: `Open risks a note added, not in the brief`
+  - `copy.rounds.page.removedKind.missing`: `Note risk`
+- The email (`emailText` in `lib/rounds/approval-email.ts`): the lines shown are still the first `shown` of `top.removed` (so the five-item cap and the word guard count both groups together). They are printed as two groups, each left out when `top.removed` has no line of its kind:
+  - the taken-out group (`kind` risk or queued): `approval.removedHeading`, then its shown lines, then, when some of its lines are not shown, `- ${approval.removedMore(left)}` with the `#removed` link, as today;
+  - the left-out group (`kind` missing): `approval.missingHeading`, then its shown lines (same `- line` plus `#removed-N` link shape), then, when some of its lines are not shown, `- ${approval.removedMore(left)}` with the `#missing` link.
+  - Each group counts its own hidden lines, so a left-out note risk is never counted under "Removed from the brief:". A group with no shown line still prints its heading and its "and N more" line.
+  - The word guard loop is unchanged.
+- The page (`components/rounds/RoundTop.tsx`): the amber box (`id="removed"`) shows when `top.removed` has any line. Inside it: the existing heading and list for the risk and queued lines, when there are any; then, when there are missing lines, a second heading `<p id="missing" className="font-medium">{t.missingHeading}</p>` and a list of them in the same item shape (`id={`removed-${r.n}`}`, the line, then `{t.removedKind[r.kind]}: {r.text}`). `app/rounds/[id]/page.tsx` needs no change (`withReasons` already reads `fromCurator`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -462,78 +463,104 @@ git commit -m "feat: a drafted round lists the folded note risks the brief leave
 it('reads the folded note risks the brief leaves out; a draft without the key has none', () => {
   expect(roundDrops({ note_risks_missing: ['m'] })).toEqual({ risks: [], queued: [], missing: ['m'] })
   expect(roundDrops({ risks_dropped: [], queued_dropped: [] }).missing).toEqual([])
+  expect(roundDrops(null)).toEqual({ risks: [], queued: [], missing: [] })
 })
 ```
 
-`approval-email.test.ts`:
+`round-top.test.ts` (follow the file's own draft helper):
 
 ```ts
-it('dropsLine with no missing risks is the text it always was', () => {
-  expect(approval.dropsLine(1, 2, 0)).toBe(
-    'Approving takes out of the brief: 1 open risk that no note settles, 2 queued items not found in shipped. Listed below; an item that was only reworded is listed too.'
-  )
-  expect(approval.dropsLine(1, 2)).toBe(approval.dropsLine(1, 2, 0))
+it('lists the left-out note risks after the queued items, numbered on, never with a curator sentence', () => {
+  const long = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen'
+  const lines = removedLines({
+    asked_for: { risks_dropped: ['R'], queued_dropped: ['Q'], note_risks_missing: [long, 'R'] },
+    removed_reasons: [{ text: 'R', reason: 'Closed by the build.' }],
+  })
+  expect(lines.map((l) => [l.n, l.kind])).toEqual([[1, 'risk'], [2, 'queued'], [3, 'missing'], [4, 'missing']])
+  expect(lines[0]).toMatchObject({ line: 'Closed by the build.', fromCurator: true })
+  expect(lines[2]).toMatchObject({ text: long, line: 'one two three four five six seven eight nine ten eleven twelve…', fromCurator: false })
+  expect(lines[3]).toMatchObject({ text: 'R', line: 'R', fromCurator: false })
 })
-it('names the folded note risks the round leaves out, before the lists and under their label', () => {
-  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, note_risks_missing: ['Rest of the colour question'] } }) }))
-  const line = 'Approving leaves out 1 open risk a folded note added. Listed below; an item that was only reworded is listed too.'
-  expect(text).toContain(line)
-  expect(text).toContain(`${approval.askedLabels.note_risks_missing}\n\n- Rest of the colour question`)
-})
-it('says both sentences when the round drops and leaves out', () => {
-  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: ['r'], note_risks_missing: ['m1', 'm2'] } }) }))
-  expect(text).toContain('Approving takes out of the brief: 1 open risk that no note settles. Approving leaves out 2 open risks a folded note added. Listed below;')
-})
-it('caps the folded note risks at ten', () => {
-  const twelve = Array.from({ length: 12 }, (_, i) => `Risk ${i + 1}`)
-  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, note_risks_missing: twelve } }) }))
-  expect(text).toContain('- Risk 10\n- and 2 more, listed on the Review page')
-  expect(text).not.toContain('Risk 11')
-})
-it('the page text leaves out what the box names, the folded note risks included', () => {
-  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, note_risks_missing: ['Rest of the colour question'] } }) }))
-  const page = approvalPageText(text, 'd1', { risks: 0, queued: 0, missing: 1 })
-  expect(page).not.toContain('Rest of the colour question')
-  expect(page).not.toContain(approval.askedLabels.note_risks_missing)
-  expect(page).not.toContain('Approving leaves out')
-  expect(page).not.toContain('\n\n\n')
+it('a draft without note_risks_missing lists none', () => {
+  expect(removedLines({ asked_for: { risks_dropped: ['R'], queued_dropped: [] } }).map((l) => l.kind)).toEqual(['risk'])
 })
 ```
 
-In the existing order test, put `note_risks_missing` in the `asked_for` it builds and assert `at('risks_settled') < at('note_risks_missing') < at('shipped_added')` (follow the file's `at` helper).
-
-`page.test.tsx`:
+`approval-email.test.ts` (use the file's `input`, `draft`, `emptyAskedFor` and its word-count helper; the base URL is whatever the file's other link assertions use):
 
 ```ts
-it('names the folded note risks the round leaves out in the box, with the buttons under it', async () => {
+it('lists a left-out note risk under its own heading, with a link to it', () => {
+  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: ['Old risk'], note_risks_missing: ['Rest of the colour question'] } }) }))
+  expect(text).toContain(`${approval.removedHeading}\n\n- Old risk\n`)
+  expect(text).toMatch(/Open risks a note added that the brief leaves out:\n\n- Rest of the colour question\n  \S+\/rounds\/\S+#removed-2/)
+})
+it('with only left-out note risks there is no "Removed from the brief:" heading', () => {
+  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, note_risks_missing: ['Rest of the colour question'] } }) }))
+  expect(text).not.toContain(approval.removedHeading)
+  expect(text).toContain(approval.missingHeading)
+})
+it('a draft without note_risks_missing has no such heading', () => {
+  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: ['Old risk'] } }) }))
+  expect(text).not.toContain(approval.missingHeading)
+})
+it('the cap counts both groups, and each group counts its own hidden lines', () => {
+  const four = ['R1', 'R2', 'R3', 'R4']
+  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: four, note_risks_missing: ['M1', 'M2', 'M3'] } }) }))
+  expect(text).toContain('- M1\n')
+  expect(text).not.toContain('- M2\n')
+  expect(text).toMatch(/- and 2 more\n  \S+#missing/)
+  expect(text).not.toMatch(/#removed(?=\s|$)/)
+})
+it('six taken out and two left out: the left-out heading still shows, with its count', () => {
+  const six = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']
+  const { text } = buildApprovalEmail(input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: six, note_risks_missing: ['M1', 'M2'] } }) }))
+  expect(text).toMatch(/- and 1 more\n  \S+#removed(?=\s|$)/m)
+  expect(text).toMatch(/Open risks a note added that the brief leaves out:\n\n- and 2 more\n  \S+#missing/)
+})
+```
+
+Also extend the file's existing worst-case word-limit test (the one that asserts at most `EMAIL_MAX_WORDS`) with a second case that adds twelve `note_risks_missing` texts of twenty words each to the same worst-case draft, and assert the count is still at most 240.
+
+`page.test.tsx` (follow the file's `answer`, `renderPage`, `pendingDraft`, `t`):
+
+```ts
+it('names the left-out note risks under their own heading in the top block', async () => {
   answer(200, { ...pendingDraft, draft: { ...pendingDraft.draft, asked_for: { risks_dropped: [], queued_dropped: [], note_risks_missing: ['Rest of the colour question'] } } })
   renderPage()
-  const box = await screen.findByTestId('round-drops')
-  expect(box.textContent).toContain(`${t.dropsMissing}Rest of the colour question`)
-  expect(box.textContent).not.toContain(t.dropsRisks)
-  expect(screen.getAllByRole('button', { name: t.approveButton })).toHaveLength(2)
+  const top = await screen.findByTestId('round-top')
+  expect(top.textContent).toContain(t.missingHeading)
+  expect(top.textContent).toContain(`${t.removedKind.missing}: Rest of the colour question`)
+  expect(top.textContent).not.toContain(t.removedHeading)
+  expect(document.getElementById('missing')).not.toBeNull()
+  expect(document.getElementById('removed-1')).not.toBeNull()
+})
+it('a draft without note_risks_missing shows no such heading', async () => {
+  answer(200, { ...pendingDraft, draft: { ...pendingDraft.draft, asked_for: { risks_dropped: ['Old risk'], queued_dropped: [] } } })
+  renderPage()
+  const top = await screen.findByTestId('round-top')
+  expect(top.textContent).not.toContain(t.missingHeading)
 })
 ```
 
-The existing "a draft stored before risks_dropped" and "shows no such box" tests stay as they are and must still pass (a draft without `note_risks_missing`).
+Note `t.removedHeading` is a prefix of `t.removedHeadingReasons`, so the `not.toContain(t.removedHeading)` assertion covers both.
 
 - [ ] **Step 2: Run and see them fail**
 
 Run: `npx vitest run lib/rounds "app/rounds/[id]/__tests__/page.test.tsx"`
-Expected: FAIL (`missing` absent, `dropsMissing` undefined, no "Approving leaves out").
+Expected: FAIL on the new tests only.
 
-- [ ] **Step 3: Implement** as in Interfaces and Global Constraints. In `dropsLine`'s comment: "A third count, `missing`, is the open risks a folded note added that the brief leaves out; at 0 the text is what it always was, so an email stored before it still matches on the Review page."
+- [ ] **Step 3: Implement** as in Interfaces.
 
 - [ ] **Step 4: Run and see them pass**
 
-Run: `npx vitest run lib/rounds "app/rounds/[id]/__tests__/page.test.tsx"`
-Expected: PASS.
+Run: `npx vitest run lib/rounds components "app/rounds/[id]/__tests__/page.test.tsx"`
+Expected: PASS, with no existing assertion weakened.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add lib/rounds lib/copy.ts "app/rounds/[id]/page.tsx" "app/rounds/[id]/__tests__/page.test.tsx"
-git commit -m "feat: the approval email and the Review page name the folded note risks left out"
+git add lib/rounds lib/copy.ts components/rounds/RoundTop.tsx "app/rounds/[id]/__tests__/page.test.tsx"
+git commit -m "feat: the round email and the top of the Review page name the note risks left out"
 ```
 
 ---
@@ -586,7 +613,7 @@ Expected: FAIL on the new tests only.
 - [ ] **Step 4: Update the pins and the snapshot**
 
 Run: `npx vitest run lib/agent/__tests__/next-convo-prompt-pin.test.ts`
-Expected: FAIL on the two pins of the system prompt and the fixture prompt. Take the received lengths and hashes from the failure output into `PIN_SYSTEM_LENGTH`, `PIN_SYSTEM_SHA`, `PIN_PROMPT_LENGTH`, `PIN_PROMPT_SHA`. Replace the "Recomputed 2026-12-14…" comment lines with: `// Recomputed 2026-12-15 for two sentences added on purpose: a shipped queued item keeps its queued text, and every new open risk on a note goes into the brief.` The user-content pin must still pass unchanged.
+Expected: FAIL on the two pins of the system prompt and the fixture prompt. Take the received lengths and hashes from the failure output into `PIN_SYSTEM_LENGTH`, `PIN_SYSTEM_SHA`, `PIN_PROMPT_LENGTH`, `PIN_PROMPT_SHA`. Replace the "Recomputed 2026-12-14…" comment lines with: `// Recomputed 2026-12-19 for two sentences added on purpose: a shipped queued item keeps its queued text, and every new open risk on a note goes into the brief.` The user-content pin must still pass unchanged.
 
 Run: `npx vitest run -u lib/agent/__tests__/prep-prompts-snapshot.test.ts`, then `git diff --stat lib/agent/__tests__/__snapshots__/`.
 Expected: only the next-convo snapshots change, and the diff in them is the two sentences (read it). If a new-project snapshot changed, stop: something else moved.
@@ -695,7 +722,7 @@ git commit -m "test: a preview check for a folded note's open risk the paste lea
 - `docs/runbooks.md`, one-press import paragraph: after the sentence ending "…locked decisions the paste touches.", add: "Three more lines name, as a forecast, the queued items and open risks the paste takes out and the open risks a folded note added that it leaves out; the import raises none of them after the save, so they carry no warning kind and never stop the flow." Change "for the two lines that name removed queued items and open risks" to "for the three lines that name removed queued items, removed open risks and left-out note risks".
 - `docs/changelog.md`: prepend (fill the PR number when it exists):
 
-  **2026-12-15 (a folded note's new risk is named when the brief leaves it out; a shipped item keeps its queued words, PR #NNN):** When a conversation settles only part of an open risk, the note lists the old risk as settled and adds a new one for the rest, and the curator was trusted to put that new risk in the brief; if it did not, the remainder was gone with no line anywhere. Now `noteRisksMissing` (`lib/brief/removed.ts`) names every open risk a folded note added that the brief to be saved does not hold and no folded note settles. The paste preview shows it as an amber line ("Leaves out N open risks a folded note added (a reworded one counts)"), with no warning kind, so a one-press import never stops on it after the save. A drafted round stores it as `asked_for.note_risks_missing`; the approval email says "Approving leaves out N open risks a folded note added." and lists them (capped at ten), and the Review page box lists them all. It warns and never refuses. Two prompt sentences, in the curation guide and the prep's rules: a queued item that ships keeps its queued text word for word in `shipped` (a build report's "maker can try" was already kept out of the brief), and every new open risk on a note goes into the brief in the note's words. The `matchKey` comparison is unchanged. Pins and snapshots of the prep recomputed. Preview check: `scripts/e2e-paste-removed.mjs`, case 4. Spec: `docs/superpowers/specs/2026-12-15-note-risks-reach-brief-design.md`.
+  **2026-12-19 (a folded note's new risk is named when the brief leaves it out; a shipped item keeps its queued words, PR #NNN):** When a conversation settles only part of an open risk, the note lists the old risk as settled and adds a new one for the rest, and the curator was trusted to put that new risk in the brief; if it did not, the remainder was gone with no line anywhere. Now `noteRisksMissing` (`lib/brief/removed.ts`) names every open risk a folded note added that the brief to be saved does not hold and no folded note settles. The paste preview shows it as an amber line ("Leaves out N open risks a folded note added (a reworded one counts)"), with no warning kind, so a one-press import never stops on it after the save. A drafted round stores it as `asked_for.note_risks_missing`; the approval email and the top of the Review page list them under their own heading, one line each. It warns and never refuses. Two prompt sentences, in the curation guide and the prep's rules: a queued item that ships keeps its queued text word for word in `shipped` (a build report's "maker can try" was already kept out of the brief), and every new open risk on a note goes into the brief in the note's words. The `matchKey` comparison is unchanged. Pins and snapshots of the prep recomputed. Preview check: `scripts/e2e-paste-removed.mjs`, case 4. Spec: `docs/superpowers/specs/2026-12-15-note-risks-reach-brief-design.md`.
 
 - [ ] **Step 2: Verify the whole branch**, in this order (build first: a fresh worktree has no `.next/types`; type-check alone is a false green, and build alone skips test files)
 
@@ -721,4 +748,3 @@ git commit -m "docs: the folded note risks a brief leaves out, and the two promp
 - A Watch line in `CLAUDE.md`: the first real round after a note with a half-settled risk: the remainder is in the brief, or the line names it. A line on a risk that was only reworded means sentence B is not holding: fix the prompt, not the check.
 - Run `scripts/e2e-paste-removed.mjs` on preview once the branch is there.
 - A pending draft made before the deploy has no `note_risks_missing` and shows none until it is redrafted or expires.
-- The Review page box heading still reads "Approving takes these out of the brief" when its only list is the left-out note risks; the hint line and the list label say what they are. Change the heading only if Nico finds it misleading on a real draft.
