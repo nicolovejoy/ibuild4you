@@ -33,7 +33,7 @@ const PREAMBLE_PATCH_SENTENCE = `Where they say to send the whole brief, you can
 // The size target is the warn line, so the rounds after a rewrite have room.
 const PREAMBLE_REWRITE_SENTENCE = `The <current_brief> block says the brief is over its size budget, so this round is a whole rewrite: send the whole brief in \`brief\`, every field, and no brief_patch. Fold the notes and the build reports into it as you rewrite. Trim it to at most ${BRIEF_WARN_CHARS.toLocaleString('en-US')} characters of compact JSON, so the rounds after this one have room: merge and drop as the curation guide says, the oldest shipped batches first. Never drop a decision still in force, an open risk that is not settled, or a queued item that has not shipped. Keep the topic text of every decision exactly as the brief has it. Copy each locked decision as it is; the app puts back any lock you change.`
 
-const PREAMBLE_OUTRO = `summary_for_builder: in two to five plain sentences, what the maker asked for that is new this round. concerns: anything you were unsure of. memory_updates: the whole new text of a memory file you want to change, only when something worth carrying forward changed.`
+const PREAMBLE_OUTRO = `summary_for_builder: in two to five plain sentences, what the maker asked for that is new this round. concerns: anything you were unsure of. memory_updates: the whole new text of a memory file you want to change, only when something worth carrying forward changed. removed_items: for each open risk or queued item this round takes out of the brief, its text as the brief has it and one plain sentence of at most 15 words on what happened to it (reworded, built on a date, merged into another item). The builder reads these; they never go into the brief.`
 
 export const CURATOR_PREAMBLE = `${PREAMBLE_INTRO} ${PREAMBLE_PATCH_SENTENCE}\n\n${PREAMBLE_OUTRO}`
 
@@ -74,6 +74,8 @@ export function curatorUserContent(args: {
 // purpose: a whole `brief` (the over-budget round has its own tool,
 // SUBMIT_REWRITE_TOOL), `_prep_stamp` (code adds its own), `identity` and
 // `nudge_message` (the invitation is written elsewhere).
+// `removed_items` is display text for the builder; validate.ts matches it to the
+// app's own list and never copies it into the payload.
 export const SUBMIT_ROUND_TOOL: Anthropic.Tool = {
   name: 'submit_round',
   description:
@@ -231,6 +233,23 @@ export const SUBMIT_ROUND_TOOL: Anthropic.Tool = {
         type: 'array',
         items: { type: 'string' },
         description: 'Optional. Anything you were unsure of.',
+      },
+      removed_items: {
+        type: 'array',
+        description:
+          'Optional. For each open risk or queued item this round takes out of the brief: its text as the brief has it, and one plain sentence of at most 15 words on what happened to it. Shown to the builder only; never part of the brief.',
+        items: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: 'The open risk or queued item, copied from the brief' },
+            reason: {
+              type: 'string',
+              description:
+                'At most 15 words: what happened to it, such as "Reworded as the new risk on chord shapes." or "Built on 12/15."',
+            },
+          },
+          required: ['text', 'reason'],
+        },
       },
     },
     required: ['brief_patch', 'welcome_message', 'summary_for_builder'],

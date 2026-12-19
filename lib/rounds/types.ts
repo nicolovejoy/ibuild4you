@@ -83,6 +83,12 @@ export type AskedFor = {
   fields_replaced: string[] // names of replaced text fields, from copy.rounds.approval.fieldLabels
 }
 
+// One removed item's display sentence: the curator's words on what happened to
+// an open risk or queued item the app lists as removed (roundDrops). Matched by
+// code at draft time; `text` is the live brief's text exactly as asked_for has
+// it, `reason` one line of at most REASON_MAX_WORDS words.
+export type RemovedReason = { text: string; reason: string }
+
 // The step approving the draft would take after the import.
 export type RoundNextStep = { kind: 'start' | 'remind'; conversation_number: number }
 
@@ -124,6 +130,13 @@ export interface RoundDraft {
   // What a whole-brief rewrite changed; null for a patch. A draft stored
   // before rewrites existed has none: read a missing one as null.
   rewrite?: RewriteSummary | null
+  // The curator's one-line reason for each removed item it wrote one for,
+  // matched to the items roundDrops lists. A draft stored before 2026-12-16
+  // has none: read a missing one as empty.
+  removed_reasons?: RemovedReason[]
+  // Topics of locked decisions with a contest waiting on the live brief at
+  // draft time. A draft stored before 2026-12-16 has none: read missing as empty.
+  contested_topics?: string[]
   // Held until approve; nothing is written to memory while a draft is pending.
   memory_updates: MemoryUpdate[]
   memory_refused: MemoryRefusal[]

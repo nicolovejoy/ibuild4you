@@ -1084,8 +1084,6 @@ export const copy = {
       } satisfies Record<RewriteCountKey, string>,
       // `parts` is one "label N to M" per kind, in rewriteCountLabels order.
       rewriteCounts: (parts: string[]) => `Entries before and after: ${parts.join(', ')}.`,
-      rewriteChanges:
-        'What the rewrite changes (a reworded entry shows as one dropped and one new):',
       rewriteLocksRestored: (topics: string[]) =>
         `Locked decisions the rewrite left out or reworded, kept as they were: ${topics.join(', ')}`,
       // Stands in for the maker's first name when there is none.
@@ -1099,7 +1097,6 @@ export const copy = {
         constraints: 'Constraints',
         additional_context: 'Additional context',
       },
-      newFrom: (name: string) => `New from ${name}:`,
       // One label per list of what the patch changes, in the order shown.
       askedLabels: {
         new_decisions: 'New decisions',
@@ -1117,24 +1114,17 @@ export const copy = {
         shipped_removed: 'Shipped items removed',
         fields_replaced: 'Brief fields replaced',
       } satisfies Record<keyof AskedFor, string>,
-      // Above the lists when the round takes open risks or queued items out
-      // unanswered. Counts are the whole lists, not the capped ones; a count of
-      // 0 leaves its part out.
-      dropsLine: (risks: number, queued: number) => {
-        const parts: string[] = []
-        if (risks > 0) {
-          parts.push(`${risks} open ${risks === 1 ? 'risk' : 'risks'} that no note settles`)
-        }
-        if (queued > 0) {
-          parts.push(`${queued} queued ${queued === 1 ? 'item' : 'items'} not found in shipped`)
-        }
-        return `Approving takes out of the brief: ${parts.join(', ')}. Listed below; an item that was only reworded is listed too.`
-      },
-      // The last bullet of a dropped list cut at DROP_LIST_CAP.
-      dropsMore: (n: number) => `and ${n} more, listed on the Review page`,
       nothingChanges: 'Nothing in the brief changes.',
-      // The model's own words, shown after the lists code derived.
-      curatorSummary: "The curator's summary:",
+      // The short block at the top of the round email and the Review page.
+      removedHeading: 'Removed from the brief:',
+      removedMore: (n: number) => `and ${n} more`,
+      concernsLine: (count: number, first: string) =>
+        count === 1 ? `Concern: ${first}` : `Concerns: ${count}. First: ${first}`,
+      firstQuestion: (name: string, question: string) => `${name} will be asked first: ${question}`,
+      pageLabel: 'See the whole round',
+      // `parts` is one "label N to M" per kind, in rewriteCountLabels order.
+      rewriteCountsLine: (before: number, after: number, parts: string[]) =>
+        `Rewritten: ${before.toLocaleString('en-US')} characters before, ${after.toLocaleString('en-US')} after · ${parts.join(', ')}`,
       // `languageName` is null for English.
       welcomeHeading: (name: string, languageName: string | null) =>
         languageName
@@ -1172,12 +1162,23 @@ export const copy = {
     },
     // The /rounds/<id> page: the approval link's landing page and the review of a draft.
     page: {
-      // The box above the draft that names what approving takes out of the brief.
-      dropsHeading: 'Approving takes these out of the brief',
-      dropsRisks: 'Open risks no note settles',
-      dropsQueued: 'Queued items not found in shipped',
-      // Under the heading: the lists compare text, so a reworded item shows up too.
-      dropsHint: 'An item that was only reworded is listed too: check the new and shipped lists.',
+      // The short block the page opens with. The heading says "the curator's
+      // reason for each" only when at least one removed item has a curator sentence.
+      removedHeading: 'Removed from the brief',
+      removedHeadingReasons: "Removed from the brief (the curator's reason for each)",
+      removedKind: { risk: 'Open risk', queued: 'Queued item' },
+      editInBrief: 'Open in the Brief tab to edit',
+      // The closed sections under the state area.
+      sections: {
+        decisions: 'Decisions',
+        risks: 'Risks',
+        queued: 'Queued, features and shipped',
+        welcome: 'The welcome',
+        settings: 'Directives and settings',
+        concerns: (n: number) => `All concerns (${n})`,
+        memory: 'Memory files',
+        provenance: 'Cost and provenance',
+      },
       working: 'Applying the round…',
       savedBrief: (v: number) => `The brief is saved as v${v}.`,
       started: (n: number) => `Conversation ${n} is started.`,
