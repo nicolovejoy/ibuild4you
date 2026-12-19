@@ -29,8 +29,8 @@ export const EMAIL_MAX_WORDS = 240
 export const CHANGES_PREFIX = 'Changes: '
 
 export type RemovedLine = {
-  n: number // 1-based, risks first then queued; the page anchor is `removed-${n}`
-  kind: 'risk' | 'queued'
+  n: number // 1-based: risks, then queued, then left-out note risks; the page anchor is `removed-${n}`
+  kind: 'risk' | 'queued' | 'missing' // 'missing' is left out of the brief, not taken out of it
   text: string // the stored text, whole
   line: string // the curator's reason, or the text cut to FALLBACK_WORDS
   fromCurator: boolean
@@ -113,7 +113,10 @@ export function countsLine(draft: RoundTopDraft): string | null {
 }
 
 // Every risk and queued item the round takes out, numbered, each with the
-// curator's reason when one was matched, else the text cut short.
+// curator's reason when one was matched, else the text cut short. After them,
+// numbered on, the open risks a folded note added that the brief leaves out:
+// always the text cut short, as no curator sentence is about a risk that was
+// never in the live brief.
 export function removedLines(draft: RoundTopDraft): RemovedLine[] {
   const reasons = new Map<string, string>()
   for (const entry of Array.isArray(draft.removed_reasons) ? draft.removed_reasons : []) {
@@ -121,12 +124,13 @@ export function removedLines(draft: RoundTopDraft): RemovedLine[] {
     if (!reasons.has(entry.text)) reasons.set(entry.text, entry.reason)
   }
   const drops = roundDrops(draft.asked_for)
-  const items: Array<{ kind: 'risk' | 'queued'; text: string }> = [
+  const items: Array<{ kind: RemovedLine['kind']; text: string }> = [
     ...drops.risks.map((text) => ({ kind: 'risk' as const, text })),
     ...drops.queued.map((text) => ({ kind: 'queued' as const, text })),
+    ...drops.missing.map((text) => ({ kind: 'missing' as const, text })),
   ]
   return items.map(({ kind, text }, i) => {
-    const reason = reasons.get(text)
+    const reason = kind === 'missing' ? undefined : reasons.get(text)
     return {
       n: i + 1,
       kind,

@@ -1122,6 +1122,7 @@ export const copy = {
       nothingChanges: 'Nothing in the brief changes.',
       // The short block at the top of the round email and the Review page.
       removedHeading: 'Removed from the brief:',
+      missingHeading: 'Open risks a note added that the brief leaves out:',
       removedMore: (n: number) => `and ${n} more`,
       concernsLine: (count: number, first: string) =>
         count === 1 ? `Concern: ${first}` : `Concerns: ${count}. First: ${first}`,
@@ -1171,7 +1172,8 @@ export const copy = {
       // reason for each" only when at least one removed item has a curator sentence.
       removedHeading: 'Removed from the brief',
       removedHeadingReasons: "Removed from the brief (the curator's reason for each)",
-      removedKind: { risk: 'Open risk', queued: 'Queued item' },
+      missingHeading: 'Open risks a note added, not in the brief',
+      removedKind: { risk: 'Open risk', queued: 'Queued item', missing: 'Note risk' },
       editInBrief: 'Open in the Brief tab to edit',
       // The closed sections under the state area.
       sections: {
