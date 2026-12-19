@@ -358,6 +358,10 @@ export const copy = {
       `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} not found in shipped (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     removesRisks: (items: string[]) =>
       `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
+    // A folded note can add an open risk the pasted brief then leaves out (or only
+    // rewords, which counts too). Named before Import so it is not lost unseen.
+    leavesOutNoteRisks: (items: string[]) =>
+      `Leaves out ${items.length} open risk${items.length === 1 ? '' : 's'} a folded note added (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',

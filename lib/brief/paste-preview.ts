@@ -7,7 +7,7 @@ import { nextConvoImportWarnings, parseNextConvoPayload, type SessionMode } from
 import { BRIEF_CHAR_BUDGET, briefSizeChars, briefSizeLevel } from '@/lib/agent/brief-size'
 import { applyBriefPatch, normalizeBriefPatch, removedDecisionTopics } from '@/lib/brief/patch'
 import { hasBriefContent } from '@/lib/brief/has-content'
-import { removedFromBrief, settledRiskTexts } from '@/lib/brief/removed'
+import { noteRisksMissing, removedFromBrief, settledRiskTexts } from '@/lib/brief/removed'
 import { restoreLocksOnPaste } from '@/lib/api/brief-merge'
 import type { BriefContent, BriefNote } from '@/lib/types'
 
@@ -20,6 +20,7 @@ export type PastePreviewLine = {
     | 'rewrite'
     | 'removed-queued'
     | 'removed-risks'
+    | 'note-risks-missing'
     | 'no-brief'
     | 'not-evaluated'
     | 'ignored-fields'
@@ -81,8 +82,9 @@ export function pastePreview(
 // always had: none of the three the import raises after the save.
 const AFTER_SAVE_LINE_IDS: PastePreviewLine['id'][] = ['size', 'ignored-fields', 'unstamped']
 // A draft lists the same removed items through AskedFor, where it knows which
-// risks a note settled, so it does not also carry the preview's two lines.
-const DRAFT_LISTS_THESE_LINE_IDS: PastePreviewLine['id'][] = ['removed-queued', 'removed-risks']
+// risks a note settled, so it does not also carry the preview's two lines,
+// nor the open risks the folded notes added that it leaves out.
+const DRAFT_LISTS_THESE_LINE_IDS: PastePreviewLine['id'][] = ['removed-queued', 'removed-risks', 'note-risks-missing']
 
 export function pastePreviewLines(
   pasteValue: string,
@@ -129,6 +131,14 @@ function buildPreview(
       push({ id: 'removed-risks', text: copy.brief.removesRisks(removed.open_risks), warn: true })
     }
   }
+  // Open risks a folded note added that the brief to be saved does not hold.
+  // A forecast like the removed lines: no warning kind, the import raises nothing for it.
+  const pushNoteRisksMissing = (next: BriefContent) => {
+    const missing = noteRisksMissing(next, notes, payload.stamp?.note_ids)
+    if (missing.length > 0) {
+      push({ id: 'note-risks-missing', text: copy.brief.leavesOutNoteRisks(missing), warn: true })
+    }
+  }
 
   if (payload.mode === 'patch') {
     // The first brief must be a whole one, so a patch has nothing to merge into.
@@ -160,6 +170,7 @@ function buildPreview(
       lockTopics = locksTouched
     }
     pushRemoved(live, content)
+    pushNoteRisksMissing(content)
   } else {
     // A whole brief (multi, or the bare legacy form) is untrusted pasted JSON.
     if (!isPlainObject(payload.brief)) return NOT_EVALUATED
@@ -178,6 +189,7 @@ function buildPreview(
     // removedFromBrief reads a wrong-typed decisions as nothing to compare, so
     // name them from the pasted brief when wholeBriefForCompare found no list.
     if (live) pushRemoved(live, next ?? (payload.brief as unknown as BriefContent))
+    pushNoteRisksMissing(payload.brief as unknown as BriefContent)
     // The server measures the saved brief, which for a stamped paste has the
     // locked decisions it left out put back (the same call applyBriefPaste makes).
     if (payload.stamp && live && next) {

@@ -337,3 +337,45 @@ describe('pastePreview removed lines when the pasted decisions are not a list', 
     expect(ids(r.lines)).not.toContain('rewrite')
   })
 })
+
+describe('pastePreview open risks a folded note added', () => {
+  const live = liveBrief({ open_risks: ['Slow imports'] })
+  const n1 = { id: 'n1', risks_added: ['Rest of the colour question', 'Slow imports'], risks_resolved: [] } as unknown as BriefNote
+  const stamped = (body: Record<string, unknown>, noteIds = ['n1']) =>
+    JSON.stringify({ _prep_stamp: { brief_version: 4, note_ids: noteIds }, ...body })
+
+  it('a whole brief that leaves a note risk out names it', () => {
+    const r = pastePreview(stamped({ brief: live }), live, 4, undefined, [n1])
+    expect(r.lines).toContainEqual({ id: 'note-risks-missing', warn: true, text: copy.brief.leavesOutNoteRisks(['Rest of the colour question']) })
+    expect(r.lines.find((l) => l.id === 'note-risks-missing')?.text).toBe(
+      'Leaves out 1 open risk a folded note added (a reworded one counts): "Rest of the colour question"'
+    )
+  })
+  it('a patch that leaves it out names it; a patch that adds it does not', () => {
+    const left = pastePreview(stamped({ brief_patch: { features: ['x'] } }), live, 4, undefined, [n1])
+    expect(ids(left.lines)).toContain('note-risks-missing')
+    const added = pastePreview(stamped({ brief_patch: { open_risks: ['Rest of the colour question'] } }), live, 4, undefined, [n1])
+    expect(ids(added.lines)).not.toContain('note-risks-missing')
+  })
+  it('an unstamped paste, or a note outside the stamp, names nothing', () => {
+    expect(ids(pastePreview(wholePaste(live, false), live, 4, undefined, [n1]).lines)).not.toContain('note-risks-missing')
+    expect(ids(pastePreview(stamped({ brief: live }, []), live, 4, undefined, [n1]).lines)).not.toContain('note-risks-missing')
+  })
+  it('a first whole brief, with no live brief yet, is checked too', () => {
+    const r = pastePreview(stamped({ brief: { ...live, open_risks: [] } }), null, 0, undefined, [n1])
+    expect(r.lines).toContainEqual({
+      id: 'note-risks-missing',
+      warn: true,
+      text: copy.brief.leavesOutNoteRisks(['Rest of the colour question', 'Slow imports']),
+    })
+  })
+  it('adds no warning kind, so the one-press import cannot stop on it after the save', () => {
+    const r = pastePreview(stamped({ brief: live }), live, 4, undefined, [n1])
+    expect(r.warnings?.kinds).toEqual([])
+  })
+  it('a malformed note does not throw', () => {
+    const bad = { id: 'n1', risks_added: 'nope', risks_resolved: 7 } as unknown as BriefNote
+    const r = pastePreview(stamped({ brief: live }), live, 4, undefined, [bad])
+    expect(ids(r.lines)).not.toContain('note-risks-missing')
+  })
+})
