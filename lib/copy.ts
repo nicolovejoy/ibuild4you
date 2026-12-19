@@ -1133,6 +1133,16 @@ export const copy = {
       // The last bullet of a dropped list cut at DROP_LIST_CAP.
       dropsMore: (n: number) => `and ${n} more, listed on the Review page`,
       nothingChanges: 'Nothing in the brief changes.',
+      // The short block at the top of the round email and the Review page.
+      removedHeading: 'Removed from the brief:',
+      removedMore: (n: number) => `and ${n} more`,
+      concernsLine: (count: number, first: string) =>
+        count === 1 ? `Concern: ${first}` : `Concerns: ${count}. First: ${first}`,
+      firstQuestion: (name: string, question: string) => `${name} will be asked first: ${question}`,
+      pageLabel: 'See the whole round',
+      // `parts` is one "label N to M" per kind, in rewriteCountLabels order.
+      rewriteCountsLine: (before: number, after: number, parts: string[]) =>
+        `Rewritten: ${before.toLocaleString('en-US')} characters before, ${after.toLocaleString('en-US')} after · ${parts.join(', ')}`,
       // The model's own words, shown after the lists code derived.
       curatorSummary: "The curator's summary:",
       // `languageName` is null for English.
