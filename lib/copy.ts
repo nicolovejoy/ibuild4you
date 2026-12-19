@@ -1114,6 +1114,7 @@ export const copy = {
         risks_reassigned: 'Risks reassigned',
         risks_dropped: 'Open risks dropped (no note settles them)',
         risks_settled: 'Risks settled by a note',
+        note_risks_missing: 'Open risks a folded note added (not in the brief)',
         shipped_added: 'Shipped',
         shipped_removed: 'Shipped items removed',
         fields_replaced: 'Brief fields replaced',

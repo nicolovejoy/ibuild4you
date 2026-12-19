@@ -241,7 +241,8 @@ async function makeDraft(
   const nextStep = await guessNextStep(db, projectId, project, prep)
   // The risks the notes this round folds settle; any other risk the round
   // takes out is listed as dropped.
-  const settledRisks = settledRiskTexts(prep.notes, prep.stamp.note_ids)
+  const notes = prep.notes
+  const settledRisks = settledRiskTexts(notes, prep.stamp.note_ids)
   const curated = await callCurator({
     client: opts.client,
     projectId,
@@ -277,6 +278,7 @@ async function makeDraft(
       memory,
       mode,
       settledRisks,
+      notes,
     })
   } catch (err) {
     return recordFailure(ctx, {

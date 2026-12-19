@@ -10,12 +10,14 @@
 // The two lists of what leaves the brief unanswered (queued_dropped,
 // risks_dropped) and risks_settled come from removedFromBrief, the comparison
 // the paste preview uses: by matchKey, a queued item that moved to shipped is
-// not dropped, and a risk is settled only by a folded note.
+// not dropped, and a risk is settled only by a folded note. note_risks_missing
+// comes from noteRisksMissing: the risks the folded notes added that the next
+// brief does not hold.
 import { applyBriefPatch } from '@/lib/brief/patch'
-import { removedFromBrief } from '@/lib/brief/removed'
+import { noteRisksMissing, removedFromBrief } from '@/lib/brief/removed'
 import { riskOwner, riskText } from '@/lib/brief/risks'
 import { copy } from '@/lib/copy'
-import type { BriefContent, BriefPatch } from '@/lib/types'
+import type { BriefContent, BriefNote, BriefPatch } from '@/lib/types'
 import type { AskedFor } from './types'
 
 // The items of `list` that are not in `other`, in order.
@@ -28,19 +30,24 @@ function notIn(list: string[], other: string[]): string[] {
 const TEXT_FIELDS = ['problem', 'target_users', 'constraints', 'additional_context'] as const
 
 // `settled` is the risk texts the folded notes settle (settledRiskTexts).
+// `notes` and `noteIds` are the prep's notes and the ids the payload folds.
 export function deriveAskedFor(
   live: BriefContent,
   patch: BriefPatch,
-  settled: string[] = []
+  settled: string[] = [],
+  notes: BriefNote[] = [],
+  noteIds: string[] = []
 ): AskedFor {
-  return diffBriefs(live, applyBriefPatch(live, patch).content, settled)
+  return diffBriefs(live, applyBriefPatch(live, patch).content, settled, notes, noteIds)
 }
 
 // Compares two whole briefs. `next` is a patched brief or a rewritten one.
 export function diffBriefs(
   live: BriefContent,
   next: BriefContent,
-  settled: string[] = []
+  settled: string[] = [],
+  notes: BriefNote[] = [],
+  noteIds: string[] = []
 ): AskedFor {
   // Decisions, by topic. The applier keeps the stored topic spelling on a
   // revision, so an exact topic match is enough.
@@ -122,6 +129,7 @@ export function diffBriefs(
     risks_reassigned: risksReassigned,
     risks_dropped: removed.open_risks,
     risks_settled: removed.risks_settled,
+    note_risks_missing: noteRisksMissing(next, notes, noteIds),
     shipped_added: shippedAdded,
     shipped_removed: shippedRemoved,
     fields_replaced: fieldsReplaced,

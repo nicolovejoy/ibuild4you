@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { deriveAskedFor, diffBriefs } from '../asked-for'
 import { applyBriefPatch } from '@/lib/brief/patch'
 import { copy } from '@/lib/copy'
-import type { BriefContent } from '@/lib/types'
+import type { BriefContent, BriefNote } from '@/lib/types'
 
 const live: BriefContent = {
   problem: 'Kids learn shapes',
@@ -22,8 +22,11 @@ const live: BriefContent = {
 // What an empty patch gives.
 const nothing = deriveAskedFor(live, {})
 
+const noteAdding = (id: string, added: string[]) =>
+  ({ id, risks_added: added, risks_resolved: [] }) as unknown as BriefNote
+
 describe('deriveAskedFor', () => {
-  it('an empty patch gives fourteen empty lists', () => {
+  it('an empty patch gives fifteen empty lists', () => {
     expect(deriveAskedFor(live, {})).toEqual({
       new_decisions: [],
       revised_decisions: [],
@@ -36,10 +39,26 @@ describe('deriveAskedFor', () => {
       risks_reassigned: [],
       risks_dropped: [],
       risks_settled: [],
+      note_risks_missing: [],
       shipped_added: [],
       shipped_removed: [],
       fields_replaced: [],
     })
+  })
+
+  it('a patch that leaves a folded note risk out lists it; one that adds it does not', () => {
+    const n1 = noteAdding('n1', ['Who tunes the sounds?'])
+    expect(deriveAskedFor(live, {}, [], [n1], ['n1']).note_risks_missing).toEqual(['Who tunes the sounds?'])
+    expect(
+      deriveAskedFor(live, { open_risks: ['Who tunes the sounds?'] }, [], [n1], ['n1']).note_risks_missing
+    ).toEqual([])
+  })
+  it('a rewrite that leaves a folded note risk out lists it', () => {
+    const n1 = noteAdding('n1', ['Who tunes the sounds?', 'Will the tablets cope?'])
+    expect(diffBriefs(live, { ...live }, [], [n1], ['n1']).note_risks_missing).toEqual(['Who tunes the sounds?'])
+  })
+  it('without notes nothing is listed', () => {
+    expect(diffBriefs(live, { ...live, open_risks: [] }).note_risks_missing).toEqual([])
   })
 
   it('two live decisions on one topic and an empty patch revise nothing', () => {

@@ -191,6 +191,12 @@ afterEach(() => {
 })
 
 describe('draftRound: a valid answer', () => {
+  it('passes the prep notes to the check', async () => {
+    const n1 = { id: 'n1', risks_added: ['x'], risks_resolved: [] }
+    buildPrepForProject.mockResolvedValue(prep({ notes: [n1] }))
+    await run(answering(goodAnswer).client)
+    expect(validateSubmission.mock.calls[0][0]).toMatchObject({ notes: [n1] })
+  })
   it('stores the matched reasons on the draft, not in its payload', async () => {
     const answer = {
       ...goodAnswer,

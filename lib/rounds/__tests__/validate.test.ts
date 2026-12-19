@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { validateSubmission } from '../validate'
 import { parseNextConvoPayload } from '@/lib/api/import-payload'
 import { BRIEF_CHAR_BUDGET, briefSizeChars } from '@/lib/agent/brief-size'
-import type { BriefContent } from '@/lib/types'
+import type { BriefContent, BriefNote } from '@/lib/types'
 import { overBudgetBrief, rewrittenBrief } from './fixtures/over-budget'
 
 const liveBrief: BriefContent = {
@@ -175,6 +175,29 @@ describe('validateSubmission', () => {
   })
 })
 
+describe('note risks the brief leaves out', () => {
+  const n1 = { id: 'n1', risks_added: ['Who tunes the sounds?'], risks_resolved: [] } as unknown as BriefNote
+  it('lists a folded note risk the patch leaves out', () => {
+    const r = validateSubmission({
+      input: { brief_patch: {}, welcome_message: welcome },
+      stamp,
+      liveBrief,
+      liveVersion: 4,
+      currentMode: 'discover',
+      memory,
+      notes: [n1],
+    })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.askedFor.note_risks_missing).toEqual(['Who tunes the sounds?'])
+  })
+  it('lists nothing without the notes', () => {
+    const r = run({ brief_patch: {}, welcome_message: welcome })
+    if (!r.ok) throw new Error(r.message)
+    expect(r.askedFor.note_risks_missing).toEqual([])
+  })
+})
+
 describe('removed reasons (patch)', () => {
   it('matches the curator reasons to what the patch removes, and keeps them out of the payload', () => {
     const r = run({
@@ -261,6 +284,12 @@ describe('a rewrite', () => {
     if (!dropped.ok) throw new Error(dropped.message)
     expect(dropped.askedFor.risks_dropped).toEqual(['Who records the sounds?'])
     expect(dropped.askedFor.risks_settled).toEqual([])
+  })
+  it('lists a folded note risk the whole brief leaves out', () => {
+    const n1 = { id: 'n1', risks_added: ['Who tunes the sounds?'], risks_resolved: [] } as unknown as BriefNote
+    const r = validateSubmission(base({ notes: [n1] }))
+    if (!r.ok) throw new Error(r.message)
+    expect(r.askedFor.note_risks_missing).toEqual(['Who tunes the sounds?'])
   })
   it('a lock the model reworded is restored and named', () => {
     const brief = { ...rewrittenBrief, decisions: [{ topic: 'Payment', decision: 'Any card', locked: true }] }

@@ -9,7 +9,7 @@ import { wholeBriefDryRun } from '@/lib/brief/apply-paste'
 import { applyBriefPatch, normalizeBriefPatch } from '@/lib/brief/patch'
 import { normalizeRisks } from '@/lib/brief/risks'
 import { pastePreviewLines, type PastePreviewLine } from '@/lib/brief/paste-preview'
-import type { BriefContent, PrepStamp } from '@/lib/types'
+import type { BriefContent, BriefNote, PrepStamp } from '@/lib/types'
 import { deriveAskedFor, diffBriefs } from './asked-for'
 import type { CuratorMode } from './curator'
 import { checkMemoryUpdates } from './memory'
@@ -138,8 +138,9 @@ function validateRewrite(args: {
   currentMode: 'discover' | 'converge' | undefined
   memory: Record<MemoryName, string>
   settledRisks: string[]
+  notes: BriefNote[]
 }): RoundValidation {
-  const { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks } = args
+  const { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks, notes } = args
   const invalid = (message: string): RoundValidation => ({ ok: false, code: 'invalid_payload', message })
 
   if (!isPlainObject(input.brief)) return invalid('The answer has no whole brief.')
@@ -179,7 +180,7 @@ function validateRewrite(args: {
   if (parsed.value.mode !== 'multi') return invalid('The answer is not a whole brief.')
 
   const restored = locksRestored(liveBrief, modelBrief.decisions)
-  const askedFor = diffBriefs(liveBrief, dry.content, settledRisks)
+  const askedFor = diffBriefs(liveBrief, dry.content, settledRisks, notes, stamp.note_ids)
   return {
     ok: true,
     payload,
@@ -223,11 +224,13 @@ export function validateSubmission(args: {
   // Risk texts the notes the payload folds settle (settledRiskTexts). Without
   // them every risk that leaves the brief is listed as dropped.
   settledRisks?: string[]
+  // The notes the prep read (prep.notes); the ones in stamp.note_ids are folded. Without them no note risk is checked.
+  notes?: BriefNote[]
 }): RoundValidation {
   const { input, stamp, liveBrief, liveVersion, currentMode, memory } = args
-  const { mode = 'patch', settledRisks = [] } = args
+  const { mode = 'patch', settledRisks = [], notes = [] } = args
   if (mode === 'rewrite') {
-    const rewriteArgs = { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks }
+    const rewriteArgs = { input, stamp, liveBrief, liveVersion, currentMode, memory, settledRisks, notes }
     return validateRewrite(rewriteArgs)
   }
 
@@ -267,7 +270,7 @@ export function validateSubmission(args: {
     }
   }
 
-  const askedFor = deriveAskedFor(liveBrief, patch, settledRisks)
+  const askedFor = deriveAskedFor(liveBrief, patch, settledRisks, notes, stamp.note_ids)
   return {
     ok: true,
     payload,

@@ -60,7 +60,7 @@ export type MemoryRefusal = {
   reason: 'unknown_file' | 'over_file_cap' | 'over_total_cap'
 }
 
-// What the patch changes in the brief, as text, derived by code: fourteen lists
+// What the patch changes in the brief, as text, derived by code: fifteen lists
 // that between them cover everything applyBriefPatch can change, and what a
 // whole rewritten brief can change besides: shipped_removed, which a patch
 // never fills. Every entry is one display line.
@@ -78,6 +78,10 @@ export type AskedFor = {
   // this list existed has none: read a missing one as empty.
   risks_dropped: string[]
   risks_settled: string[] // live risk texts gone that a folded note settles
+  // Open risks a folded note added that the brief to be saved does not hold and
+  // no folded note settles (noteRisksMissing). A draft stored before this list
+  // existed has none: read a missing one as empty.
+  note_risks_missing: string[]
   shipped_added: string[] // "DATE: item"
   shipped_removed: string[] // "DATE: item", the date it had in the live brief; always empty for a patch
   fields_replaced: string[] // names of replaced text fields, from copy.rounds.approval.fieldLabels
