@@ -13,6 +13,11 @@
 //     ones only. Not pressed.
 //  3. Stamped brief_patch that only adds a feature: neither line shows and no
 //     button reads "anyway". Not pressed.
+//  4. Two invented notes added to the notes answer in the browser only (page.route
+//     on GET /api/briefs/notes; nothing is saved): one adds three open risks, the
+//     other settles one of them. A stamped patch that carries only the first risk
+//     gets the note-risks line naming the one it leaves out; a patch that carries
+//     both gets no such line. Not pressed.
 // A risk settled by a folded note needs a note, which only the note writer
 // (a model call) makes, so that case stays with lib/brief/__tests__/removed.test.ts.
 // Creates a brief via Import JSON, drives, deletes. Headless, Edge, screenshots
@@ -25,11 +30,13 @@ import { loginPage, BASE, shotDir } from './lib/preview-login.mjs'
 
 const stamp = Math.floor(performance.now()).toString(36)
 
-// Strings as in lib/copy.ts (brief.removesQueued, brief.removesRisks).
+// Strings as in lib/copy.ts (brief.removesQueued, brief.removesRisks, brief.leavesOutNoteRisks).
 const queuedLine = (items) =>
   `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} not found in shipped (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`
 const risksLine = (items) =>
   `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`
+const noteRisksLine = (items) =>
+  `Leaves out ${items.length} open risk${items.length === 1 ? '' : 's'} a folded note added (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`
 const STAY_HINT = 'Brief updated. Read the note above'
 
 // All brief text is invented.
@@ -41,6 +48,9 @@ const Q_REWORDED = 'Gift cards for regulars'
 const R_KEEP = 'Who pays the card fees?'
 const R_OWNER = 'Does the cafe have a tablet at the counter?'
 const R_GONE = 'Is pickup time fixed or chosen by the customer?'
+const N_KEPT = 'Does the menu need photos?'
+const N_LEFT = 'Which card reader does the cafe use?'
+const N_SETTLED = 'Is there a delivery radius?'
 
 const base = {
   problem: 'Customers cannot order online.',
@@ -105,9 +115,9 @@ const shot = (name) => page.screenshot({ path: `${shotDir}/paste-removed-${name}
 
 // Open the Brief tab, fill the paste box with a stamped payload and wait for
 // the named button (the settled signal: the tab paints from a cache first).
-const pasteAndWait = async (payloadFields, buttonName) => {
+const pasteAndWait = async (payloadFields, buttonName, noteIds = []) => {
   const live = await getLiveBrief()
-  const json = { ...payloadFields, _prep_stamp: { brief_version: live?.version ?? 0, note_ids: [], report_ids: [] } }
+  const json = { ...payloadFields, _prep_stamp: { brief_version: live?.version ?? 0, note_ids: noteIds, report_ids: [] } }
   await page.goto(`${BASE}/projects/${brief.slug}?tab=brief`, { waitUntil: 'domcontentloaded', timeout: 45000 })
   await page.getByPlaceholder(/prep chat/).fill(JSON.stringify(json))
   const button = page.getByRole('button', { name: buttonName, exact: true })
@@ -218,6 +228,44 @@ try {
       check((await page.getByRole('button', { name: /anyway/ }).count()) === 0, 'no "anyway" button', 'a button reads "anyway" with nothing to warn about')
     }
   }
+
+  // --- 4. A folded note's open risk the patch leaves out (notes added in the browser only) ---
+  {
+    console.log('\n4. a folded note risk left out')
+    const fakeNotes = [
+      { id: `e2e-n1-${stamp}`, session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [N_KEPT, N_LEFT, N_SETTLED], risks_resolved: [], lock_reversals: [] },
+      { id: `e2e-n2-${stamp}`, session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [], risks_resolved: [N_SETTLED], lock_reversals: [] },
+    ]
+    const noteIds = fakeNotes.map((n) => n.id)
+    const addNotes = async (route) => {
+      if (route.request().method() !== 'GET') return route.continue()
+      const res = await route.fetch()
+      const body = await res.json()
+      await route.fulfill({ response: res, json: { ...body, notes: [...(body.notes ?? []), ...fakeNotes] } })
+    }
+    await page.route(/\/api\/briefs\/notes\?/, addNotes)
+    try {
+      const button = await pasteAndWait(
+        { _payload_type: 'next-convo', brief_patch: { open_risks: [{ text: N_KEPT, owner: 'maker' }] } },
+        'Import & remind Mara anyway',
+        noteIds
+      )
+      await shot('4-note-risk')
+      if (button) await checkLine('paste-note-risks-missing', noteRisksLine([N_LEFT]), 'note risks line')
+
+      const quiet = await pasteAndWait(
+        { _payload_type: 'next-convo', brief_patch: { open_risks: [N_KEPT, N_LEFT] } },
+        'Import & remind Mara',
+        noteIds
+      )
+      await shot('4-note-risk-carried')
+      if (quiet) {
+        check((await page.getByTestId('paste-note-risks-missing').count()) === 0, 'no note risks line when both are carried', 'a note risks line showed though the patch carries both')
+      }
+    } finally {
+      await page.unroute(/\/api\/briefs\/notes\?/, addNotes)
+    }
+  }
 } catch (e) {
   fail(String(e.message).split('\n')[0])
 } finally {
@@ -228,4 +276,4 @@ try {
   await browser.close()
 }
 
-console.log(process.exitCode ? 'FAILED' : 'PASS: removed queued items and open risks are named before the press')
+console.log(process.exitCode ? 'FAILED' : 'PASS: removed queued items, open risks and left-out note risks are named before the press')
