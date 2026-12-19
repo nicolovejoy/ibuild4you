@@ -180,7 +180,7 @@ function RoundBody({ id }: { id: string }) {
                 {buttons()}
                 <a
                   href={`/projects/${slug}?tab=brief&draft=${id}`}
-                  className="text-xs text-brand-navy underline"
+                  className="inline-block text-xs text-brand-navy underline"
                 >
                   {t.editInBrief}
                 </a>
