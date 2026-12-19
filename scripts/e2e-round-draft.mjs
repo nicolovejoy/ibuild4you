@@ -16,10 +16,15 @@
 //      $0.045 measured on preview).
 //   3. GET /api/rounds/<id> -> the stored draft. A pending draft's payload
 //      parses as a next-convo paste and its stamp names the live brief
-//      version and the note. Its approval email is stored (subject, text
-//      with the welcome, the paste-box lines and both links) and printed;
-//      `sent_at` is null because preview suppresses the send, and
-//      `send_claimed_at` is null or missing because the claim was released.
+//      version and the note. Its approval email is stored (subject, a text of
+//      at most 240 words with the counts line, the approve link and the page
+//      link, and no welcome) and printed; `sent_at` is null because preview
+//      suppresses the send, and `send_claimed_at` is null or missing because
+//      the claim was released.
+//   3b. Open /rounds/<id>#provenance (no approve): the short block shows,
+//      Approve sits under it, the provenance section is open from the
+//      fragment and the others are closed, and a click opens one. Nothing is
+//      pressed.
 //   4. POST /api/rounds again -> the same pending draft, `reused: true`, with
 //      no second model call. (Skipped when the first draft failed.)
 //   5. GET /api/rounds/<unknown id> -> 404; POST without project_id -> 400.
@@ -252,11 +257,15 @@ try {
       const emailText = typeof email.text === 'string' ? email.text : ''
       console.log(`--- approval email ---\nSubject: ${email.subject}\n\n${emailText}\n--- end of email ---`)
       grade(typeof email.subject === 'string' && email.subject.startsWith('Round ready: '), `email subject: ${email.subject}`)
-      grade(typeof payload?.welcome_message === 'string' && emailText.includes(payload.welcome_message), 'the email carries the welcome word for word')
+      const words = emailText.split(/\s+/).filter((t) => !/^https?:\/\//.test(t) && /[\p{L}\p{N}]/u.test(t)).length
+      grade(words <= 240, `the email is ${words} words, at most 240`)
+      grade(typeof payload?.welcome_message === 'string' && !emailText.includes(payload.welcome_message), 'the email does not carry the welcome')
       const previewLines = Array.isArray(draft.preview_lines) ? draft.preview_lines : []
-      grade(previewLines.every((line) => emailText.includes(line)), 'the email carries each preview line')
+      const changes = previewLines.find((line) => line.startsWith('Changes: ') && !line.startsWith('Changes: none') && !line.startsWith('Changes: not evaluated'))
+      if (changes) grade(emailText.includes(changes.slice('Changes: '.length).replace(/\bdropped\b/g, 'removed')), 'the email carries the counts line')
       grade(emailText.includes(`/rounds/${body.draft_id}?approve=1`), 'the email has the approve link for this draft')
-      grade(emailText.includes(`&draft=${body.draft_id}`), 'the email has the Brief tab link for this draft')
+      grade(new RegExp(`/rounds/${body.draft_id}$`, 'm').test(emailText), 'the email has the page link for this draft')
+      grade(!emailText.includes('&draft='), 'the email has no Brief tab link')
       grade(draft.email?.sent_at === null, `email.sent_at is null on preview (${draft.email?.sent_at})`)
       // Preview suppresses the send, so the send claim must have been released.
       grade(
@@ -264,6 +273,23 @@ try {
         `email.send_claimed_at is null or missing on preview (${draft.email?.send_claimed_at})`
       )
       console.log(`curator summary: ${draft.curator_notes?.summary_for_builder}`)
+
+      // --- 3b. The Review page, without approve: the short block, sections closed ---
+      await page.goto(`${BASE}/rounds/${body.draft_id}#provenance`, { waitUntil: 'domcontentloaded' })
+      const topShown = await page.getByTestId('round-top').waitFor({ timeout: 30000 }).then(() => true).catch(() => false)
+      grade(topShown, 'the Review page opens with the short block')
+      if (topShown) {
+        grade(await page.getByRole('button', { name: 'Approve and send' }).isVisible(), 'Approve shows under the block')
+        const provenance = page.locator('details#provenance')
+        grade(await provenance.evaluate((d) => d.open).catch(() => false), 'the #provenance link opened its section')
+        grade((await provenance.innerText().catch(() => '')).includes('Made from brief v'), 'the provenance section names the brief version')
+        const others = page.locator('details:not(#provenance)')
+        grade(await others.evaluateAll((ds) => ds.every((d) => !d.open)), 'every other section starts closed')
+        if ((await others.count()) > 0) {
+          await others.first().locator('summary').click()
+          grade(await others.first().evaluate((d) => d.open), 'a click opens a section')
+        }
+      }
 
       // --- 4. A second press returns the same draft, with no model call ---
       const t1 = Date.now()

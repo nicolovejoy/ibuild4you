@@ -13,7 +13,17 @@ import type { BriefContent, PrepStamp } from '@/lib/types'
 import { deriveAskedFor, diffBriefs } from './asked-for'
 import type { CuratorMode } from './curator'
 import { checkMemoryUpdates } from './memory'
-import type { AskedFor, MemoryName, MemoryRefusal, MemoryUpdate, RewriteCountKey, RewriteFailSizes, RewriteSummary } from './types'
+import { removedReasons } from './removed-reasons'
+import type {
+  AskedFor,
+  MemoryName,
+  MemoryRefusal,
+  MemoryUpdate,
+  RemovedReason,
+  RewriteCountKey,
+  RewriteFailSizes,
+  RewriteSummary,
+} from './types'
 
 export type RoundValidation =
   | {
@@ -24,6 +34,8 @@ export type RoundValidation =
       locksTouched: string[]
       // What the patch changes in the brief, as text lists.
       askedFor: AskedFor
+      // The curator's sentence for each item the round removes, matched to askedFor's lists.
+      removedReasons: RemovedReason[]
       memory: { accepted: MemoryUpdate[]; refused: MemoryRefusal[] }
       curatorNotes: { summary_for_builder: string; concerns: string[] }
       // What a rewrite changed in the brief; null in patch mode.
@@ -167,13 +179,15 @@ function validateRewrite(args: {
   if (parsed.value.mode !== 'multi') return invalid('The answer is not a whole brief.')
 
   const restored = locksRestored(liveBrief, modelBrief.decisions)
+  const askedFor = diffBriefs(liveBrief, dry.content, settledRisks)
   return {
     ok: true,
     payload,
     previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
     warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
     locksTouched: restored,
-    askedFor: diffBriefs(liveBrief, dry.content, settledRisks),
+    askedFor,
+    removedReasons: reasonsOf(input, askedFor),
     memory: checkMemoryUpdates(memory, input.memory_updates),
     curatorNotes: curatorNotesOf(input),
     rewrite: {
@@ -183,6 +197,12 @@ function validateRewrite(args: {
       locks_restored: restored,
     },
   }
+}
+
+// The curator's reasons for the items this round removes, matched to the app's
+// own list (risks no note settles, then queued items not shipped). Never in the payload.
+function reasonsOf(input: Record<string, unknown>, askedFor: AskedFor): RemovedReason[] {
+  return removedReasons(input.removed_items, [...askedFor.risks_dropped, ...askedFor.queued_dropped])
 }
 
 function curatorNotesOf(input: Record<string, unknown>) {
@@ -247,13 +267,15 @@ export function validateSubmission(args: {
     }
   }
 
+  const askedFor = deriveAskedFor(liveBrief, patch, settledRisks)
   return {
     ok: true,
     payload,
     previewLines: pastePreviewLines(payload, liveBrief, liveVersion),
     warnings: nextConvoImportWarnings(parsed.value.projectUpdate, currentMode),
     locksTouched: applied.locksTouched,
-    askedFor: deriveAskedFor(liveBrief, patch, settledRisks),
+    askedFor,
+    removedReasons: reasonsOf(input, askedFor),
     memory: checkMemoryUpdates(memory, input.memory_updates),
     curatorNotes: curatorNotesOf(input),
     rewrite: null,

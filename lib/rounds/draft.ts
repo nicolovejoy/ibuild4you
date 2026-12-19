@@ -299,12 +299,15 @@ async function makeDraft(
     })
   }
 
+  const contestedTopics = contestedLockTopics(prep.currentBrief)
   const draft: RoundDraft = {
     ...draftBase(ctx, curated.usage),
     state: 'pending',
     payload: checked.payload,
     preview_lines: checked.previewLines.map((line) => line.text),
     asked_for: checked.askedFor,
+    removed_reasons: checked.removedReasons,
+    contested_topics: contestedTopics,
     curator_notes: checked.curatorNotes,
     memory_updates: checked.memory.accepted,
     memory_refused: checked.memory.refused,
@@ -325,12 +328,8 @@ async function makeDraft(
       draft,
       project: {
         title: (project.title as string | undefined) ?? '',
-        slug: (project.slug as string | undefined) ?? projectId,
         makerFirstName: (project.requester_first_name as string | undefined) ?? null,
-        language: (project.language as string | undefined) ?? null,
-        sessionMode: (project.session_mode as string | undefined) ?? null,
       },
-      contestedTopics: contestedLockTopics(prep.currentBrief),
     })
     // The HTML is not stored: the sender rebuilds it from the text.
     draft.email = { subject, text, sent_at: null }

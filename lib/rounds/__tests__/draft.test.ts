@@ -191,6 +191,17 @@ afterEach(() => {
 })
 
 describe('draftRound: a valid answer', () => {
+  it('stores the matched reasons on the draft, not in its payload', async () => {
+    const answer = {
+      ...goodAnswer,
+      brief_patch: { ...goodAnswer.brief_patch, drop: { open_risks: ['Will the tablets cope?'] } },
+      removed_items: [{ text: 'Will the tablets cope?', reason: 'Settled by the speed test.' }],
+    }
+    await run(answering(answer).client)
+    const d = fake.all('round_drafts')[0]
+    expect(d.removed_reasons).toEqual([{ text: 'Will the tablets cope?', reason: 'Settled by the speed test.' }])
+    expect(d.payload as string).not.toContain('removed_items')
+  })
   it('stores a pending draft with the prep stamp and holds the memory updates', async () => {
     const { client } = answering(goodAnswer)
     const r = await run(client)
@@ -208,6 +219,8 @@ describe('draftRound: a valid answer', () => {
     const checked = validateSubmission.mock.results[0].value as { askedFor: unknown }
     expect(checked.askedFor).toMatchObject({ new_decisions: ['Sounds: Soft pop on a match'] })
     expect(d.asked_for).toEqual(checked.askedFor)
+    expect(d.removed_reasons).toEqual([])
+    expect(d.contested_topics).toEqual([])
     expect(d.result).toBeNull()
     expect(d.error).toBeNull()
     expect(d.trigger).toBe('manual')
@@ -297,10 +310,9 @@ describe('draftRound: the approval email', () => {
       expect(r.body.draft_id).toBe(d.id)
       const email = d.email as StoredEmail
       expect(email.subject).toBe('Round ready: Shapes game, conversation 2 for Danny')
-      expect(email.text).toContain(welcome)
+      expect(email.text).not.toContain(welcome)
       expect(email.text).toContain(`/rounds/${d.id}?approve=1`)
-      expect(email.text).toContain(`/projects/shapes-game?tab=brief&draft=${d.id}`)
-      expect(email.text).toContain('- Sounds: Soft pop on a match')
+      expect(email.text).toMatch(new RegExp(`/rounds/${d.id}$`, 'm'))
       // The sender is mocked, so this is the draft as first written.
       expect(email.sent_at).toBeNull()
       expect(Object.keys(email).sort()).toEqual(['sent_at', 'subject', 'text'])
@@ -381,7 +393,8 @@ describe('draftRound: the approval email', () => {
     )
     await run(answering(goodAnswer).client)
     const email = fake.all('round_drafts')[0].email as StoredEmail
-    expect(email.text).toContain('A contested lock is waiting on the brief: Colour palette')
+    expect(email.text).not.toContain('A contested lock')
+    expect(fake.all('round_drafts')[0].contested_topics).toEqual(['Colour palette'])
   })
 })
 

@@ -3,15 +3,16 @@
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useApproval } from '@/lib/hooks/useApproval'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { HttpError, useDismissRound, useRoundDraft } from '@/lib/query/hooks'
 import { SectionHeader } from '@/components/section-header'
 import { ApproveOnArrival } from '@/components/rounds/ApproveOnArrival'
 import { RoundResultSummary } from '@/components/rounds/RoundResultSummary'
-import { approvalPageText } from '@/lib/rounds/approval-email'
+import { RoundTop } from '@/components/rounds/RoundTop'
+import { RoundSections } from '@/components/rounds/RoundSections'
+import { approvalMakerName } from '@/lib/rounds/approval-email'
 import { APPROVE_PARAM, closedSentence } from '@/lib/rounds/approve-outcome'
-import { roundDrops } from '@/lib/rounds/drops'
-import type { AskedFor } from '@/lib/rounds/types'
+import { roundTop } from '@/lib/rounds/round-top'
 import { copy } from '@/lib/copy'
 import { loginHref } from '@/lib/auth/redirect'
 
@@ -29,11 +30,13 @@ export default function RoundPage() {
   const router = useRouter()
 
   useEffect(() => {
-    // Keeps approve=1 through sign-in. Read from window: an effect runs after
+    // Keeps approve=1 and the #fragment through sign-in. Read from window: an effect runs after
     // Next has written the address to history, as on the Loop app page. replace, not push, as on the Loop app
     // page: the login entry does not stay in history.
     if (!authLoading && !isAuthenticated) {
-      router.replace(loginHref(window.location.pathname + window.location.search))
+      router.replace(
+        loginHref(window.location.pathname + window.location.search + window.location.hash)
+      )
     }
   }, [authLoading, isAuthenticated, router])
 
@@ -62,38 +65,6 @@ export default function RoundPage() {
     >
       <RoundBody id={id} />
     </Suspense>
-  )
-}
-
-// Every open risk no note settles and every queued item not found in shipped,
-// named in full and uncapped (the email caps its lists). Shown in any state
-// when either list has something; amber, as the stale version line on the
-// Brief tab.
-function RoundDrops({ askedFor }: { askedFor: AskedFor | null | undefined }) {
-  const { risks, queued } = roundDrops(askedFor)
-  if (risks.length === 0 && queued.length === 0) return null
-  const lists = [
-    { label: t.dropsRisks, items: risks },
-    { label: t.dropsQueued, items: queued },
-  ].filter((list) => list.items.length > 0)
-  return (
-    <div
-      data-testid="round-drops"
-      className="bg-white rounded-lg border border-amber-300 p-4 text-sm text-amber-700 space-y-2"
-    >
-      <p className="font-medium">{t.dropsHeading}</p>
-      <p className="text-xs">{t.dropsHint}</p>
-      {lists.map((list) => (
-        <div key={list.label}>
-          <p className="font-medium">{list.label}</p>
-          <ul className="list-disc pl-5">
-            {list.items.map((item, i) => (
-              <li key={i}>{item}</li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </div>
   )
 }
 
@@ -131,14 +102,29 @@ function RoundBody({ id }: { id: string }) {
   const button =
     'px-3 py-1.5 text-sm border border-gray-200 rounded text-brand-charcoal hover:border-brand-navy hover:text-brand-navy disabled:opacity-30 disabled:cursor-not-allowed transition-colors'
 
-  // What the amber box names; the text under it leaves the same lists out.
-  const drops = roundDrops(draft?.asked_for)
-  const hasDrops = drops.risks.length > 0 || drops.queued.length > 0
-  // A pending draft nobody is approving yet: Approve and Dismiss show.
-  const choosing = !arrival && !approving && draft?.state === 'pending'
+  const makerName = approvalMakerName(project?.requester_first_name)
+  const top = draft ? roundTop(draft) : null
 
-  // Approve and Dismiss. A refused dismiss is said once, by the lower pair.
-  const buttons = (withError: boolean) => (
+  // The email links to items and sections (#removed-2, #concerns). The draft is
+  // fetched after sign-in, so the browser's own jump found nothing: once it is
+  // here, open the section holding the target and bring it into view. It runs
+  // once per page load: Approve and Dismiss refetch the draft, and a second run
+  // would scroll the reader back and reopen a section they closed.
+  const handledFragment = useRef(false)
+  useEffect(() => {
+    if (!draft || handledFragment.current) return
+    handledFragment.current = true
+    const target = window.location.hash.slice(1)
+    if (!target) return
+    const el = document.getElementById(target)
+    if (!el) return
+    const details = el instanceof HTMLDetailsElement ? el : el.closest('details')
+    if (details) details.open = true
+    el.scrollIntoView?.({ block: 'start' })
+  }, [draft])
+
+  // Approve and Dismiss.
+  const buttons = () => (
     <div className="flex items-center gap-3">
       <button type="button" onClick={() => setApproving(true)} className={button}>
         {t.approveButton}
@@ -151,7 +137,7 @@ function RoundBody({ id }: { id: string }) {
       >
         {t.dismissButton}
       </button>
-      {withError && dismissError && (
+      {dismissError && (
         <p role="alert" className="text-xs text-red-500">
           {dismissError}
         </p>
@@ -180,24 +166,25 @@ function RoundBody({ id }: { id: string }) {
             {t.network}
           </div>
         )}
-        {draft && (
+        {draft && top && (
           <>
-            <RoundDrops askedFor={draft.asked_for} />
-            {/* With drops to read, the buttons also sit right under them: the
-                text below can be long, and the box is what there is to check. */}
-            {hasDrops && choosing && buttons(false)}
-            <div className={`${box} whitespace-pre-wrap text-brand-charcoal`}>
-              {draft.email
-                ? approvalPageText(draft.email.text, id, {
-                    risks: drops.risks.length,
-                    queued: drops.queued.length,
-                  })
-                : draft.preview_lines.join('\n')}
-            </div>
+            <RoundTop
+              top={top}
+              withReasons={top.removed.some((r) => r.fromCurator)}
+              makerName={makerName}
+            />
             {arrival || approving ? (
               <ApproveOnArrival draftId={id} projectId={draft.project_id} slug={slug} />
             ) : draft.state === 'pending' ? (
-              buttons(true)
+              <>
+                {buttons()}
+                <a
+                  href={`/projects/${slug}?tab=brief&draft=${id}`}
+                  className="inline-block text-xs text-brand-navy underline"
+                >
+                  {t.editInBrief}
+                </a>
+              </>
             ) : draft.state === 'applied' && draft.result ? (
               <RoundResultSummary result={draft.result} slug={slug} />
             ) : (
@@ -205,6 +192,7 @@ function RoundBody({ id }: { id: string }) {
                 {closedSentence(draft.state, draft.apply_error?.code)}
               </div>
             )}
+            <RoundSections draft={draft} draftId={id} makerName={makerName} />
           </>
         )}
       </main>
