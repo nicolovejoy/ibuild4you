@@ -328,12 +328,8 @@ async function makeDraft(
       draft,
       project: {
         title: (project.title as string | undefined) ?? '',
-        slug: (project.slug as string | undefined) ?? projectId,
         makerFirstName: (project.requester_first_name as string | undefined) ?? null,
-        language: (project.language as string | undefined) ?? null,
-        sessionMode: (project.session_mode as string | undefined) ?? null,
       },
-      contestedTopics,
     })
     // The HTML is not stored: the sender rebuilds it from the text.
     draft.email = { subject, text, sent_at: null }

@@ -1,71 +1,34 @@
-// Builder-facing email: a round is drafted and waits for the owner's yes. It
-// says what Approve will do, what the patch changes in the brief, the welcome
-// the maker will get word for word, and carries the two links. A pure builder:
-// it reads nothing and sends nothing. Nothing here is sent to a maker.
-import { BRIEF_CHAR_BUDGET } from '@/lib/agent/brief-size'
+// Builder-facing email: a drafted round waits for the owner's yes. Short on
+// purpose (at most EMAIL_MAX_WORDS words): the summary, the counts, what leaves
+// the brief with the curator's reason, the concerns, the maker's first question
+// and two links. The whole round is on the Review page. A pure builder: it
+// reads nothing and sends nothing. Nothing here is sent to a maker.
 import { copy } from '@/lib/copy'
 import { textToEmailHtml, type LinkLabels } from '@/lib/email/html'
-import { LOCALE_NAMES, isLocale } from '@/lib/locale'
-import { DROP_LIST_CAP, capList, roundDrops } from './drops'
+import {
+  EMAIL_MAX_WORDS,
+  REMOVED_EMAIL_CAP,
+  SUMMARY_MAX_WORDS,
+  countEmailWords,
+  cutSentences,
+  roundTop,
+  type RoundTop,
+} from './round-top'
 import type { RoundEmail } from './send-email'
-import type { AskedFor, RewriteCountKey, RoundDraft } from './types'
+import type { RoundDraft } from './types'
 
 export interface ApprovalEmailInput {
   draftId: string
-  // A pending draft: payload, preview_lines, asked_for, curator_notes, next_step,
-  // memory_updates, memory_refused, warnings, stamp and cost_usd are read.
+  // A pending draft: payload, preview_lines, asked_for, curator_notes,
+  // removed_reasons, next_step and rewrite are read.
   draft: RoundDraft
   project: {
     title: string
-    slug: string
     makerFirstName: string | null
-    language: string | null
-    // The project's session mode now; the email lists the payload's mode only
-    // when it differs.
-    sessionMode: string | null
   }
-  // Topics of locked decisions with a contest waiting on the live brief.
-  contestedTopics: string[]
 }
 
 const approval = copy.rounds.approval
-
-// The order the lists of what the patch changes are shown in.
-const ASKED_ORDER: (keyof AskedFor)[] = [
-  'new_decisions',
-  'revised_decisions',
-  'decisions_dropped',
-  'new_queued',
-  'queued_dropped',
-  'new_features',
-  'features_dropped',
-  'new_risks',
-  'risks_reassigned',
-  'risks_dropped',
-  'risks_settled',
-  'shipped_added',
-  'shipped_removed',
-  'fields_replaced',
-]
-
-// One paragraph of list items. textToEmailHtml makes a list of a paragraph
-// whose lines all start with "- ", so the label above it is its own paragraph.
-// An item with a newline in it would end that list (and a blank line would end
-// the paragraph), so its later lines are indented: textToEmailHtml reads an
-// indented line as part of the bullet above it.
-function bullets(items: string[]): string {
-  return items.map((item) => `- ${item.trim().replace(/\s*\n\s*/g, '\n  ')}`).join('\n')
-}
-
-// The payload's values that are not empty strings, as a list of strings.
-function stringList(value: unknown): string[] {
-  if (!Array.isArray(value)) return []
-  return value.filter((v): v is string => typeof v === 'string' && v.trim() !== '')
-}
-
-function nonBlank(value: unknown): string | null {
-  return typeof value === 'string' && value.trim() !== '' ? value : null
-}
 
 function escapeRegExp(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -81,169 +44,121 @@ export function approvalMakerName(firstName: string | null | undefined): string 
 }
 
 /**
- * The link labels for an approval email's HTML, read from its text. The two
- * URLs are found by their fixed shapes, `/rounds/<draftId>?approve=1` and
- * `&draft=<draftId>`, so a caller that stored only the text gets the same HTML.
- * `makerName` is the name as the email shows it (approvalMakerName).
+ * The link labels for an approval email's HTML, read from its text. The links
+ * are found by their fixed shapes: `/rounds/<draftId>?approve=1`, the bare
+ * `/rounds/<draftId>` page link, and `&draft=<draftId>` (the edit link of an
+ * email stored before the short one), so a caller that stored only the text
+ * gets the same HTML. `makerName` is the name as the email shows it
+ * (approvalMakerName). The in-page links (`#removed-1`, `#concerns`) take the
+ * line above them as their label, in approvalEmailHtml.
  */
 export function approvalLinkLabels(text: string, draftId: string, makerName: string): LinkLabels {
   const id = escapeRegExp(draftId)
   const labels: LinkLabels = {}
   const approveUrl = text.match(new RegExp(`https?://\\S+/rounds/${id}\\?approve=1(?=\\s|$)`))
   if (approveUrl) labels[approveUrl[0]] = approval.approveLabel(makerName)
+  const pageUrl = text.match(new RegExp(`https?://\\S+/rounds/${id}(?=\\s|$)`))
+  if (pageUrl) labels[pageUrl[0]] = approval.pageLabel
   const editUrl = text.match(new RegExp(`https?://\\S+&draft=${id}(?=\\s|$)`))
   if (editUrl) labels[editUrl[0]] = approval.editLabel
   return labels
 }
 
 /**
- * The HTML of an approval email, from its text. The two label lines above the
- * links are left out of the HTML, where the link itself carries the label. The
- * lines are found by their exact text, not by position.
+ * The HTML of an approval email, from its text. The label is the line the
+ * reader reads: the text keeps the URL on its own line, the HTML shows the
+ * label as the link. The Approve, page and edit label lines are left out (the
+ * link carries them); a line followed by an in-page URL becomes that link,
+ * keeping its bullet. The lines are found by their exact text, not by position.
  */
 export function approvalEmailHtml(text: string, draftId: string, makerName: string): string {
   let body = text
-  for (const label of [approval.approveLabel(makerName), approval.editLabel]) {
+  for (const label of [
+    approval.approveLabel(makerName),
+    approval.editLabel,
+    approval.pageLabel,
+  ]) {
     body = body.replace(`${approval.linkLine(label)}\n`, '')
   }
-  return textToEmailHtml(body, { linkLabels: approvalLinkLabels(text, draftId, makerName) })
+  const labels = approvalLinkLabels(text, draftId, makerName)
+  const inPage = new RegExp(`^\\s*(https?://\\S+/rounds/${escapeRegExp(draftId)}#[\\w-]+)$`)
+  const lines = body.split('\n')
+  const merged: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const url = i + 1 < lines.length ? lines[i + 1].match(inPage)?.[1] : undefined
+    if (url && lines[i].trim() !== '') {
+      const bullet = lines[i].match(/^(\s*)- /)
+      merged.push(bullet ? `- ${url}` : url)
+      labels[url] = lines[i].replace(/^\s*- /, '').trim()
+      i++
+    } else {
+      merged.push(lines[i])
+    }
+  }
+  return textToEmailHtml(merged.join('\n'), { linkLabels: labels })
+}
+
+type Urls = { approve: string; page: string; anchor: (anchor: string) => string }
+
+// The email's text with `shown` removed items listed; the rest are counted.
+function emailText(top: RoundTop, name: string, urls: Urls, shown: number): string {
+  const paragraphs: string[] = []
+  if (top.summary) paragraphs.push(cutSentences(top.summary, SUMMARY_MAX_WORDS))
+  if (top.counts) paragraphs.push(top.counts)
+  if (top.removed.length > 0) {
+    const items = top.removed
+      .slice(0, shown)
+      .map((r) => `- ${r.line}\n  ${urls.anchor(`removed-${r.n}`)}`)
+    const left = top.removed.length - shown
+    if (left > 0) items.push(`- ${approval.removedMore(left)}\n  ${urls.anchor('removed')}`)
+    paragraphs.push(approval.removedHeading, items.join('\n'))
+  }
+  if (top.concernCount > 0 && top.firstConcern) {
+    paragraphs.push(
+      `${approval.concernsLine(top.concernCount, top.firstConcern)}\n${urls.anchor('concerns')}`
+    )
+  }
+  if (top.firstQuestion) paragraphs.push(approval.firstQuestion(name, top.firstQuestion))
+  paragraphs.push(
+    `${approval.linkLine(approval.approveLabel(name))}\n${urls.approve}`,
+    `${approval.linkLine(approval.pageLabel)}\n${urls.page}`
+  )
+  return paragraphs.join('\n\n')
 }
 
 /**
  * Throws when the draft has no next step or its payload is not a JSON object
  * (a failed draft has neither); the caller catches.
  */
-export function buildApprovalEmail({
-  draftId,
-  draft,
-  project,
-  contestedTopics,
-}: ApprovalEmailInput): RoundEmail {
+export function buildApprovalEmail({ draftId, draft, project }: ApprovalEmailInput): RoundEmail {
   if (!draft.next_step) throw new Error('approval email: the draft has no next step')
   const payload: unknown = JSON.parse(draft.payload)
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     throw new Error('approval email: the payload is not an object')
   }
-  const fields = payload as Record<string, unknown>
 
   const base = process.env.NEXT_PUBLIC_APP_URL || 'https://ibuild4you.com'
   const name = approvalMakerName(project.makerFirstName)
-  const { kind, conversation_number: n } = draft.next_step
-
-  // A draft stored before rewrite rounds existed has no `rewrite`: a patch round.
-  const rewrite = draft.rewrite ?? null
-
-  // 1. What Approve does. A rewrite round also says how much shorter the brief
-  // gets and how many entries of each kind it keeps.
-  const paragraphs = [
-    rewrite ? approval.firstLineRewrite(kind, n, name) : approval.firstLine(kind, n, name),
-  ]
-  if (rewrite) {
-    const counts = (Object.keys(approval.rewriteCountLabels) as RewriteCountKey[]).map(
-      (key) =>
-        `${approval.rewriteCountLabels[key]} ${rewrite.counts[key].before} to ${rewrite.counts[key].after}`
-    )
-    paragraphs.push(
-      approval.rewriteSize(rewrite.size_before, rewrite.size_after, BRIEF_CHAR_BUDGET),
-      approval.rewriteCounts(counts)
-    )
+  const { conversation_number: n } = draft.next_step
+  const urls: Urls = {
+    approve: `${base}/rounds/${draftId}?approve=1`,
+    page: `${base}/rounds/${draftId}`,
+    anchor: (anchor) => `${base}/rounds/${draftId}#${anchor}`,
   }
 
-  // What the round takes out of the brief unanswered, counted in full; the
-  // lists below name them.
-  const drops = roundDrops(draft.asked_for)
-  if (drops.risks.length > 0 || drops.queued.length > 0) {
-    paragraphs.push(approval.dropsLine(drops.risks.length, drops.queued.length))
+  // The caps do not add up to the word limit on their own, so one removed item
+  // fewer is shown (and counted in "and N more") until the text fits, down to
+  // one item. A normal round never hits this.
+  const top = roundTop(draft)
+  let shown = Math.min(REMOVED_EMAIL_CAP, top.removed.length)
+  let text = emailText(top, name, urls, shown)
+  while (countEmailWords(text) > EMAIL_MAX_WORDS && shown > 1) {
+    shown -= 1
+    text = emailText(top, name, urls, shown)
   }
 
-  // 2. What is new, from the lists code derived; then the curator's own words.
-  paragraphs.push(rewrite ? approval.rewriteChanges : approval.newFrom(name))
-  // A stored draft may lack a list (or all of them): that reads as empty.
-  const askedList = (key: keyof AskedFor): string[] => draft.asked_for?.[key] ?? []
-  const changed = ASKED_ORDER.filter((key) => askedList(key).length > 0)
-  if (changed.length > 0) {
-    for (const key of changed) {
-      // Only the two dropped lists are capped; the Review page shows them whole.
-      const items =
-        key === 'queued_dropped' || key === 'risks_dropped'
-          ? capList(askedList(key), DROP_LIST_CAP, approval.dropsMore)
-          : askedList(key)
-      paragraphs.push(approval.askedLabels[key], bullets(items))
-    }
-  } else {
-    paragraphs.push(approval.nothingChanges)
-  }
-  const summary = nonBlank(draft.curator_notes?.summary_for_builder)
-  if (summary) paragraphs.push(`${approval.curatorSummary}\n${summary.trim()}`)
-
-  // 3. The welcome, exactly as stored.
-  const welcome = nonBlank(fields.welcome_message)
-  if (welcome) {
-    const language = project.language
-    const languageName =
-      isLocale(language) && language !== 'en' ? LOCALE_NAMES[language] : null
-    paragraphs.push(approval.welcomeHeading(name, languageName), welcome)
-  }
-
-  // 4. The line the Brief tab would show under the paste box.
-  if (draft.preview_lines.length > 0) {
-    paragraphs.push([approval.pasteBoxLine, ...draft.preview_lines].join('\n'))
-  }
-
-  // 5. What else the payload sets, and what the import would warn about.
-  const other: string[] = []
-  const sessionMode = nonBlank(fields.session_mode)
-  if (sessionMode && sessionMode !== project.sessionMode) other.push(approval.sessionMode(sessionMode))
-  const seedQuestions = stringList(fields.seed_questions)
-  if (seedQuestions.length > 0) other.push(approval.seedQuestions, bullets(seedQuestions))
-  const directives = stringList(fields.builder_directives)
-  if (directives.length > 0) other.push(approval.directives, bullets(directives))
-  const context = nonBlank(fields.context)
-  if (context) other.push(`${approval.context}\n${context.trim()}`)
-  if (other.length > 0) paragraphs.push(approval.otherChanges, ...other)
-  if (draft.warnings.length > 0) {
-    paragraphs.push(approval.importWarnings, bullets(draft.warnings))
-  }
-
-  // 6. The curator's concerns, its memory, and a contest waiting on the brief.
-  const concerns = draft.curator_notes?.concerns ?? []
-  if (concerns.length > 0) paragraphs.push(approval.concerns, bullets(concerns))
-  if (draft.memory_updates.length > 0) {
-    paragraphs.push(approval.memoryRewritten(draft.memory_updates.map((u) => u.file)))
-  }
-  if (draft.memory_refused.length > 0) {
-    const refused = draft.memory_refused.map((r) =>
-      approval.memoryRefusedItem(r.file, approval.memoryRefusalReason[r.reason])
-    )
-    paragraphs.push(approval.memoryRefused, bullets(refused))
-  }
-  if (rewrite && rewrite.locks_restored.length > 0) {
-    paragraphs.push(approval.rewriteLocksRestored(rewrite.locks_restored))
-  }
-  if (contestedTopics.length > 0) paragraphs.push(approval.contested(contestedTopics))
-
-  // 7. The two links, each under its label.
-  const approveUrl = `${base}/rounds/${draftId}?approve=1`
-  const editUrl = `${base}/projects/${project.slug}?tab=brief&draft=${draftId}`
-  paragraphs.push(
-    `${approval.linkLine(approval.approveLabel(name))}\n${approveUrl}`,
-    `${approval.linkLine(approval.editLabel)}\n${editUrl}`
-  )
-
-  // 8. What the draft was made from.
-  paragraphs.push(
-    approval.footer(
-      draft.stamp.brief_version,
-      draft.stamp.note_ids.length,
-      draft.stamp.report_ids.length,
-      draft.cost_usd,
-      draftId
-    )
-  )
-
-  const text = paragraphs.join('\n\n')
   const html = approvalEmailHtml(text, draftId, name)
-  const subject = rewrite
+  const subject = draft.rewrite
     ? approval.subjectRewrite(project.title, n, name)
     : approval.subject(project.title, n, name)
   return { subject, text, html }
