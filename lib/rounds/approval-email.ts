@@ -110,48 +110,6 @@ export function approvalEmailHtml(text: string, draftId: string, makerName: stri
 }
 
 /**
- * The email's text for the /rounds/[id] page: the same text without the two
- * link paragraphs (a label line followed by its URL). The page has its own
- * buttons. A link paragraph is found by its second line being one of the two
- * URLs, so no maker name is needed. Free of server-only imports: a client page
- * uses it.
- *
- * With `drops` (the counts of roundDrops for the draft), what the page's own
- * box already names is left out too: the "Approving takes out of the brief"
- * line, and the dropped-risks and dropped-queued labels each with the list
- * under it. The email caps those lists; the box shows them whole. They are
- * found by their exact text, so a draft whose email was built before those
- * texts existed keeps all of its text.
- */
-export function approvalPageText(
-  text: string,
-  draftId: string,
-  drops?: { risks: number; queued: number }
-): string {
-  const id = escapeRegExp(draftId)
-  const linkUrl = new RegExp(`^https?://\\S+(?:/rounds/${id}\\?approve=1|&draft=${id})$`)
-  const paragraphs = text.split('\n\n').filter((paragraph) => {
-    const lines = paragraph.split('\n')
-    return !(lines.length === 2 && linkUrl.test(lines[1]))
-  })
-  if (!drops || (drops.risks === 0 && drops.queued === 0)) return paragraphs.join('\n\n')
-
-  const dropsLine = approval.dropsLine(drops.risks, drops.queued)
-  const listLabels = [approval.askedLabels.risks_dropped, approval.askedLabels.queued_dropped]
-  const kept: string[] = []
-  for (let i = 0; i < paragraphs.length; i++) {
-    if (paragraphs[i] === dropsLine) continue
-    // A label and the list paragraph under it go together.
-    if (listLabels.includes(paragraphs[i]) && paragraphs[i + 1]?.startsWith('- ')) {
-      i++
-      continue
-    }
-    kept.push(paragraphs[i])
-  }
-  return kept.join('\n\n')
-}
-
-/**
  * Throws when the draft has no next step or its payload is not a JSON object
  * (a failed draft has neither); the caller catches.
  */

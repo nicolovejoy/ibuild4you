@@ -4,7 +4,6 @@ import {
   approvalEmailHtml,
   approvalLinkLabels,
   approvalMakerName,
-  approvalPageText,
   buildApprovalEmail,
   type ApprovalEmailInput,
 } from '../approval-email'
@@ -382,53 +381,6 @@ describe('approvalEmailHtml', () => {
   it('is what buildApprovalEmail returns as html', () => {
     const built = buildApprovalEmail(input())
     expect(approvalEmailHtml(built.text, 'd1', 'Danny')).toBe(built.html)
-  })
-})
-
-describe('approvalPageText', () => {
-  it('drops both links and keeps the rest', () => {
-    const { text } = buildApprovalEmail(input())
-    const page = approvalPageText(text, 'd1')
-    expect(page).toContain(WELCOME)
-    expect(page).toContain(approval.footer(4, 2, 1, 0.0512, 'd1'))
-    expect(page).not.toContain('/rounds/d1?approve=1')
-    expect(page).not.toContain('&draft=d1')
-    expect(page).not.toContain(approval.editLabel)
-    expect(page).not.toContain(approval.approveLabel('Danny'))
-    // No gap is left where the links were.
-    expect(page).not.toContain('\n\n\n')
-  })
-
-  it('with the drop counts, leaves out what the page box names and keeps the other lists', () => {
-    const twelve = Array.from({ length: 12 }, (_, i) => `Queued ${i + 1}`)
-    const { text } = buildApprovalEmail(
-      input({
-        draft: draft({
-          asked_for: {
-            ...emptyAskedFor,
-            new_decisions: ['Sounds: Soft pop'],
-            queued_dropped: twelve,
-            risks_dropped: ['Is the font readable?'],
-            risks_settled: ['Will it work on a phone?'],
-          },
-        }),
-      })
-    )
-    expect(text).toContain(approval.dropsLine(1, 12))
-    const page = approvalPageText(text, 'd1', { risks: 1, queued: 12 })
-    expect(page).not.toContain(approval.dropsLine(1, 12))
-    expect(page).not.toContain(approval.askedLabels.queued_dropped)
-    expect(page).not.toContain(approval.askedLabels.risks_dropped)
-    expect(page).not.toContain('Queued 1')
-    expect(page).not.toContain(approval.dropsMore(2))
-    expect(page).not.toContain('Is the font readable?')
-    expect(page).toContain(`${approval.askedLabels.new_decisions}\n\n- Sounds: Soft pop`)
-    expect(page).toContain(`${approval.askedLabels.risks_settled}\n\n- Will it work on a phone?`)
-    expect(page).toContain(WELCOME)
-    expect(page).not.toContain('\n\n\n')
-    // Without the counts, or with none dropped, the text is whole.
-    expect(approvalPageText(text, 'd1')).toContain(approval.dropsLine(1, 12))
-    expect(approvalPageText(text, 'd1', { risks: 0, queued: 0 })).toContain('Queued 1')
   })
 })
 

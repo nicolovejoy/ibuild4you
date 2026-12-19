@@ -1188,6 +1188,23 @@ export const copy = {
       dropsQueued: 'Queued items not found in shipped',
       // Under the heading: the lists compare text, so a reworded item shows up too.
       dropsHint: 'An item that was only reworded is listed too: check the new and shipped lists.',
+      // The short block the page opens with. The heading says "the curator's
+      // reason for each" only when at least one removed item has a curator sentence.
+      removedHeading: 'Removed from the brief',
+      removedHeadingReasons: "Removed from the brief (the curator's reason for each)",
+      removedKind: { risk: 'Open risk', queued: 'Queued item' },
+      editInBrief: 'Open in the Brief tab to edit',
+      // The closed sections under the state area.
+      sections: {
+        decisions: 'Decisions',
+        risks: 'Risks',
+        queued: 'Queued, features and shipped',
+        welcome: 'The welcome',
+        settings: 'Directives and settings',
+        concerns: (n: number) => `All concerns (${n})`,
+        memory: 'Memory files',
+        provenance: 'Cost and provenance',
+      },
       working: 'Applying the round…',
       savedBrief: (v: number) => `The brief is saved as v${v}.`,
       started: (n: number) => `Conversation ${n} is started.`,
