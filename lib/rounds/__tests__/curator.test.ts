@@ -322,9 +322,21 @@ describe('SUBMIT_ROUND_TOOL', () => {
       'context',
       'memory_updates',
       'concerns',
+      'removed_items',
     ]) {
       expect(schema.properties).toHaveProperty(k)
     }
+  })
+
+  it('offers removed_items: text and reason per item, optional', () => {
+    const p = schema.properties.removed_items as {
+      type: string
+      items: { properties: Record<string, { type: string }>; required: string[] }
+    }
+    expect(p.type).toBe('array')
+    expect(Object.keys(p.items.properties)).toEqual(['text', 'reason'])
+    expect(p.items.required).toEqual(['text', 'reason'])
+    expect(schema.required).not.toContain('removed_items')
   })
 
   it('requires brief_patch, welcome_message and summary_for_builder', () => {
@@ -336,6 +348,17 @@ describe('rewrite mode', () => {
   it('patch mode is unchanged', () => {
     expect(CURATOR_PREAMBLE).toContain('this tool takes brief_patch only.')
     expect(buildCuratorSystemPrompt(EMPTY)).toBe(buildCuratorSystemPrompt(EMPTY, 'patch'))
+  })
+
+  it('both preambles ask for one short reason per removed item, and the rewrite tool offers the list', () => {
+    const sentence =
+      'removed_items: for each open risk or queued item this round takes out of the brief, its text as the brief has it and one plain sentence of at most 15 words on what happened to it (reworded, built on a date, merged into another item). The builder reads these; they never go into the brief.'
+    expect(CURATOR_PREAMBLE.endsWith(sentence)).toBe(true)
+    expect(CURATOR_REWRITE_PREAMBLE.endsWith(sentence)).toBe(true)
+    const rewrite = SUBMIT_REWRITE_TOOL.input_schema as { properties: Record<string, unknown> }
+    expect(rewrite.properties.removed_items).toEqual(
+      (SUBMIT_ROUND_TOOL.input_schema as { properties: Record<string, unknown> }).properties.removed_items
+    )
   })
 
   it('the rewrite preamble asks for the whole brief and names the target', () => {
