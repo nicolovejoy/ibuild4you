@@ -234,9 +234,10 @@ try {
   // --- 4. A folded note's open risk the patch leaves out (notes added in the browser only) ---
   {
     console.log('\n4. a folded note risk left out')
-    const fakeNotes = [
-      { id: `e2e-n1-${stamp}`, session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [N_KEPT, N_LEFT, N_SETTLED], risks_resolved: [], lock_reversals: [] },
-      { id: `e2e-n2-${stamp}`, session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [], risks_resolved: [N_SETTLED], lock_reversals: [] },
+    // Ids of letters and digits only: a stamp with any other id is read as no stamp.
+  const fakeNotes = [
+      { id: `e2en1${stamp}`.replace(/[^A-Za-z0-9]/g, ''), session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [N_KEPT, N_LEFT, N_SETTLED], risks_resolved: [], lock_reversals: [] },
+      { id: `e2en2${stamp}`.replace(/[^A-Za-z0-9]/g, ''), session_id: null, created_at: new Date().toISOString(), folded_at: null, text: 'Invented note.', decisions: [], risks_added: [], risks_resolved: [N_SETTLED], lock_reversals: [] },
     ]
     const noteIds = fakeNotes.map((n) => n.id)
     const addNotes = async (route) => {
