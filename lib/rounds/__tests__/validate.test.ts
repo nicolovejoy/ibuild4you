@@ -175,6 +175,31 @@ describe('validateSubmission', () => {
   })
 })
 
+describe('removed reasons (patch)', () => {
+  it('matches the curator reasons to what the patch removes, and keeps them out of the payload', () => {
+    const r = run({
+      brief_patch: { drop: { open_risks: ['Will the tablets cope?'], queued: ['Add sound effects'] } },
+      welcome_message: welcome,
+      removed_items: [
+        { text: 'will the tablets cope', reason: 'Settled by the speed test.' },
+        { text: 'Not in the brief', reason: 'Ignored.' },
+      ],
+    })
+    if (!r.ok) throw new Error(r.message)
+    expect(r.removedReasons).toEqual([{ text: 'Will the tablets cope?', reason: 'Settled by the speed test.' }])
+    expect(JSON.parse(r.payload)).not.toHaveProperty('removed_items')
+    expect(r.payload).not.toContain('Settled by the speed test.')
+  })
+  it('lists no reasons when nothing is removed or the list is missing', () => {
+    const r = run({ brief_patch: {}, welcome_message: welcome, removed_items: [{ text: 'Add sound effects', reason: 'x' }] })
+    if (!r.ok) throw new Error(r.message)
+    expect(r.removedReasons).toEqual([])
+    const none = run({ brief_patch: {}, welcome_message: welcome })
+    if (!none.ok) throw new Error(none.message)
+    expect(none.removedReasons).toEqual([])
+  })
+})
+
 // The answer to a rewrite: a whole brief, checked by a dry run of the paste.
 function base(over: Partial<Parameters<typeof validateSubmission>[0]> = {}): Parameters<typeof validateSubmission>[0] {
   return {
@@ -190,6 +215,20 @@ function base(over: Partial<Parameters<typeof validateSubmission>[0]> = {}): Par
 }
 
 describe('a rewrite', () => {
+  it('a rewrite matches reasons to the risks it leaves out, and a settled risk gets none', () => {
+    const input = {
+      ...base().input,
+      brief: { ...rewrittenBrief, open_risks: [] },
+      removed_items: [{ text: 'Who records the sounds?', reason: 'Merged into the voice risk.' }],
+    }
+    const dropped = validateSubmission(base({ input }))
+    if (!dropped.ok) throw new Error(dropped.message)
+    expect(dropped.removedReasons).toEqual([{ text: 'Who records the sounds?', reason: 'Merged into the voice risk.' }])
+    expect(JSON.parse(dropped.payload)).not.toHaveProperty('removed_items')
+    const settled = validateSubmission(base({ input, settledRisks: ['Who records the sounds?'] }))
+    if (!settled.ok) throw new Error(settled.message)
+    expect(settled.removedReasons).toEqual([])
+  })
   it('stores the brief the paste will save, lock included', () => {
     const r = validateSubmission(base())
     if (!r.ok) throw new Error(r.message)

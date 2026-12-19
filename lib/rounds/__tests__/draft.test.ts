@@ -191,6 +191,17 @@ afterEach(() => {
 })
 
 describe('draftRound: a valid answer', () => {
+  it('stores the matched reasons on the draft, not in its payload', async () => {
+    const answer = {
+      ...goodAnswer,
+      brief_patch: { ...goodAnswer.brief_patch, drop: { open_risks: ['Will the tablets cope?'] } },
+      removed_items: [{ text: 'Will the tablets cope?', reason: 'Settled by the speed test.' }],
+    }
+    await run(answering(answer).client)
+    const d = fake.all('round_drafts')[0]
+    expect(d.removed_reasons).toEqual([{ text: 'Will the tablets cope?', reason: 'Settled by the speed test.' }])
+    expect(d.payload as string).not.toContain('removed_items')
+  })
   it('stores a pending draft with the prep stamp and holds the memory updates', async () => {
     const { client } = answering(goodAnswer)
     const r = await run(client)
@@ -208,6 +219,8 @@ describe('draftRound: a valid answer', () => {
     const checked = validateSubmission.mock.results[0].value as { askedFor: unknown }
     expect(checked.askedFor).toMatchObject({ new_decisions: ['Sounds: Soft pop on a match'] })
     expect(d.asked_for).toEqual(checked.askedFor)
+    expect(d.removed_reasons).toEqual([])
+    expect(d.contested_topics).toEqual([])
     expect(d.result).toBeNull()
     expect(d.error).toBeNull()
     expect(d.trigger).toBe('manual')
@@ -382,6 +395,7 @@ describe('draftRound: the approval email', () => {
     await run(answering(goodAnswer).client)
     const email = fake.all('round_drafts')[0].email as StoredEmail
     expect(email.text).toContain('A contested lock is waiting on the brief: Colour palette')
+    expect(fake.all('round_drafts')[0].contested_topics).toEqual(['Colour palette'])
   })
 })
 
