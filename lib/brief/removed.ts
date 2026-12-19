@@ -15,6 +15,8 @@
 //   a note the payload folds (its _prep_stamp.note_ids). Settlement comes from
 //   those notes, never from the model.
 // - A removed item is named by its text as the live brief stores it, whole.
+// - noteRisksMissing names a risk a folded note added that the brief to be saved
+//   does not hold and no folded note settles.
 //
 // `next` may be untrusted pasted JSON, so its lists are read through the
 // normalize functions: a wrong-typed list reads as empty.
@@ -90,6 +92,36 @@ export function settledRiskTexts(
   if (!notes || !noteIds) return []
   const folded = new Set(noteIds)
   return notes
-    .filter((n) => folded.has(n.id))
+    .filter((n) => !!n && folded.has(n.id))
     .flatMap((n) => normalizeResolvedRisks(n.risks_resolved).map(resolvedText))
+}
+
+// The open risks the folded notes add (risks_added on the notes whose id is in
+// noteIds) that the brief to be saved does not hold and that no folded note
+// settles. Not part of removedFromBrief: nothing left the brief, something
+// never arrived. Same keys (keyOf) and the same settlement (settledRiskTexts)
+// as removedFromBrief. Named as the note stores the text, one per key, in note
+// order. A malformed note or entry is skipped, never thrown on.
+export function noteRisksMissing(
+  next: BriefContent,
+  notes: BriefNote[] | undefined,
+  noteIds: string[] | undefined
+): string[] {
+  if (!notes || !noteIds) return []
+  const folded = new Set(noteIds)
+  const held = new Set(normalizeRisks(next.open_risks).map((r) => keyOf(riskText(r))))
+  const settled = new Set(settledRiskTexts(notes, noteIds).map(keyOf))
+  const seen = new Set<string>()
+  const missing: string[] = []
+  for (const n of notes) {
+    if (!n || !folded.has(n.id)) continue
+    for (const risk of normalizeRisks(n.risks_added)) {
+      const text = riskText(risk)
+      const key = keyOf(text)
+      if (seen.has(key)) continue
+      seen.add(key)
+      if (!held.has(key) && !settled.has(key)) missing.push(text)
+    }
+  }
+  return missing
 }

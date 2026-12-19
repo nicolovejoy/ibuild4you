@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { removedFromBrief, settledRiskTexts } from '../removed'
+import { noteRisksMissing, removedFromBrief, settledRiskTexts } from '../removed'
 import type { BriefContent, BriefNote } from '@/lib/types'
 
 const live: BriefContent = {
@@ -96,7 +96,10 @@ describe('removedFromBrief with malformed decision entries', () => {
     expect(removedFromBrief(live, next).decisions).toEqual(['Hosting', 'Billing'])
   })
   it('a good entry beside a malformed one still counts as kept', () => {
-    const next = { ...live, decisions: [null, { topic: 'hosting', decision: 'x' }] } as unknown as BriefContent
+    const next = {
+      ...live,
+      decisions: [null, { topic: 'hosting', decision: 'x' }],
+    } as unknown as BriefContent
     expect(removedFromBrief(live, next).decisions).toEqual(['Billing'])
   })
 })
@@ -129,5 +132,82 @@ describe('settledRiskTexts', () => {
   it('no notes or no stamp settles nothing', () => {
     expect(settledRiskTexts(undefined, ['n1'])).toEqual([])
     expect(settledRiskTexts(notes, undefined)).toEqual([])
+  })
+})
+
+const noteWith = (
+  id: string,
+  added: unknown,
+  resolved: BriefNote['risks_resolved'] = []
+): BriefNote => ({ ...note(id, resolved), risks_added: added as BriefNote['risks_added'] })
+
+describe('noteRisksMissing', () => {
+  const next = (open_risks: unknown): BriefContent => ({
+    ...live,
+    open_risks: open_risks as BriefContent['open_risks'],
+  })
+
+  it('a note risk the brief holds by key is not missing; an owner and punctuation do not matter', () => {
+    const n1 = noteWith('n1', ['Who records the sounds?'])
+    expect(
+      noteRisksMissing(next([{ text: 'who records the sounds', owner: 'maker' }]), [n1], ['n1'])
+    ).toEqual([])
+  })
+  it('a note risk the brief does not hold is named as the note stores it', () => {
+    const n1 = noteWith('n1', [
+      { text: '  Rest of the colour question ', owner: 'builder' },
+      'Kept one',
+    ])
+    expect(noteRisksMissing(next(['Kept one']), [n1], ['n1'])).toEqual([
+      'Rest of the colour question',
+    ])
+  })
+  it('a reworded risk is missing', () => {
+    const n1 = noteWith('n1', ['Bigger letters at Small'])
+    expect(noteRisksMissing(next(['Larger letters at Small']), [n1], ['n1'])).toEqual([
+      'Bigger letters at Small',
+    ])
+  })
+  it('a note risk a folded note settles is not missing, whichever note settles it', () => {
+    const n1 = noteWith('n1', ['Tablet speed?'])
+    const n2 = noteWith('n2', [], [{ text: 'tablet speed', resolution: 'Fine' }])
+    expect(noteRisksMissing(next([]), [n1, n2], ['n1', 'n2'])).toEqual([])
+    const self = noteWith('n3', ['Tablet speed?'], ['Tablet speed?'])
+    expect(noteRisksMissing(next([]), [self], ['n3'])).toEqual([])
+  })
+  it('a settling note outside the stamp settles nothing', () => {
+    const n1 = noteWith('n1', ['Tablet speed?'])
+    const n2 = noteWith('n2', [], ['Tablet speed?'])
+    expect(noteRisksMissing(next([]), [n1, n2], ['n1'])).toEqual(['Tablet speed?'])
+  })
+  it('a note that is not folded adds nothing', () => {
+    const n1 = noteWith('n1', ['Tablet speed?'])
+    expect(noteRisksMissing(next([]), [n1], ['other'])).toEqual([])
+  })
+  it('an empty key compares by the exact text', () => {
+    const n1 = noteWith('n1', ['???'])
+    expect(noteRisksMissing(next(['???']), [n1], ['n1'])).toEqual([])
+    expect(noteRisksMissing(next(['!!!']), [n1], ['n1'])).toEqual(['???'])
+  })
+  it('a malformed entry, a risks_added that is not a list, and a null note are skipped', () => {
+    const bad = noteWith('n1', [42, { text: '' }, { foo: 1 }, null, 'Real one'])
+    const notList = noteWith('n2', 'not a list')
+    const notes = [bad, notList, null as unknown as BriefNote]
+    expect(noteRisksMissing(next([]), notes, ['n1', 'n2'])).toEqual(['Real one'])
+  })
+  it('a risk on two notes is named once, in note order', () => {
+    const n1 = noteWith('n1', ['Second?', 'First?'])
+    const n2 = noteWith('n2', ['second', 'Third?'])
+    expect(noteRisksMissing(next([]), [n1, n2], ['n1', 'n2'])).toEqual([
+      'Second?',
+      'First?',
+      'Third?',
+    ])
+  })
+  it('no notes, no stamp, or a wrong-typed open_risks', () => {
+    const n1 = noteWith('n1', ['Tablet speed?'])
+    expect(noteRisksMissing(next([]), undefined, ['n1'])).toEqual([])
+    expect(noteRisksMissing(next([]), [n1], undefined)).toEqual([])
+    expect(noteRisksMissing(next({ a: 1 }), [n1], ['n1'])).toEqual(['Tablet speed?'])
   })
 })
