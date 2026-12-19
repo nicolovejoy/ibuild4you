@@ -193,7 +193,18 @@ describe('buildApprovalEmail', () => {
   })
 
   it('does not carry the rest of the round', () => {
-    const { text } = buildApprovalEmail(input({ draft: removingDraft() }))
+    const { text } = buildApprovalEmail(
+      input({
+        draft: removingDraft({
+          asked_for: {
+            ...emptyAskedFor,
+            risks_dropped: ['Will it work on a phone?'],
+            queued_dropped: ['Add a timer'],
+            new_decisions: ['Sounds: Soft pop'],
+          },
+        }),
+      })
+    )
     for (const part of [
       '- one',
       'Ask about sounds',

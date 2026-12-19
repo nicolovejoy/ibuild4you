@@ -116,7 +116,7 @@ export function countsLine(draft: RoundTopDraft): string | null {
 // curator's reason when one was matched, else the text cut short.
 export function removedLines(draft: RoundTopDraft): RemovedLine[] {
   const reasons = new Map<string, string>()
-  for (const entry of draft.removed_reasons ?? []) {
+  for (const entry of Array.isArray(draft.removed_reasons) ? draft.removed_reasons : []) {
     if (!entry || typeof entry.text !== 'string' || typeof entry.reason !== 'string') continue
     if (!reasons.has(entry.text)) reasons.set(entry.text, entry.reason)
   }

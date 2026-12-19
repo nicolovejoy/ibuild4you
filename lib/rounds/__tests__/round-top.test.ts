@@ -171,6 +171,21 @@ describe('removedLines', () => {
     expect(lines[0]).toMatchObject({ line: 'A', fromCurator: false })
   })
 
+  it('does not throw on a removed_reasons that is not a list', () => {
+    // A string is iterable and slips through; an object is not and would throw.
+    for (const notAList of ['nope', { text: 'A', reason: 'x' }]) {
+      const lines = removedLines({
+        asked_for: { risks_dropped: [longRisk], queued_dropped: [] } as never,
+        removed_reasons: notAList as never,
+      })
+      expect(lines).toHaveLength(1)
+      expect(lines[0]).toMatchObject({
+        line: `${longRisk.split(' ').slice(0, 12).join(' ')}…`,
+        fromCurator: false,
+      })
+    }
+  })
+
   it('cuts a reason over 15 words again', () => {
     const lines = removedLines({
       asked_for: { risks_dropped: ['A'], queued_dropped: [] } as never,

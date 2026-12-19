@@ -3,7 +3,7 @@
 import { useAuth } from '@/lib/hooks/useAuth'
 import { useApproval } from '@/lib/hooks/useApproval'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useRef, useState } from 'react'
 import { HttpError, useDismissRound, useRoundDraft } from '@/lib/query/hooks'
 import { SectionHeader } from '@/components/section-header'
 import { ApproveOnArrival } from '@/components/rounds/ApproveOnArrival'
@@ -107,9 +107,13 @@ function RoundBody({ id }: { id: string }) {
 
   // The email links to items and sections (#removed-2, #concerns). The draft is
   // fetched after sign-in, so the browser's own jump found nothing: once it is
-  // here, open the section holding the target and bring it into view.
+  // here, open the section holding the target and bring it into view. It runs
+  // once per page load: Approve and Dismiss refetch the draft, and a second run
+  // would scroll the reader back and reopen a section they closed.
+  const handledFragment = useRef(false)
   useEffect(() => {
-    if (!draft) return
+    if (!draft || handledFragment.current) return
+    handledFragment.current = true
     const target = window.location.hash.slice(1)
     if (!target) return
     const el = document.getElementById(target)

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup, waitFor } from '@testing-library/react'
+import { render, screen, cleanup, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { copy } from '@/lib/copy'
 import RoundPage from '../page'
@@ -185,6 +185,23 @@ describe('RoundPage', () => {
       expect((document.getElementById('concerns') as HTMLDetailsElement).open).toBe(true)
     )
     expect((document.getElementById('decisions') as HTMLDetailsElement).open).toBe(false)
+  })
+  it('a refetch of the draft does not reopen a section the reader closed', async () => {
+    window.history.replaceState(null, '', '/rounds/d1#concerns')
+    answer(200, pendingDraft)
+    renderPage()
+    await screen.findByTestId('round-top')
+    const concerns = () => document.getElementById('concerns') as HTMLDetailsElement
+    await waitFor(() => expect(concerns().open).toBe(true))
+    concerns().open = false
+    // Dismiss answers, then refetches the draft. React Query keeps the old
+    // object when the data is identical, so the refetch must differ.
+    answer(200, { ...pendingDraft, draft: { ...pendingDraft.draft, cost_usd: 0.32 } })
+    const callsBefore = apiFetch.mock.calls.length
+    fireEvent.click(screen.getByRole('button', { name: t.dismissButton }))
+    await waitFor(() => expect(apiFetch.mock.calls.length).toBeGreaterThanOrEqual(callsBefore + 2))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(concerns().open).toBe(false)
   })
   it('keeps the fragment through sign-in', () => {
     auth.signedIn = false
