@@ -33,7 +33,7 @@ describe('BRIEF_CURATION_GUIDE', () => {
 
   it('keeps the words of a queued item when it ships', () => {
     expect(BRIEF_CURATION_GUIDE).toContain(
-      "The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped."
+      "The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped. Leave off only a status note in brackets at its end that shipping made untrue, such as \"(merged, not live)\"."
     )
   })
 
