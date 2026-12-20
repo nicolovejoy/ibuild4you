@@ -633,6 +633,18 @@ describe('FerryDesk paste preview', () => {
     expect(screen.queryByTestId('paste-removed-risks')).toBeNull()
     expect(screen.getByTestId('paste-removed-queued')).toBeTruthy()
   })
+
+  it('names an open risk a folded note added that the pasted brief leaves out, in warning style', () => {
+    const n1 = { id: 'n1', risks_added: ['Rest of the colour question'], risks_resolved: [] } as unknown as BriefNote
+    renderDesk({
+      briefContent: withQueuedAndRisk(),
+      pasteValue: JSON.stringify({ _prep_stamp: { brief_version: 4, note_ids: ['n1'] }, brief: withQueuedAndRisk() }),
+      unfoldedNotes: [n1],
+    })
+    const line = screen.getByTestId('paste-note-risks-missing')
+    expect(line.textContent).toBe('Leaves out 1 open risk a folded note added (a reworded one counts): "Rest of the colour question"')
+    expect(line.className).toContain('text-amber-700')
+  })
 })
 
 describe('copy: preview wording', () => {

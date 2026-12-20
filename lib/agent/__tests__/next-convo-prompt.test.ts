@@ -478,6 +478,17 @@ describe('the mode line in the <current_brief> block', () => {
 describe('the brief_patch rules in the prompt', () => {
   const P = NEXT_CONVO_SYSTEM_PROMPT
 
+  it('keeps the words of a queued item in shipped and carries every note risk', () => {
+    expect(P).toContain(
+      "else the latest batch's date, else today). Its `shipped` entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped."
+    )
+    expect(P).toContain(
+      "and the risk's text in `drop.open_risks`. Every new open risk on a note goes into the brief in the note's words, unless a later note settles it, the rest of a risk a note settled only in part included. In `brief_patch`, send it under `open_risks`."
+    )
+    // The build-status rule is not edited: "maker can try" stays out of the brief.
+    expect(P).toContain('Do not copy it into the brief.')
+  })
+
   it('shows brief_patch with drop in the schema, and brief as the whole alternative', () => {
     expect(P).toMatch(/"brief_patch"\s*:\s*\{/)
     expect(P).toMatch(/"drop"\s*:\s*\{/)

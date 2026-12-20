@@ -24,6 +24,7 @@ const emptyAskedFor: AskedFor = {
   risks_reassigned: [],
   risks_dropped: [],
   risks_settled: [],
+  note_risks_missing: [],
   shipped_added: [],
   shipped_removed: [],
   fields_replaced: [],
@@ -230,6 +231,53 @@ describe('buildApprovalEmail', () => {
       expect(text).not.toContain('#removed-6')
     })
 
+    it('lists a left-out note risk under its own heading, with a link to it', () => {
+      const { text } = buildApprovalEmail(
+        input({
+          draft: draft({
+            asked_for: { ...emptyAskedFor, risks_dropped: ['Old risk'], note_risks_missing: ['Rest of the colour question'] },
+          }),
+        })
+      )
+      expect(text).toContain(`${approval.removedHeading}\n\n- Old risk\n`)
+      expect(text).toMatch(/Open risks a note added that the brief leaves out:\n\n- Rest of the colour question\n  \S+\/rounds\/\S+#removed-2/)
+    })
+
+    it('with only left-out note risks there is no "Removed from the brief:" heading', () => {
+      const { text } = buildApprovalEmail(
+        input({ draft: draft({ asked_for: { ...emptyAskedFor, note_risks_missing: ['Rest of the colour question'] } }) })
+      )
+      expect(text).not.toContain(approval.removedHeading)
+      expect(text).toContain(approval.missingHeading)
+    })
+
+    it('a draft without note_risks_missing has no such heading', () => {
+      const { text } = buildApprovalEmail(
+        input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: ['Old risk'], note_risks_missing: undefined } as never }) })
+      )
+      expect(text).not.toContain(approval.missingHeading)
+    })
+
+    it('the cap counts both groups, and each group counts its own hidden lines', () => {
+      const four = ['R1', 'R2', 'R3', 'R4']
+      const { text } = buildApprovalEmail(
+        input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: four, note_risks_missing: ['M1', 'M2', 'M3'] } }) })
+      )
+      expect(text).toContain('- M1\n')
+      expect(text).not.toContain('- M2\n')
+      expect(text).toMatch(/- and 2 more\n  \S+#missing/)
+      expect(text).not.toMatch(/#removed(?=\s|$)/)
+    })
+
+    it('six taken out and two left out: the left-out heading still shows, with its count', () => {
+      const six = ['R1', 'R2', 'R3', 'R4', 'R5', 'R6']
+      const { text } = buildApprovalEmail(
+        input({ draft: draft({ asked_for: { ...emptyAskedFor, risks_dropped: six, note_risks_missing: ['M1', 'M2'] } }) })
+      )
+      expect(text).toMatch(/- and 1 more\n  \S+#removed(?=\s|$)/m)
+      expect(text).toMatch(/Open risks a note added that the brief leaves out:\n\n- and 2 more\n  \S+#missing/)
+    })
+
     it('cuts a removed item without a reason to twelve words', () => {
       const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i + 1}`).join(' ')
       const { text } = buildApprovalEmail(
@@ -287,6 +335,25 @@ describe('buildApprovalEmail', () => {
       expect(words).toBeLessThanOrEqual(240)
       expect(text).toContain('#removed-1')
       expect(text).toMatch(/- and \d+ more/)
+    })
+
+    it('the worst case with twelve long left-out note risks added is still at most 240 words', () => {
+      const summary = Array.from({ length: 15 }, (_, i) => sentence(i + 1)).join(' ')
+      const twelve = Array.from({ length: 12 }, (_, i) => `Risk ${i + 1} ${'with many extra words in its stored text '.repeat(4)}`)
+      const reasons = twelve.map((text) => ({ text, reason: 'Reworded into the new risk about the shapes that the maker drew on the paper sheet today.' }))
+      const missing = Array.from({ length: 12 }, (_, i) => `Note risk ${i + 1} ${Array.from({ length: 18 }, (_, j) => `m${j}`).join(' ')}`)
+      const question = `Would you ${'like to try the bigger letters and '.repeat(8)}tell me?`
+      const { text } = buildApprovalEmail(input({ draft: draft({
+        preview_lines: ['Changes: 4 decisions revised, 2 added, 1 dropped · 7 risks added, 2 changed, 12 dropped'],
+        asked_for: { ...emptyAskedFor, risks_dropped: twelve, note_risks_missing: missing },
+        removed_reasons: reasons,
+        curator_notes: { summary_for_builder: summary, concerns: Array.from({ length: 9 }, (_, i) => `Concern ${i + 1} ${'goes on and on '.repeat(10)}`) },
+        payload: JSON.stringify({ welcome_message: `${'A long welcome line. '.repeat(60)}\n\n${question}` }),
+      }) }))
+      expect(wordCount(text)).toBeLessThanOrEqual(240)
+      expect(text).toContain('#removed-1')
+      // The guard cuts the list but the left-out group keeps its heading and its own "and N more" link.
+      expect(text).toMatch(/leaves out:\n\n- and 12 more\n  \S+#missing/)
     })
 
     it('a normal round is not cut by the guard', () => {

@@ -358,6 +358,10 @@ export const copy = {
       `Removes ${items.length} queued item${items.length === 1 ? '' : 's'} not found in shipped (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     removesRisks: (items: string[]) =>
       `Removes ${items.length} open risk${items.length === 1 ? '' : 's'} that no folded note settles (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
+    // A folded note can add an open risk the pasted brief then leaves out (or only
+    // rewords, which counts too). Named before Import so it is not lost unseen.
+    leavesOutNoteRisks: (items: string[]) =>
+      `Leaves out ${items.length} open risk${items.length === 1 ? '' : 's'} a folded note added (a reworded one counts): ${items.map((t) => `"${t}"`).join(', ')}`,
     // A patch prepped from an older brief version is not compared with the live
     // brief: its drops and additions would read as failures or as "none".
     patchNotEvaluated: 'Changes: not evaluated, because the brief moved.',
@@ -1110,6 +1114,7 @@ export const copy = {
         risks_reassigned: 'Risks reassigned',
         risks_dropped: 'Open risks dropped (no note settles them)',
         risks_settled: 'Risks settled by a note',
+        note_risks_missing: 'Open risks a folded note added (not in the brief)',
         shipped_added: 'Shipped',
         shipped_removed: 'Shipped items removed',
         fields_replaced: 'Brief fields replaced',
@@ -1117,6 +1122,7 @@ export const copy = {
       nothingChanges: 'Nothing in the brief changes.',
       // The short block at the top of the round email and the Review page.
       removedHeading: 'Removed from the brief:',
+      missingHeading: 'Open risks a note added that the brief leaves out:',
       removedMore: (n: number) => `and ${n} more`,
       concernsLine: (count: number, first: string) =>
         count === 1 ? `Concern: ${first}` : `Concerns: ${count}. First: ${first}`,
@@ -1166,7 +1172,8 @@ export const copy = {
       // reason for each" only when at least one removed item has a curator sentence.
       removedHeading: 'Removed from the brief',
       removedHeadingReasons: "Removed from the brief (the curator's reason for each)",
-      removedKind: { risk: 'Open risk', queued: 'Queued item' },
+      missingHeading: 'Open risks a note added, not in the brief',
+      removedKind: { risk: 'Open risk', queued: 'Queued item', missing: 'Note risk' },
       editInBrief: 'Open in the Brief tab to edit',
       // The closed sections under the state area.
       sections: {

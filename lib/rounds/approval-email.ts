@@ -100,18 +100,35 @@ export function approvalEmailHtml(text: string, draftId: string, makerName: stri
 
 type Urls = { approve: string; page: string; anchor: (anchor: string) => string }
 
-// The email's text with `shown` removed items listed; the rest are counted.
+// The email's text with `shown` removed or left-out lines listed; the rest are counted.
 function emailText(top: RoundTop, name: string, urls: Urls, shown: number): string {
   const paragraphs: string[] = []
   if (top.summary) paragraphs.push(cutSentences(top.summary, SUMMARY_MAX_WORDS))
   if (top.counts) paragraphs.push(top.counts)
-  if (top.removed.length > 0) {
-    const items = top.removed
-      .slice(0, shown)
+  // The shown lines are the first `shown` of all of them, both groups counted
+  // together. Each group prints its own heading and counts its own hidden
+  // lines, so a left-out note risk is never counted as "removed from the brief".
+  const groups = [
+    {
+      heading: approval.removedHeading,
+      lines: top.removed.filter((r) => r.kind !== 'missing'),
+      moreAnchor: 'removed',
+    },
+    {
+      heading: approval.missingHeading,
+      lines: top.removed.filter((r) => r.kind === 'missing'),
+      moreAnchor: 'missing',
+    },
+  ]
+  const shownLines = new Set(top.removed.slice(0, shown))
+  for (const group of groups) {
+    if (group.lines.length === 0) continue
+    const items = group.lines
+      .filter((r) => shownLines.has(r))
       .map((r) => `- ${r.line}\n  ${urls.anchor(`removed-${r.n}`)}`)
-    const left = top.removed.length - shown
-    if (left > 0) items.push(`- ${approval.removedMore(left)}\n  ${urls.anchor('removed')}`)
-    paragraphs.push(approval.removedHeading, items.join('\n'))
+    const left = group.lines.filter((r) => !shownLines.has(r)).length
+    if (left > 0) items.push(`- ${approval.removedMore(left)}\n  ${urls.anchor(group.moreAnchor)}`)
+    paragraphs.push(group.heading, items.join('\n'))
   }
   if (top.concernCount > 0 && top.firstConcern) {
     paragraphs.push(

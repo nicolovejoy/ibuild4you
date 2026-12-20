@@ -49,11 +49,12 @@ Decisions
 Open risks
 - Every open risk is an object with "text" and "owner": "maker" when only the maker can settle it (their preference, a fact about their world, a choice that is theirs), "builder" when it is the builder's to resolve (technical, scheduling, something the builder said they would look into).
 - Carry an existing owner forward. Give an ownerless risk the owner that fits. In a patch, an existing risk is sent only to set its owner: its text as shown in the brief, with the owner. The app keeps the brief's text.
+- Every new open risk on a note goes into the brief in the note's words, unless a later note settles it. That includes the rest of a risk a note settled only in part.
 
 Shipped and queued
 - "shipped" is dated batches of things already built: { "date": "YYYY-MM-DD", "items": [...] }. Keep every batch; only when the size budget presses, merge or drop the oldest first (a whole rewrite does this; a patch cannot).
 - A dated "we shipped X" passage in additional_context belongs in "shipped". Move it there.
-- "queued" is a list of things planned but not built. When a queued item shipped, by a note or a build report, remove it from "queued" and add it to "shipped" (in a whole rewrite: the report's day for a report, else the latest batch; in a patch: see Patch or whole rewrite).
+- "queued" is a list of things planned but not built. When a queued item shipped, by a note or a build report, remove it from "queued" and add it to "shipped" (in a whole rewrite: the report's day for a report, else the latest batch; in a patch: see Patch or whole rewrite). The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped.
 - In a whole rewrite, always carry "shipped" and "queued" forward: a brief written without them loses them. A patch leaves them as they are unless it adds or drops entries.
 
 Language

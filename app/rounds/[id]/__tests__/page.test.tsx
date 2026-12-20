@@ -122,6 +122,38 @@ describe('RoundPage', () => {
       'Danny will be asked first: Should ear training include 7ths?'
     )
   })
+  it('names the left-out note risks under their own heading in the top block', async () => {
+    answer(200, {
+      ...pendingDraft,
+      draft: {
+        ...pendingDraft.draft,
+        asked_for: {
+          risks_dropped: [],
+          queued_dropped: [],
+          note_risks_missing: ['Rest of the colour question'],
+        },
+      },
+    })
+    renderPage()
+    const top = await screen.findByTestId('round-top')
+    expect(top.textContent).toContain(t.missingHeading)
+    expect(top.textContent).toContain(`${t.removedKind.missing}: Rest of the colour question`)
+    expect(top.textContent).not.toContain(t.removedHeading)
+    expect(document.getElementById('missing')).not.toBeNull()
+    expect(document.getElementById('removed-1')).not.toBeNull()
+  })
+  it('a draft without note_risks_missing shows no such heading', async () => {
+    answer(200, {
+      ...pendingDraft,
+      draft: {
+        ...pendingDraft.draft,
+        asked_for: { risks_dropped: ['Old risk'], queued_dropped: [] },
+      },
+    })
+    renderPage()
+    const top = await screen.findByTestId('round-top')
+    expect(top.textContent).not.toContain(t.missingHeading)
+  })
   it('shows the curator sentence when there is one, under its own heading', async () => {
     answer(200, {
       ...pendingDraft,

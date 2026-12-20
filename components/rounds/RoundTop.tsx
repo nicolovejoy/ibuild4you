@@ -1,8 +1,23 @@
 import { copy } from '@/lib/copy'
-import type { RoundTop as RoundTopData } from '@/lib/rounds/round-top'
+import type { RemovedLine, RoundTop as RoundTopData } from '@/lib/rounds/round-top'
 
 const t = copy.rounds.page
 const approval = copy.rounds.approval
+
+function RemovedList({ lines }: { lines: RemovedLine[] }) {
+  return (
+    <ul className="space-y-2">
+      {lines.map((r) => (
+        <li key={r.n} id={`removed-${r.n}`}>
+          <p>{r.line}</p>
+          <p className="text-xs text-gray-500">
+            {t.removedKind[r.kind]}: {r.text}
+          </p>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 // The short block the Review page opens with: what the email says, with the
 // summary whole and every removed item. Everything goes through React as text,
@@ -17,6 +32,9 @@ export function RoundTop({
   withReasons: boolean
   makerName: string
 }) {
+  // Taken out of the brief, and left out of it (a folded note's open risk).
+  const takenOut = top.removed.filter((r) => r.kind !== 'missing')
+  const leftOut = top.removed.filter((r) => r.kind === 'missing')
   return (
     <section
       data-testid="round-top"
@@ -26,17 +44,22 @@ export function RoundTop({
       {top.counts && <p>{top.counts}</p>}
       {top.removed.length > 0 && (
         <div id="removed" className="rounded border border-amber-300 p-3 space-y-2">
-          <p className="font-medium">{withReasons ? t.removedHeadingReasons : t.removedHeading}</p>
-          <ul className="space-y-2">
-            {top.removed.map((r) => (
-              <li key={r.n} id={`removed-${r.n}`}>
-                <p>{r.line}</p>
-                <p className="text-xs text-gray-500">
-                  {t.removedKind[r.kind]}: {r.text}
-                </p>
-              </li>
-            ))}
-          </ul>
+          {takenOut.length > 0 && (
+            <>
+              <p className="font-medium">
+                {withReasons ? t.removedHeadingReasons : t.removedHeading}
+              </p>
+              <RemovedList lines={takenOut} />
+            </>
+          )}
+          {leftOut.length > 0 && (
+            <>
+              <p id="missing" className="font-medium">
+                {t.missingHeading}
+              </p>
+              <RemovedList lines={leftOut} />
+            </>
+          )}
         </div>
       )}
       {top.concernCount > 0 && top.firstConcern && (
