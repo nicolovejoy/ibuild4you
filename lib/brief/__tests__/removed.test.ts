@@ -50,6 +50,20 @@ describe('removedFromBrief', () => {
     }
     expect(removedFromBrief(live, next).queued).toEqual([])
   })
+  it('a queued item that shipped without its end status note is not removed', () => {
+    const withNote = { ...live, queued: ['Sideways fit (merged 12/14, not live)', 'Add a timer'] }
+    const next = {
+      ...withNote,
+      queued: ['Add a timer'],
+      shipped: [{ date: '2026-12-01', items: ['Sideways fit'] }],
+    }
+    expect(removedFromBrief(withNote, next).queued).toEqual([])
+  })
+  it('brackets in the middle of a queued item are not a status note', () => {
+    const withNote = { ...live, queued: ['Game (setting first) for ears'] }
+    const next = { ...withNote, queued: [], shipped: [{ date: '2026-12-01', items: ['Game for ears'] }] }
+    expect(removedFromBrief(withNote, next).queued).toEqual(['Game (setting first) for ears'])
+  })
   it('a risk a folded note settles is settled, not removed', () => {
     const next = { ...live, open_risks: [] }
     const r = removedFromBrief(live, next, ['slow imports'])

@@ -7,7 +7,8 @@
 //   exact text.
 // - A queued item of the live brief is removed when the brief to be saved has
 //   no queued item with the same key AND no shipped item (any batch) with the
-//   same key. An item that moved to shipped is not removed.
+//   same key. An item that moved to shipped is not removed, with or without
+//   the status note in brackets at its end.
 // - An open risk of the live brief is removed when the brief to be saved has no
 //   open risk with the same key AND no folded note settles it. A change of
 //   owner is not a removal.
@@ -47,6 +48,14 @@ function withTopicedDecisions(next: BriefContent): BriefContent {
   return { ...next, decisions }
 }
 
+// A queued item often ends in a status note in brackets, "(merged 12/14, not
+// live)", that is untrue once it ships, so the prompts tell the curator to
+// leave it off the shipped entry. The text without one bracketed note at its
+// end; brackets anywhere else are part of the item.
+function withoutEndNote(text: string): string {
+  return text.replace(/\s*\([^()]*\)\s*$/, '')
+}
+
 // `settled` is risk texts (see settledRiskTexts).
 export function removedFromBrief(
   live: BriefContent | null,
@@ -56,9 +65,14 @@ export function removedFromBrief(
   if (!live) return { decisions: [], queued: [], open_risks: [], risks_settled: [] }
 
   const kept = new Set(normalizeQueued(next.queued).map(keyOf))
+  const shipped = new Set<string>()
   for (const batch of normalizeShipped(next.shipped))
-    for (const item of batch.items) kept.add(keyOf(item))
-  const queued = normalizeQueued(live.queued).filter((text) => !kept.has(keyOf(text)))
+    for (const item of batch.items) shipped.add(keyOf(item))
+  const queued = normalizeQueued(live.queued).filter((text) => {
+    if (kept.has(keyOf(text)) || shipped.has(keyOf(text))) return false
+    const bare = withoutEndNote(text)
+    return !(bare !== text && shipped.has(keyOf(bare)))
+  })
 
   const nextRisks = new Set(normalizeRisks(next.open_risks).map((r) => keyOf(riskText(r))))
   const settledKeys = new Set(settled.map(keyOf))

@@ -16,6 +16,7 @@ import type { BriefContent, BriefNote, BuildReport } from '@/lib/types'
 // is what proves the split changed nothing. If you edit the prompt on purpose,
 // recompute the hashes and say so in the PR.
 // Recomputed 2026-12-19 for two sentences added on purpose: a shipped queued item keeps its queued text, and every new open risk on a note goes into the brief.
+// Recomputed 2026-12-20 for one sentence added on purpose: a shipped entry leaves off the queued item's end status note.
 // =============================================================================
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex')
@@ -42,10 +43,10 @@ const note: BriefNote = {
   lock_reversals: [],
 }
 
-const PIN_SYSTEM_LENGTH = 19482
-const PIN_SYSTEM_SHA = '86fa44a79dd23d154970ed2581de1349751ce9da2f5206c862e03e0c592c6ab6'
-const PIN_PROMPT_LENGTH = 20550
-const PIN_PROMPT_SHA = 'ae9d579f886ae5685315ea1b60e00d2229b8f2de4168aa0ff0118874996ab16e'
+const PIN_SYSTEM_LENGTH = 19700
+const PIN_SYSTEM_SHA = '78b0eeb8d79a2fec2660f75ff29951c0a4f61de7802a2132fa48c0ae6f524db1'
+const PIN_PROMPT_LENGTH = 20768
+const PIN_PROMPT_SHA = '3ffb9c6fad3c65072123dcd45db57bccde985612fda1000549ba0760557359ad'
 
 describe('next-convo prep pin', () => {
   it('NEXT_CONVO_SYSTEM_PROMPT is unchanged', () => {
