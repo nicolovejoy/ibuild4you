@@ -10,6 +10,8 @@ import { startSession } from '../start'
 const batch = { update: vi.fn(), set: vi.fn(), commit: vi.fn(async () => {}) }
 let projectExists = true
 const emptySnap = { empty: true, size: 0, docs: [] }
+// What the sessions queries answer. Empty by default: a first conversation.
+let sessionsSnap: unknown = emptySnap
 const db = {
   collection: (name: string) => {
     if (name === 'projects') {
@@ -26,7 +28,7 @@ const db = {
     if (name === 'sessions') {
       const chain: Record<string, unknown> = {}
       chain.where = () => chain
-      chain.get = async () => emptySnap
+      chain.get = async () => sessionsSnap
       chain.doc = () => ({ id: 'new-session' })
       return chain
     }
@@ -40,6 +42,7 @@ describe('startSession', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     projectExists = true
+    sessionsSnap = emptySnap
   })
 
   it('404 when the project does not exist, and nothing is committed', async () => {
@@ -61,6 +64,19 @@ describe('startSession', () => {
       session_mode: 'discover',
       session_number: 1,
     })
+    // A first conversation always opens with a welcome (the default copy here).
+    // It is beside the body, not in it: the route's answer does not change.
+    expect(result.ok && result.welcomePosted).toBe(true)
+    expect(result.body).not.toHaveProperty('welcome_posted')
     expect(batch.commit).toHaveBeenCalledTimes(1)
+  })
+
+  it('a return conversation with no new welcome says welcomePosted false', async () => {
+    // One earlier, completed conversation; the project has no welcome_message.
+    const earlier = { id: 's1', ref: { id: 's1' }, data: () => ({ status: 'completed' }) }
+    sessionsSnap = { empty: false, size: 1, docs: [earlier] }
+    const result = await startSession(db, 'p1')
+    expect(result.ok && result.welcomePosted).toBe(false)
+    expect(result.body).toMatchObject({ session_number: 2 })
   })
 })

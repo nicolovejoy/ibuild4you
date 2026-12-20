@@ -108,6 +108,10 @@ export type RoundResult = {
   failed_step: 'config' | 'start' | 'email' | null
   failed_message: string | null
   session_number: number | null
+  // Whether the conversation the approve started opens with a welcome message.
+  // Null unless `step` is 'start' and the start worked. A result stored before
+  // 2026-12-20 has none: read a missing one as null.
+  welcome_posted?: boolean | null
   emailed_to: string[]
   suppressed: boolean
   memory_written: MemoryName[]

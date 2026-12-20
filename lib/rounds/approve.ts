@@ -302,6 +302,7 @@ async function runAfterSave(
     failed_step: null,
     failed_message: null,
     session_number: null,
+    welcome_posted: null,
     emailed_to: [],
     suppressed: false,
     memory_written: [],
@@ -395,6 +396,7 @@ async function runNextStep(ctx: Ctx, draft: RoundDraft, result: RoundResult) {
       return
     }
     result.session_number = started.body.session_number as number
+    result.welcome_posted = started.welcomePosted
   } catch (err) {
     result.failed_step = 'start'
     result.failed_message = errorText(err)
@@ -492,6 +494,10 @@ async function finishApplied(ctx: Ctx, result: RoundResult) {
     brief_version: result.brief_version,
     import_applied: result.import_applied,
     step: result.step,
+    // The conversation this approve started, and whether it opens with a
+    // welcome. `import_applied` is about the conversation that was open before.
+    session_number: result.session_number,
+    welcome_posted: result.welcome_posted ?? null,
   })
 }
 
