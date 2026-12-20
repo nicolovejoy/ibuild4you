@@ -480,7 +480,7 @@ describe('the brief_patch rules in the prompt', () => {
 
   it('keeps the words of a queued item in shipped and carries every note risk', () => {
     expect(P).toContain(
-      "else the latest batch's date, else today). Its `shipped` entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped."
+      "else the latest batch's date, else today). Its `shipped` entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped. Leave off only a status note in brackets at its end that shipping made untrue, such as \"(merged, not live)\"."
     )
     expect(P).toContain(
       "and the risk's text in `drop.open_risks`. Every new open risk on a note goes into the brief in the note's words, unless a later note settles it, the rest of a risk a note settled only in part included. In `brief_patch`, send it under `open_risks`."

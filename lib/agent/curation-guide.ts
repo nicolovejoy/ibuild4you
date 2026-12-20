@@ -54,7 +54,7 @@ Open risks
 Shipped and queued
 - "shipped" is dated batches of things already built: { "date": "YYYY-MM-DD", "items": [...] }. Keep every batch; only when the size budget presses, merge or drop the oldest first (a whole rewrite does this; a patch cannot).
 - A dated "we shipped X" passage in additional_context belongs in "shipped". Move it there.
-- "queued" is a list of things planned but not built. When a queued item shipped, by a note or a build report, remove it from "queued" and add it to "shipped" (in a whole rewrite: the report's day for a report, else the latest batch; in a patch: see Patch or whole rewrite). The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped.
+- "queued" is a list of things planned but not built. When a queued item shipped, by a note or a build report, remove it from "queued" and add it to "shipped" (in a whole rewrite: the report's day for a report, else the latest batch; in a patch: see Patch or whole rewrite). The shipped entry is the queued item's text, word for word, whatever words the note or the build report used for it: that is how the app sees that it shipped. Leave off only a status note in brackets at its end that shipping made untrue, such as "(merged, not live)".
 - In a whole rewrite, always carry "shipped" and "queued" forward: a brief written without them loses them. A patch leaves them as they are unless it adds or drops entries.
 
 Language
