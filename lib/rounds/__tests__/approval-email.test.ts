@@ -136,7 +136,7 @@ describe('buildApprovalEmail', () => {
       '1 decision added',
       'Removed from the brief:',
       '- Will it work on a phone?',
-      '- Built on 12/15.',
+      '- Add a timer: Built on 12/15.',
       'Concerns: 2. First:',
       'Danny will be asked first: Should the timer beep?',
       'Approve and send to Danny:',
@@ -150,7 +150,7 @@ describe('buildApprovalEmail', () => {
   it('puts a link under each removed item, the concerns and the two buttons', () => {
     const { text } = buildApprovalEmail(input({ draft: removingDraft() }))
     expect(text).toContain('- Will it work on a phone?\n  https://ibuild4you.com/rounds/d1#removed-1')
-    expect(text).toContain('- Built on 12/15.\n  https://ibuild4you.com/rounds/d1#removed-2')
+    expect(text).toContain('- Add a timer: Built on 12/15.\n  https://ibuild4you.com/rounds/d1#removed-2')
     expect(text).toContain('First worry.\nhttps://ibuild4you.com/rounds/d1#concerns')
     expect(text).toContain('Approve and send to Danny:\nhttps://ibuild4you.com/rounds/d1?approve=1')
     expect(text).toContain('See the whole round:\nhttps://ibuild4you.com/rounds/d1')
@@ -368,7 +368,7 @@ describe('buildApprovalEmail', () => {
     it('makes each removed item, the concerns and the buttons one link', () => {
       const { html } = buildApprovalEmail(input({ draft: removingDraft() }))
       expect(html).toContain('href="https://ibuild4you.com/rounds/d1#removed-2"')
-      expect(html).toContain('>Built on 12/15.</a>')
+      expect(html).toContain('>Add a timer: Built on 12/15.</a>')
       expect(html.split('Built on 12/15.').length - 1).toBe(1)
       expect(html).toContain('href="https://ibuild4you.com/rounds/d1#concerns"')
       expect(html).toContain('>Concerns: 2. First: First worry.</a>')

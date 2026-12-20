@@ -151,7 +151,7 @@ describe('removedLines', () => {
     expect(lines[0].line).toBe(`${longRisk.split(' ').slice(0, 12).join(' ')}…`)
     expect(lines[0].fromCurator).toBe(false)
     expect(lines[1].line).toBe('Short risk')
-    expect(lines[2]).toMatchObject({ line: 'Built on 12/15.', fromCurator: true })
+    expect(lines[2]).toMatchObject({ line: 'Q1: Built on 12/15.', fromCurator: true })
     expect(lines.some((l) => l.text === 'S')).toBe(false)
   })
 
@@ -202,7 +202,7 @@ describe('removedLines', () => {
       [3, 'missing'],
       [4, 'missing'],
     ])
-    expect(lines[0]).toMatchObject({ line: 'Closed by the build.', fromCurator: true })
+    expect(lines[0]).toMatchObject({ line: 'R: Closed by the build.', fromCurator: true })
     expect(lines[2]).toMatchObject({
       text: long,
       line: 'one two three four five six seven eight nine ten eleven twelve…',
@@ -224,8 +224,18 @@ describe('removedLines', () => {
       asked_for: { risks_dropped: ['A'], queued_dropped: [] } as never,
       removed_reasons: [{ text: 'A', reason: words(20) }],
     })
-    expect(lines[0].line).toBe(`${words(15)}…`)
+    expect(lines[0].line).toBe(`A: ${words(15)}…`)
     expect(lines[0].fromCurator).toBe(true)
+  })
+
+  it('names the item in its first six words before the curator reason', () => {
+    const lines = removedLines({
+      asked_for: { risks_dropped: [longRisk], queued_dropped: [] } as never,
+      removed_reasons: [{ text: longRisk, reason: 'Reworded with the build status.' }],
+    })
+    expect(lines[0].line).toBe(
+      `${longRisk.split(' ').slice(0, 6).join(' ')}…: Reworded with the build status.`
+    )
   })
 })
 

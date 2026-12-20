@@ -23,6 +23,8 @@ export function cutWords(text: string, max: number): string {
 export const SUMMARY_MAX_WORDS = 90
 export const LINE_MAX_WORDS = 25
 export const FALLBACK_WORDS = 12
+// How much of an item's text names it in front of the curator's reason.
+export const NAME_WORDS = 6
 export const REMOVED_EMAIL_CAP = 5
 export const EMAIL_MAX_WORDS = 240
 // The prefix copy.brief.patchPreview puts on its counts line.
@@ -32,7 +34,7 @@ export type RemovedLine = {
   n: number // 1-based: risks, then queued, then left-out note risks; the page anchor is `removed-${n}`
   kind: 'risk' | 'queued' | 'missing' // 'missing' is left out of the brief, not taken out of it
   text: string // the stored text, whole
-  line: string // the curator's reason, or the text cut to FALLBACK_WORDS
+  line: string // the text cut to NAME_WORDS, then the curator's reason; or the text cut to FALLBACK_WORDS
   fromCurator: boolean
 }
 export type RoundTop = {
@@ -113,7 +115,9 @@ export function countsLine(draft: RoundTopDraft): string | null {
 }
 
 // Every risk and queued item the round takes out, numbered, each with the
-// curator's reason when one was matched, else the text cut short. After them,
+// curator's reason when one was matched, else the text cut short. A reason
+// alone does not say which item it is about ("Reworded with the build
+// status."), so the item's first words go in front of it. After them,
 // numbered on, the open risks a folded note added that the brief leaves out:
 // always the text cut short, as no curator sentence is about a risk that was
 // never in the live brief.
@@ -136,7 +140,9 @@ export function removedLines(draft: RoundTopDraft): RemovedLine[] {
       kind,
       text,
       line:
-        reason !== undefined ? cutWords(reason, REASON_MAX_WORDS) : cutWords(text, FALLBACK_WORDS),
+        reason !== undefined
+          ? `${cutWords(text, NAME_WORDS)}: ${cutWords(reason, REASON_MAX_WORDS)}`
+          : cutWords(text, FALLBACK_WORDS),
       fromCurator: reason !== undefined,
     }
   })
