@@ -11,7 +11,10 @@ import { makerAnsweredWelcome, type ReplyCheckMessage } from '@/lib/sessions/mak
 // response.
 
 export type StartSessionResult =
-  | { ok: true; status: 201; body: Record<string, unknown> }
+  // welcomePosted: whether the new conversation opens with a welcome message
+  // (the builder's, or the default on a first conversation). For the round
+  // approval's log; it is not part of the body the route answers with.
+  | { ok: true; status: 201; body: Record<string, unknown>; welcomePosted: boolean }
   | { ok: false; status: 404; body: Record<string, unknown> }
 
 export async function startSession(
@@ -146,5 +149,6 @@ export async function startSession(
     ok: true,
     status: 201,
     body: { id: docRef.id, ...sessionData, session_number: sessionNumber },
+    welcomePosted: Boolean(welcomeMessage),
   }
 }

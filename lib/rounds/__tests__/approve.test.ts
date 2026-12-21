@@ -126,7 +126,7 @@ beforeEach(() => {
   refreshPrepNudge.mockReset().mockResolvedValue({ ok: true, status: 200, body: {} })
   startSession
     .mockReset()
-    .mockResolvedValue({ ok: true, status: 201, body: { id: 's2', session_number: 2 } })
+    .mockResolvedValue({ ok: true, status: 201, body: { id: 's2', session_number: 2 }, welcomePosted: true })
   emailMakers.mockReset().mockResolvedValue({
     ok: true,
     status: 200,
@@ -208,6 +208,7 @@ describe('approveRound', () => {
       failed_step: null,
       failed_message: null,
       session_number: 2,
+      welcome_posted: true,
       emailed_to: ['m@example.com'],
       suppressed: false,
       memory_written: ['voice'],
@@ -226,6 +227,23 @@ describe('approveRound', () => {
       brief_version: 4,
       import_applied: 'maker_replied',
       step: 'start',
+      session_number: 2,
+      welcome_posted: true,
+    })
+  })
+
+  it('a started conversation with no welcome says so in the result and the log', async () => {
+    startSession.mockResolvedValue({
+      ok: true,
+      status: 201,
+      body: { id: 's2', session_number: 2 },
+      welcomePosted: false,
+    })
+    await approve()
+    expect((draft().result as Record<string, unknown>).welcome_posted).toBe(false)
+    expect(eventsNamed('round_approve_applied')[0]).toMatchObject({
+      session_number: 2,
+      welcome_posted: false,
     })
   })
 
@@ -472,6 +490,7 @@ describe('approveRound', () => {
     expect(result.failed_step).toBe('start')
     expect(result.step).toBe('start')
     expect(result.session_number).toBeNull()
+    expect(result.welcome_posted).toBeNull()
     expect(emailMakers).not.toHaveBeenCalled()
     expect(result.memory_written).toEqual(['voice'])
     const failed = eventsNamed('round_followup_failed')
@@ -691,6 +710,7 @@ describe('approveRound', () => {
           failed_step: null,
           failed_message: null,
           session_number: 2,
+          welcome_posted: true,
           emailed_to: ['m@example.com'],
           suppressed: false,
           memory_written: ['voice'],
