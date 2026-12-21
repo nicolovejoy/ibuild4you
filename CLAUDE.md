@@ -145,7 +145,7 @@ Clarity over cleverness: clear and straightforward code, no clever abstractions,
 - Conversation strip (PR #342): the latest number in view, sideways scroll; add an edge fade if the hint is too weak. Check: `scripts/e2e-conversation-strip.mjs` (Nico runs it).
 - Project email (PR #269): an inline reply under one line of a maker email. `docs/runbooks.md`, "Project email".
 
-**CI flakes.** A build failure with a `next/font` error in `app/layout.tsx` is a failed Google font fetch: rerun.
+**CI flakes.** A build failure with a `next/font` error in `app/layout.tsx` is a failed Google font fetch: rerun. A "Post-deploy auth e2e" failure at "Failed to install browsers" with a 403 from `packages.microsoft.com` is the runner's apt source, not sign-in (seen 2026-12-20): `gh run rerun <run-id> --failed`. If it keeps coming back, remove that apt source in the workflow before the Playwright install.
 
 **SDD default** (since 2026-11-23): Opus plans and reviews, Sonnet implements, the session model briefs and gates, a headless preview pass after the last fix. Left for Nico's eye: the stored-email viewer and the file preview.
 
